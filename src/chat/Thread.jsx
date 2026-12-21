@@ -26,8 +26,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
-import { createContext, forwardRef, memo, useContext, useEffect, useRef, useState } from 'react'
-import { ThreadPrimitive, MessagePrimitive, ActionBarPrimitive, AuiIf, useAuiState } from '@assistant-ui/react'
+import { createContext, forwardRef, memo, useContext, useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import {
+  ThreadPrimitive,
+  MessagePrimitive,
+  ActionBarPrimitive,
+  AuiIf,
+  useAuiState,
+} from '@assistant-ui/react'
 import {
   MarkdownTextPrimitive,
   memoizeMarkdownComponents,
@@ -37,8 +44,12 @@ import remarkGfm from 'remark-gfm'
 import {
   CheckIcon,
   CopyIcon,
-  Sparkles,
+  TextQuote,
+  WrapText,
   FileBox,
+  Download,
+  Paperclip,
+  CornerDownRight,
   GitBranch,
   Pencil,
   RefreshCwIcon,
@@ -46,10 +57,16 @@ import {
   Square,
 } from 'lucide-react'
 import { UserBubble } from '../upstream/beautiful/Chat'
-import { AgentFace, AVATAR_CSS } from '../upstream/beautiful/raw/components/primitives/AgentAvatar'
+import { Button } from '../upstream/coss/ui/button'
 import { Card } from '../upstream/coss/ui/card'
 import { cn } from '../upstream/coss/lib/utils'
-import { DraftCard, Working, TooltipIconButton as SharedTooltipIconButton } from '../ui/ChatParts'
+import {
+  DraftCard,
+  ThinkingState,
+  AssistantAvatar,
+  TooltipIconButton as SharedTooltipIconButton,
+} from '../ui/ChatParts'
+import { ActionIconGroup, FileTypeIcon } from './AttachmentPromptBar'
 import './Thread.css'
 
 const ChatContext = createContext(null)
@@ -106,37 +123,166 @@ const useCopyToClipboard = ({ copiedDuration = 3000 } = {}) => {
   return { isCopied, copyToClipboard }
 }
 
-const MarkdownText = memo(function MarkdownText() {
+// Lobe UI src/Markdown/Typography.tsx · MIT. Keep assistant-ui's safe Markdown renderer.
+const markdownPlugins = [remarkGfm]
+const Typography = memo(function Typography({ children, fontSize, lineHeight, marginMultiple }) {
   return (
-    <MarkdownTextPrimitive
-      remarkPlugins={[remarkGfm]}
-      className="aui-md"
-      components={defaultComponents}
-      skipHtml
-      defer
-    />
+    <article
+      className="pt-markdown"
+      style={{
+        '--lobe-markdown-font-size': fontSize + 'px',
+        '--lobe-markdown-line-height': lineHeight,
+        '--lobe-markdown-margin-multiple': marginMultiple,
+      }}
+    >
+      {children}
+    </article>
   )
 })
-const CodeHeader = ({ language, code }) => {
-  const { isCopied, copyToClipboard } = useCopyToClipboard()
-  const onCopy = () => {
-    if (!code || isCopied) return
-    copyToClipboard(code)
-  }
-
+const MarkdownText = memo(function MarkdownText() {
   return (
-    <div className="aui-code-header-root border-border/50 bg-muted/50 mt-3 flex items-center justify-between rounded-t-xl border border-b-0 px-3.5 py-1.5 text-xs">
-      <span className="aui-code-header-language text-muted-foreground font-medium lowercase">
-        {language || '代码'}
-      </span>
-      <TooltipIconButton tooltip={isCopied ? '已复制代码' : '复制代码'} onClick={onCopy}>
-        {!isCopied && (
-          <CopyIcon className="animate-in zoom-in-75 fade-in duration-150 motion-reduce:animate-none" />
+    <Typography fontSize={16} lineHeight={1.7} marginMultiple={0.8}>
+      <MarkdownTextPrimitive
+        remarkPlugins={markdownPlugins}
+        className="aui-md"
+        components={defaultComponents}
+        skipHtml
+        defer
+      />
+    </Typography>
+  )
+})
+/*! Beautiful UI CodeBlock.tsx, MIT © 2026 Shane Levine (upstream/beautiful/LICENSE).
+ * Use the Code listing, file header, line gutter and highlighting without
+ * demo defaults. Bound highlighting work for generated CAD data. */
+const KEYWORDS = new Set([
+  'import',
+  'from',
+  'export',
+  'default',
+  'async',
+  'function',
+  'const',
+  'let',
+  'var',
+  'await',
+  'return',
+  'if',
+  'else',
+  'for',
+  'while',
+  'new',
+  'throw',
+  'try',
+  'catch',
+  'null',
+  'true',
+  'false',
+  'undefined',
+])
+const TOKEN =
+  /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`[^`]*`|\b\d+(?:\.\d+)?\b|\b(?:import|from|export|default|async|function|const|let|var|await|return|if|else|for|while|new|throw|try|catch|null|true|false|undefined)\b|(?<![\w$])[A-Za-z_$][\w$]*(?=\s*\())/g
+
+function highlight(text) {
+  const nodes = []
+  let last = 0
+  let k = 0
+  for (const m of text.matchAll(TOKEN)) {
+    const idx = m.index ?? 0
+    const t = m[0]
+    if (idx > last) nodes.push(<span key={k++}>{text.slice(last, idx)}</span>)
+    let color
+    let weight
+    if (/^["'`]/.test(t) || /^\d/.test(t))
+      color = 'var(--orange)' // string / number
+    else if (KEYWORDS.has(t))
+      color = 'var(--accent-ink)' // keyword / import / conditional
+    else {
+      color = 'var(--ink)'
+      weight = 500
+    } // function call
+    nodes.push(
+      <span key={k++} style={{ color, fontWeight: weight }}>
+        {t}
+      </span>,
+    )
+    last = idx + t.length
+  }
+  if (last < text.length) nodes.push(<span key={k++}>{text.slice(last)}</span>)
+  return nodes
+}
+
+function FileIcon() {
+  return (
+    <svg
+      aria-hidden
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="shrink-0 text-ink-3"
+    >
+      <path d="M17.25 6.75 22.5 12l-5.25 5.25m-10.5 0L1.5 12l5.25-5.25m7.5-3-4.5 16.5" />
+    </svg>
+  )
+}
+
+function CodeBlock({ language, code }) {
+  const { isCopied, copyToClipboard } = useCopyToClipboard()
+  const [wrap, setWrap] = useState(false)
+  const lines = code.split('\n')
+  const label = language || '代码'
+  return (
+    <div className="pt-code w-full overflow-hidden rounded-card bg-surface shadow-card">
+      <div className="aui-code-header-root flex h-11 items-center gap-2 border-b border-line px-4 text-[12.5px]">
+        <span className="inline-flex min-w-0 items-center gap-[7px]">
+          <FileIcon />
+          <span className="truncate font-mono leading-none text-ink">{label}</span>
+        </span>
+        <span className="ml-auto flex items-center">
+          <TooltipIconButton tooltip="自动换行" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
+            <WrapText />
+          </TooltipIconButton>
+          <TooltipIconButton
+            tooltip={isCopied ? '已复制代码' : '复制代码'}
+            onClick={() => copyToClipboard(code)}
+            disabled={!code}
+          >
+            {isCopied ? <CheckIcon /> : <CopyIcon />}
+          </TooltipIconButton>
+        </span>
+      </div>
+      <div
+        className="aui-md-pre py-3 font-mono text-[12.5px] leading-[1.65] text-ink-2"
+        data-wrap={wrap}
+        tabIndex={0}
+        role="region"
+        aria-label={label + '，代码内容'}
+      >
+        {lines.length > 1200 ? (
+          <code>{code}</code>
+        ) : (
+          <div
+            className="pt-listing relative"
+            style={{ '--gutter': Math.max(3, String(lines.length).length + 2) + 'ch' }}
+          >
+            {lines.map((line, i) => (
+              <div key={i} className="grid items-start">
+                <span className="select-none text-center text-[11px] text-ink-3" aria-hidden="true">
+                  {i + 1}
+                </span>
+                <code className="pr-3 pl-1">
+                  {line.length > 1200 || code.length > 30000 ? line : highlight(line)}
+                </code>
+              </div>
+            ))}
+          </div>
         )}
-        {isCopied && (
-          <CheckIcon className="animate-in zoom-in-50 fade-in duration-200 ease-out motion-reduce:animate-none" />
-        )}
-      </TooltipIconButton>
+      </div>
     </div>
   )
 }
@@ -156,21 +302,33 @@ const defaultComponents = memoizeMarkdownComponents({
   ),
   h3: ({ className, ...props }) => (
     <h3
-      className={cn('aui-md-h3 mt-4 mb-1.5 scroll-m-20 text-base font-semibold first:mt-0 last:mb-0', className)}
+      className={cn(
+        'aui-md-h3 mt-4 mb-1.5 scroll-m-20 text-base font-semibold first:mt-0 last:mb-0',
+        className,
+      )}
       {...props}
     />
   ),
   h4: ({ className, ...props }) => (
     <h4
-      className={cn('aui-md-h4 mt-3.5 mb-1 scroll-m-20 text-base font-medium first:mt-0 last:mb-0', className)}
+      className={cn(
+        'aui-md-h4 mt-3.5 mb-1 scroll-m-20 text-base font-medium first:mt-0 last:mb-0',
+        className,
+      )}
       {...props}
     />
   ),
   h5: ({ className, ...props }) => (
-    <h5 className={cn('aui-md-h5 mt-3 mb-1 text-sm font-semibold first:mt-0 last:mb-0', className)} {...props} />
+    <h5
+      className={cn('aui-md-h5 mt-3 mb-1 text-sm font-semibold first:mt-0 last:mb-0', className)}
+      {...props}
+    />
   ),
   h6: ({ className, ...props }) => (
-    <h6 className={cn('aui-md-h6 mt-3 mb-1 text-sm font-medium first:mt-0 last:mb-0', className)} {...props} />
+    <h6
+      className={cn('aui-md-h6 mt-3 mb-1 text-sm font-medium first:mt-0 last:mb-0', className)}
+      {...props}
+    />
   ),
   p: ({ className, ...props }) => (
     <p className={cn('aui-md-p my-3 leading-relaxed first:mt-0 last:mb-0', className)} {...props} />
@@ -251,15 +409,6 @@ const defaultComponents = memoizeMarkdownComponents({
   sup: ({ className, ...props }) => (
     <sup className={cn('aui-md-sup [&>a]:text-xs [&>a]:no-underline', className)} {...props} />
   ),
-  pre: ({ className, ...props }) => (
-    <pre
-      className={cn(
-        'aui-md-pre border-border/50 bg-muted/30 overflow-x-auto rounded-t-none rounded-b-xl border border-t-0 p-3.5 text-[13px] leading-relaxed',
-        className,
-      )}
-      {...props}
-    />
-  ),
   img: ({ alt }) => (alt ? <span>{alt}</span> : null),
   code: function Code({ className, ...props }) {
     const isCodeBlock = useIsMarkdownCodeBlock()
@@ -273,13 +422,223 @@ const defaultComponents = memoizeMarkdownComponents({
       />
     )
   },
-  CodeHeader,
+  SyntaxHighlighter: CodeBlock,
 })
+
+// One listener per thread. Quotes stay within a single visible message body.
+function quoteText(text) {
+  if (!text) return
+  window.getSelection()?.removeAllRanges()
+  window.dispatchEvent(new CustomEvent('printroom:quote', { detail: { text } }))
+}
+function QuoteSelection() {
+  const [quote, setQuote] = useState(null)
+  useEffect(() => {
+    let frame
+    const dismiss = () => setQuote(null)
+    const selectionChanged = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const selection = window.getSelection()
+        if (!selection?.rangeCount || selection.isCollapsed) return dismiss()
+        const range = selection.getRangeAt(0)
+        const node = range.commonAncestorContainer
+        const el = node.nodeType === 1 ? node : node.parentElement
+        if (!el?.closest('.pt-answer .aui-md,.pt-question [data-slot="user-bubble"]')) return dismiss()
+        const text = selection.toString().trim()
+        if (!text) return dismiss()
+        const rect = range.getBoundingClientRect()
+        const left = Math.max(70, Math.min(window.innerWidth - 70, rect.left + rect.width / 2))
+        const top = rect.top > 64 ? rect.top - 48 : Math.min(window.innerHeight - 50, rect.bottom + 8)
+        setQuote({ text, left, top })
+      })
+    }
+    const escape = (e) => {
+      if (e.key === 'Escape') dismiss()
+    }
+    document.addEventListener('selectionchange', selectionChanged)
+    document.addEventListener('keydown', escape)
+    window.addEventListener('scroll', dismiss, true)
+    window.addEventListener('resize', dismiss)
+    return () => {
+      cancelAnimationFrame(frame)
+      document.removeEventListener('selectionchange', selectionChanged)
+      document.removeEventListener('keydown', escape)
+      window.removeEventListener('scroll', dismiss, true)
+      window.removeEventListener('resize', dismiss)
+    }
+  }, [])
+  return (
+    quote &&
+    createPortal(
+      <Button
+        className="pt-quote"
+        variant="outline"
+        style={{ left: quote.left, top: quote.top }}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => {
+          quoteText(quote.text)
+          setQuote(null)
+        }}
+      >
+        <TextQuote />
+        引用选文
+      </Button>,
+      document.body,
+    )
+  )
+}
+
+/*! Beautiful UI StreamingText.tsx, MIT © 2026 Shane Levine (upstream/beautiful/LICENSE).
+ * SourceChip and expandable sources list, with local file icons in place of
+ * domains and remote links. Use the reply's own bindings, never current drafts. */
+function SourceChip({ source }) {
+  if (!source) return null
+  return (
+    <span
+      className="pt-source-chip ml-0 mr-1 inline-flex h-4.5 items-center gap-1 rounded-[5px] bg-inset px-[3px] align-middle text-[10.5px] text-ink-2 shadow-hairline"
+      style={{ animation: 'pop-in 250ms cubic-bezier(0.23,1,0.32,1) both' }}
+    >
+      <FileBox aria-hidden="true" className="source-avatar size-3 rounded-[3px]" />
+      <span>{source.role}</span>
+    </span>
+  )
+}
+
+function replySources(entry) {
+  const input = entry.sourceModel
+  const output = entry.model
+  const a = input?.id || entry.sourceModelId
+  const b = output?.id || entry.modelId
+  if (a && a === b) return [{ id: a, model: output || input, role: '输入与结果' }]
+  return [
+    (input || a) && { id: a, model: input, role: '输入' },
+    (output || b) && { id: b, model: output, role: '结果' },
+  ].filter(Boolean)
+}
+
+const importedAt = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+function sourceInfo({ model, id }, compare) {
+  // The open model's dimensions and face count already appear above.
+  // Show geometry here only to compare a distinct input against its result.
+  return [
+    id && '#' + id.slice(0, 8),
+    Number.isSafeInteger(model?.size) && model.size.toLocaleString('zh-CN') + ' 字节',
+    Number.isFinite(Date.parse(model?.createdAt)) && '入库 ' + importedAt.format(new Date(model.createdAt)),
+    compare &&
+      model?.dimensions?.length === 3 &&
+      model.dimensions.every(Number.isFinite) &&
+      model.dimensions.map((n) => Number(n.toFixed(2))).join(' × ') + ' mm',
+    compare && Number.isSafeInteger(model?.triangles) && model.triangles.toLocaleString('zh-CN') + ' 面',
+  ]
+    .filter(Boolean)
+    .join(' · ')
+}
+
+// Lobe UI src/ActionIconGroup/ActionIconGroup.tsx · MIT. Actions use only the files bound to this turn.
+function SourceActions({ source }) {
+  const chat = useContext(ChatContext)
+  const model = source.model
+  if (!model?.id) return null
+  const selected = model.id === chat.selectedId && !chat.staged
+  return (
+    <ActionIconGroup
+      role="group"
+      aria-label={source.role + '文件操作'}
+      variant="borderless"
+      className="pt-source-actions"
+      items={[
+        {
+          key: 'attach',
+          icon: selected ? CheckIcon : Paperclip,
+          label: selected ? '正在使用' : chat.staged ? '请先处理待上传文件' : '用于下一条消息',
+          active: selected,
+          disabled: !!chat.busy || selected || chat.staged,
+          onClick: () => chat.useSource(model),
+        },
+        {
+          key: 'download',
+          icon: Download,
+          label: '下载' + source.role + '文件',
+          onClick: () => {
+            const link = document.createElement('a')
+            link.href = '/api/models/' + encodeURIComponent(model.id) + '/download'
+            link.download = model.name || ''
+            link.click()
+          },
+        },
+      ]}
+    />
+  )
+}
+
+function ReplySources({ entry }) {
+  const [sourcesOpen, setSourcesOpen] = useState(false)
+  const panel = useId()
+  const sources = replySources(entry)
+  if (!sources.length) return null
+  return (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        aria-expanded={sourcesOpen}
+        aria-controls={panel}
+        aria-label={'关联文件 ' + sources.length + ' 个'}
+        onClick={() => setSourcesOpen((current) => !current)}
+        className="pt-sources-toggle ml-1.5 flex items-center gap-1.5 rounded-[6px] px-1 py-0.5 text-left transition-colors duration-150 hover:bg-hover"
+      >
+        <span className="flex -space-x-1" aria-hidden="true">
+          {sources.map((source) => (
+            <FileBox
+              key={source.role}
+              className="source-avatar size-3.5 rounded-full bg-surface shadow-[0_0_0_1.5px_var(--canvas)]"
+            />
+          ))}
+        </span>
+        <span className="text-[12px] text-ink-2">
+          <span className="pt-related">关联</span>文件 {sources.length}
+        </span>
+      </Button>
+      <div
+        id={panel}
+        aria-hidden={!sourcesOpen}
+        inert={!sourcesOpen}
+        className="pt-sources grid transition-[grid-template-rows,opacity] duration-300"
+        style={{
+          gridTemplateRows: sourcesOpen ? '1fr' : '0fr',
+          opacity: sourcesOpen ? 1 : 0,
+          transitionTimingFunction: 'cubic-bezier(0.23, 1, 0.32, 1)',
+        }}
+      >
+        <div className="overflow-hidden">
+          <ul className="mt-1.5 flex flex-col rounded-[10px] bg-inset p-1 shadow-hairline">
+            {sources.map((source) => (
+              <li
+                key={source.role}
+                className="flex items-start gap-2 rounded-[6px] px-1.5 py-1 text-[12px] text-ink-2 transition-colors duration-150 hover:bg-hover hover:text-ink"
+              >
+                <SourceChip source={source} />
+                <div className="min-w-0 flex-1">
+                  <bdi className="text-ink">{source.model?.name || '文件不可用'}</bdi>
+                  <div className="tabular-nums">{sourceInfo(source, sources.length > 1)}</div>
+                </div>
+                {sourcesOpen && <SourceActions source={source} />}
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </>
+  )
+}
 
 function MessageActions({ entry, index }) {
   const chat = useContext(ChatContext)
   const question = entry.role === 'user'
   const busy = Boolean(chat.busy)
+  const copied = useAuiState((s) => s.message.isCopied)
   const speaking = useAuiState((s) => s.message.speech != null)
   const speakable = useAuiState((s) => s.thread.capabilities.speech)
   return (
@@ -290,7 +649,7 @@ function MessageActions({ entry, index }) {
       aria-label={question ? '问题操作' : '回复操作'}
     >
       <ActionBarPrimitive.Copy asChild>
-        <TooltipIconButton tooltip={question ? '复制问题' : '复制回复'}>
+        <TooltipIconButton tooltip={copied ? '已复制' : question ? '复制问题' : '复制回复'}>
           <AuiIf condition={(s) => s.message.isCopied}>
             <CheckIcon className="animate-in zoom-in-50 fade-in duration-200 ease-out motion-reduce:animate-none" />
           </AuiIf>
@@ -299,12 +658,20 @@ function MessageActions({ entry, index }) {
           </AuiIf>
         </TooltipIconButton>
       </ActionBarPrimitive.Copy>
+      <span role="status" className="sr-only">
+        {copied ? '已复制' : ''}
+      </span>
       {question ? (
         <TooltipIconButton tooltip="编辑问题" disabled={busy} onClick={() => chat.edit(entry)}>
           <Pencil />
         </TooltipIconButton>
       ) : (
         <>
+          {entry.content && (
+            <TooltipIconButton tooltip="引用回复" disabled={busy} onClick={() => quoteText(entry.content)}>
+              <TextQuote />
+            </TooltipIconButton>
+          )}
           {chat.messages[index - 1]?.role === 'user' && (
             <TooltipIconButton tooltip="重新生成" disabled={busy} onClick={() => chat.retry(index)}>
               <RefreshCwIcon />
@@ -331,30 +698,46 @@ function MessageActions({ entry, index }) {
               <GitBranch />
             </TooltipIconButton>
           )}
+          <ReplySources entry={entry} />
         </>
       )}
     </ActionBarPrimitive.Root>
   )
 }
 
-function UserMessage({ entry, index, pending }) {
+// Lobe UI src/chat/ChatItem/ChatItem.tsx · MIT. Docs at left, bubble at right, actions below on narrow screens.
+function ChatItem({ placement = 'left', variant = 'bubble', avatarSize = 34, children, className, ...rest }) {
   return (
     <MessagePrimitive.Root asChild>
-      <article className="pt-message pt-question bui-theme" data-role="user" aria-label="我的问题">
-        <UserBubble>
-          {(entry.model || entry.missingModel) && (
-            <span className="pt-file">
-              <FileBox aria-hidden="true" />
-              {entry.model?.name || '原附件不可用'}
-            </span>
-          )}
-          <div dir="auto">
-            <MessagePrimitive.Parts />
-          </div>
-        </UserBubble>
-        {!pending && <MessageActions entry={entry} index={index} />}
+      <article
+        className={'pt-message bui-theme ' + className}
+        data-placement={placement}
+        data-variant={variant}
+        style={{ '--chat-item-avatar-size': avatarSize + 'px' }}
+        {...rest}
+      >
+        {children}
       </article>
     </MessagePrimitive.Root>
+  )
+}
+
+function UserMessage({ entry, index, pending }) {
+  return (
+    <ChatItem placement="right" className="pt-question" data-role="user" aria-label="我的问题">
+      <UserBubble>
+        {(entry.model || entry.missingModel) && (
+          <span className="pt-file">
+            <FileTypeIcon name={entry.model?.name} size={24} />
+            <bdi>{entry.model?.name || '原附件不可用'}</bdi>
+          </span>
+        )}
+        <div dir="auto">
+          <MessagePrimitive.Parts />
+        </div>
+      </UserBubble>
+      {!pending && <MessageActions entry={entry} index={index} />}
+    </ChatItem>
   )
 }
 /*! Adapted from Horizon AI Template Free (MIT © 2023 Horizon UI).
@@ -373,32 +756,78 @@ function MessageBoxChat({ output }) {
   )
 }
 
+// Lobe UI src/FollowUp/FollowUp.tsx · MIT. Suggestions only fill the composer, never send.
+const toItem = (item) => (typeof item === 'string' ? { label: item, message: item } : item)
+function FollowUp({ items, onFollowUp }) {
+  if (!items.length) return null
+  return (
+    <div className="pt-follow" role="group" aria-label="继续提问，选项会填入输入框">
+      {items.map((raw, index) => {
+        const item = toItem(raw)
+        const message = item.message ?? item.label
+        return (
+          <button
+            key={item.key ?? message}
+            type="button"
+            title={'填入输入框 · ' + message}
+            onClick={(event) => {
+              event.stopPropagation()
+              onFollowUp(message, item, index)
+            }}
+          >
+            <CornerDownRight size={14} aria-hidden="true" />
+            {item.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+function Suggestions({ entry, index }) {
+  const chat = useContext(ChatContext)
+  if (
+    chat.busy ||
+    chat.staged ||
+    index !== chat.messages.length - 1 ||
+    entry.missingModel ||
+    entry.missingSourceModel
+  )
+    return null
+  const model = entry.model || entry.sourceModel
+  if (!model || chat.selectedId !== model.id) return null
+  const suggestions = [
+    { label: '缩小试打', message: '打印比例再小一点，先打 1 份。' },
+    { label: '选择配色', message: '现在有哪些可用颜色？哪些已经上盘？' },
+    { label: '估算排期', message: '这个模型预计打印多久？目前排队要等多久？' },
+  ]
+  return <FollowUp items={suggestions} onFollowUp={chat.followUp} />
+}
+
 function AssistantMessage({ entry, index }) {
   const { apply, preview, setPreview, busy, data, sources } = useContext(ChatContext)
   return (
-    <MessagePrimitive.Root asChild>
-      <article className="pt-message pt-answer bui-theme" data-role="assistant" aria-label="助手回复">
-        <div className="pt-agent">
-          <span className="pt-agent-mark" aria-hidden="true">
-            <Sparkles size={20} />
-          </span>
-          <span className="pt-provider">{sources?.[entry.provider] || entry.provider || '打印助手'}</span>
-        </div>
-        <div className="pt-response">
-          <MessageBoxChat output={entry.content} />
-          <DraftCard
-            volume={data.catalog?.active?.volume}
-            entry={entry}
-            materials={data.materials || []}
-            apply={apply}
-            preview={preview}
-            setPreview={setPreview}
-            busy={!!busy}
-          />
-          <MessageActions entry={entry} index={index} />
-        </div>
-      </article>
-    </MessagePrimitive.Root>
+    <ChatItem variant="docs" className="pt-answer" data-role="assistant" aria-label="助手回复">
+      <div className="pt-agent">
+        <span className="pt-agent-mark" aria-hidden="true">
+          <AssistantAvatar provider={entry.provider} size={34} state="idle" />
+        </span>
+        <span className="pt-provider">{sources?.[entry.provider] || entry.provider || '打印助手'}</span>
+      </div>
+      <div className="pt-response">
+        <MessageBoxChat output={entry.content} />
+        <DraftCard
+          volume={data.catalog?.active?.volume}
+          entry={entry}
+          materials={data.materials || []}
+          apply={apply}
+          preview={preview}
+          setPreview={setPreview}
+          busy={!!busy}
+        />
+        <MessageActions entry={entry} index={index} />
+        <Suggestions entry={entry} index={index} />
+      </div>
+    </ChatItem>
   )
 }
 function ThreadMessage() {
@@ -408,20 +837,16 @@ function ThreadMessage() {
   const role = useAuiState((s) => s.message.role)
   if (id === 'working') {
     if (!chat.pending) return null
+    const provider = chat.pending.provider || chat.provider
     return (
       <MessagePrimitive.Root asChild>
-        <article className="pt-message pt-working" data-role="assistant">
-          <style>{AVATAR_CSS}</style>
-          <Working
-            indicator={
-              <span aria-hidden="true">
-                <AgentFace name={chat.provider || 'Printroom'} state="Working" size={26} />
-              </span>
-            }
+        <article className="pt-message pt-working bui-theme" data-role="assistant" aria-label="助手回复中">
+          <ThinkingState
+            provider={provider}
             label={
               chat.busy === 'upload'
                 ? '正在上传模型'
-                : '等待 ' + (chat.sources?.[chat.provider] || chat.provider || '助手') + ' 响应'
+                : '等待 ' + (chat.sources?.[provider] || provider || '助手') + ' 响应'
             }
           />
         </article>
@@ -436,6 +861,7 @@ function ThreadMessage() {
 export default function Thread({ chat }) {
   return (
     <ChatContext.Provider value={chat}>
+      {!chat.busy && <QuoteSelection key={chat.current} />}
       <ThreadPrimitive.Messages>{() => <ThreadMessage />}</ThreadPrimitive.Messages>
     </ChatContext.Provider>
   )

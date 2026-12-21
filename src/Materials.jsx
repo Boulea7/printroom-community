@@ -20,7 +20,13 @@ import { EntityChip } from './upstream/beautiful/raw/components/atoms/EntityChip
 import { EmptyState } from './upstream/affect/empty-state'
 import { StatusDot } from './upstream/arc/status-dot'
 import { Button as FormButton } from './upstream/coss/ui/button'
-import { Checkbox } from './upstream/coss/ui/checkbox'
+import { Tooltip, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
+import { IconButton } from './upstream/affect/icon-button'
+import { ValuePill } from './upstream/beautiful/raw/components/atoms/ValuePill'
+import { FilterMenu } from './guides/FilterMenu'
+import { Badge } from './upstream/coss/ui/badge'
+import { ToggleGroup, ToggleGroupItem } from './upstream/coss/ui/toggle-group'
+import { Popover, PopoverTrigger, PopoverPopup, PopoverClose } from './upstream/coss/ui/popover'
 import { Dialog, DialogPopup, DialogTitle, DialogPanel } from './upstream/coss/ui/dialog'
 import { Form } from './upstream/coss/ui/form'
 import { Input } from './upstream/coss/ui/input'
@@ -56,6 +62,80 @@ const find = (items, id) => items.find((m) => m.id === id)
 const slotMap = (rows) => Object.fromEntries(rows.map((s) => [s.slot, s.materialId]))
 
 const colorName = (m) => (m.color.length === 1 ? m.color + '色' : m.color)
+
+// Lobe UI src/ColorSwatches/ColorSwatches.tsx and src/ChipSelect/ChipSelect.tsx · MIT, see ./upstream/lobe/LICENSE
+// Keep the selected chips in inventory order. Color choices filter stock and never replace the print palette.
+const swatchId = (m) => m.hex.toLowerCase()
+function stockSwatches(materials) {
+  const colors = new Map()
+  for (const m of materials) {
+    const color = swatchId(m)
+    if (!colors.has(color)) colors.set(color, { color, names: new Set(), rolls: 0 })
+    const group = colors.get(color)
+    group.names.add(colorName(m))
+    group.rolls += m.rolls
+  }
+  return [...colors.values()].map(({ color, names, rolls }) => ({
+    color,
+    title: [...names].join(' / '),
+    rolls,
+  }))
+}
+function readableCheck(color) {
+  const [r, g, b] = [1, 3, 5].map((index) => {
+    const c = parseInt(color.slice(index, index + 2), 16) / 255
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 ? '#111' : '#fff'
+}
+function ColorSwatches({ colors, value, onChange, size = 26 }) {
+  const selected = Array.isArray(value) ? value : []
+  const toggle = (optionValue) => {
+    const next = selected.includes(optionValue)
+      ? selected.filter((item) => item !== optionValue)
+      : colors.map((c) => c.color).filter((v) => v === optionValue || selected.includes(v))
+    onChange(next)
+  }
+  return (
+    <div className="mat-swatch-line">
+      <span className="mat-swatch-title">按颜色筛选</span>
+      <div
+        role="group"
+        aria-label="按颜色筛选，可多选"
+        className="mat-swatches"
+        data-shape="circle"
+        style={{ '--color-swatches-size': size + 'px' }}
+      >
+        {colors.map((c) => {
+          const color = c.color
+          const isActive = selected.includes(color)
+          const label = c.title + ' · ' + c.rolls + ' 卷 · ' + color.toUpperCase()
+          return (
+            <Tooltip key={color}>
+              <TooltipTrigger
+                aria-label={label}
+                aria-pressed={isActive}
+                type="button"
+                className="mat-swatch"
+                onClick={() => toggle(color)}
+              >
+                <span className="mat-swatch-chip" style={{ background: color, color: readableCheck(color) }}>
+                  {isActive && <Check aria-hidden size={14} strokeWidth={3.5} />}
+                </span>
+              </TooltipTrigger>
+              <TooltipPopup>{label}</TooltipPopup>
+            </Tooltip>
+          )
+        })}
+      </div>
+      {selected.length > 0 && (
+        <Button variant="quiet" size="xs" onClick={() => onChange([])}>
+          清空颜色 · {selected.length}
+        </Button>
+      )}
+    </div>
+  )
+}
 
 function Choice({ label, items, value, onChange }) {
   return (
@@ -183,7 +263,7 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
                 variant="quiet"
                 className="mat-slot"
                 key={n}
-                disabled={!m?.available}
+                disabled={!m?.available || m.grams <= 0 || m.rolls <= 0}
                 aria-pressed={!!m && selected.some((item) => item.id === m.id)}
                 title={title}
                 onClick={() => select(m.id)}
@@ -246,7 +326,7 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
   )
 }
 
-function ToolList({ tools }) {
+function ToolList({ tools, connected }) {
   const missing = suggested.filter(
     ([name]) =>
       !tools.some(
@@ -260,28 +340,38 @@ function ToolList({ tools }) {
     <Collapsible className="mat-tools panel">
       <CollapsibleTrigger>
         <Wrench />
-        设备与工具 <span className="muted">已登记 {tools.length} 款</span>
+        设备与工具{' '}
+        <span className="muted">{connected ? '已登记 ' + tools.length + ' 款' : '清单待同步'}</span>
         <ChevronDown />
       </CollapsibleTrigger>
       <CollapsiblePanel keepMounted>
-        <FilterTable
-          rows={[
-            ...tools.map((t, i) => ({
-              id: t.id ?? i,
-              task: t.name,
-              date: t.count + ' 件',
-              status: t.verified ? 'done' : 'progress',
-              owner: t.category || '已登记',
-            })),
-            ...missing.map(([name, why]) => ({
-              id: 'tip-' + name,
-              task: name,
-              date: '—',
-              status: 'todo',
-              owner: why,
-            })),
-          ]}
-        />
+        {!connected ? (
+          <EmptyState
+            bare
+            icon={<Wrench />}
+            title="暂时读不到工具清单"
+            text="恢复连接后再核对已有工具和补充建议。"
+          />
+        ) : (
+          <FilterTable
+            rows={[
+              ...tools.map((t, i) => ({
+                id: t.id ?? i,
+                task: t.name,
+                date: t.count + ' 件',
+                status: t.verified ? 'done' : 'progress',
+                owner: t.category || '已登记',
+              })),
+              ...missing.map(([name, why]) => ({
+                id: 'tip-' + name,
+                task: name,
+                date: '—',
+                status: 'todo',
+                owner: why,
+              })),
+            ]}
+          />
+        )}
       </CollapsiblePanel>
     </Collapsible>
   )
@@ -761,68 +851,12 @@ function InventoryManager({ api, notify, refresh, data }) {
   )
 }
 
-// Adapted from affectUI FilterMenu, MIT, see ui/LICENSE.affect.
-// Keep the grouped selection + removable chips. Use coss Checkbox for keyboard navigation.
+// IDs are the inventory labels in both the popover and its removable summary.
 const groups = [
   { id: 'verification', label: '实物', options: ['已核对', '待核对'] },
   { id: 'pack', label: '包装', options: ['带盘', '补充装', '混合包装', '待核盘'] },
   { id: 'diameter', label: '线径', options: ['1.75 mm', '2.85 mm'] },
-]
-function FilterMenu({ value: picked, onChange: commit, open, reset }) {
-  const pickedIn = (g) => (Array.isArray(picked[g]) ? picked[g] : [])
-  const isOn = (g, o) => pickedIn(g).includes(o)
-  const toggle = (g, o) => {
-    const cur = pickedIn(g)
-    commit({ ...picked, [g]: cur.includes(o) ? cur.filter((x) => x !== o) : [...cur, o] })
-  }
-  const chips = groups.flatMap((g) =>
-    g.options.filter((o) => isOn(g.id, o)).map((o) => ({ group: g.id, label: o })),
-  )
-  return (
-    <>
-      {open && (
-        <div className="mat-groups" id="mat-facets">
-          {groups.map((g) => (
-            <fieldset key={g.id}>
-              <legend>{g.label}</legend>
-              {g.options.map((o) => (
-                <label key={o}>
-                  <Checkbox
-                    aria-label={g.label + ' ' + o}
-                    checked={isOn(g.id, o)}
-                    onCheckedChange={() => toggle(g.id, o)}
-                  />
-                  {o}
-                </label>
-              ))}
-            </fieldset>
-          ))}
-          <Button variant="quiet" className="btn sm" onClick={reset}>
-            重置全部
-          </Button>
-        </div>
-      )}
-      {!open && chips.length > 0 && (
-        <div className="mat-quick mat-chips">
-          {chips.map((c) => (
-            <Button
-              variant="quiet"
-              key={c.group + c.label}
-              aria-label={'移除筛选 ' + c.label}
-              onClick={() => toggle(c.group, c.label)}
-            >
-              {c.label}
-              <X />
-            </Button>
-          ))}
-          <Button variant="quiet" onClick={() => commit({})}>
-            清空条件
-          </Button>
-        </div>
-      )}
-    </>
-  )
-}
+].map((g) => ({ ...g, options: g.options.map((label) => ({ id: label, label })) }))
 
 function fitsFacets(m, facets) {
   const values = {
@@ -839,25 +873,47 @@ export default function Materials(props) {
   const [query, setQuery] = useState(() =>
     typeof initial?.materialQuery === 'string' ? initial.materialQuery : '',
   )
+  const [colorFilter, setColorFilter] = useState([])
+  const colors = stockSwatches(materials)
   useEffect(() => {
-    if (typeof initial?.materialQuery === 'string') {
-      setQuery(initial.materialQuery)
-      setInitial((previous) => ({ ...previous, materialQuery: undefined }))
-    }
-  }, [initial?.materialQuery, setInitial])
-  const [type, setType] = useState('')
+    if (!connected) return
+    setColorFilter((current) => {
+      const valid = current.filter((color) => materials.some((m) => swatchId(m) === color))
+      return valid.length === current.length ? current : valid
+    })
+  }, [connected, materials])
+  const [type, setType] = useState(() => initial?.materialSeries || '')
+  useEffect(() => {
+    if (typeof initial?.materialQuery !== 'string') return
+    setQuery(initial.materialQuery)
+    setType(initial.materialSeries || '')
+    setSource('全库存')
+    setColorFilter([])
+    setFacets(initial.materialDiameter ? { diameter: [initial.materialDiameter + ' mm'] } : {})
+    setInitial((previous) => ({
+      ...previous,
+      materialQuery: undefined,
+      materialSeries: undefined,
+      materialDiameter: undefined,
+    }))
+  }, [initial?.materialQuery, initial?.materialSeries, initial?.materialDiameter, setInitial])
   const [selection, setSelection] = useState([])
   const tray = useRef(null)
+  const grid = useRef(null)
   useEffect(() => {
     if (tray.current) tray.current.scrollLeft = tray.current.scrollWidth
   }, [selection.at(-1)])
   const [source, setSource] = useState('全库存')
-  const [facets, setFacets] = useState({})
+  const [facets, setFacets] = useState(() =>
+    initial?.materialDiameter ? { diameter: [initial.materialDiameter + ' mm'] } : {},
+  )
+  const filterButton = useRef(null)
   const [advanced, setAdvanced] = useState(false)
   const reset = () => {
     setQuery('')
     setType('')
     setSource('全库存')
+    setColorFilter([])
     setFacets({})
   }
   const count = Object.values(facets).flat().length
@@ -873,24 +929,39 @@ export default function Materials(props) {
   const manualIds = new Set(manuals.map((s) => s.materialId))
   const [busy, setBusy] = useState(false)
   const device = data.catalog?.active ?? h3c
-  const selected = selection.map((id) => find(materials, id)).filter((m) => m?.available)
+  const selected = selection
+    .map((id) => find(materials, id))
+    .filter((m) => m?.available && m.grams > 0 && m.rolls > 0)
   useEffect(() => {
     if (connected && selected.length < selection.length) {
       setSelection(selected.map((m) => m.id))
       notify('部分已选耗材不可用，请核对配色。', 'error')
     }
   }, [connected, selected.length, selection.length, notify])
-  const types = [...new Set(materials.map((m) => m.material))]
-  const activeType = types.includes(type) ? type : ''
+  const types = [...new Map(materials.map((m) => [normalized(m.material), m.material])).values()]
+  const activeType = types.find((t) => normalized(t) === normalized(type)) || type
+  const chips = groups.flatMap((g) =>
+    (facets[g.id] || []).map((label) => ({
+      label,
+      remove: () => setFacets((prev) => ({ ...prev, [g.id]: prev[g.id].filter((v) => v !== label) })),
+    })),
+  )
+  if (type) chips.unshift({ label: type, remove: () => setType('') })
+  if (source !== '全库存') chips.unshift({ label: source, remove: () => setSource('全库存') })
+  const clearFilters = () => {
+    reset()
+    filterButton.current?.focus({ preventScroll: true })
+  }
   const shown = materials.filter((m) => {
     if (
+      (colorFilter.length && !colorFilter.includes(swatchId(m))) ||
       !fitsFacets(m, facets) ||
       (source === '实机上盘' && !m.loaded.length) ||
       (source === '手动登记' && !manualIds.has(m.id)) ||
       (source === '已选' && !selected.some((x) => x.id === m.id))
     )
       return false
-    if (activeType && activeType !== m.material) return false
+    if (activeType && normalized(activeType) !== normalized(m.material)) return false
     if (!terms.length) return true
     const alias =
       m.material === 'PLA Palette'
@@ -912,7 +983,7 @@ export default function Materials(props) {
       return setSelection(ids.filter((v) => v !== id))
     }
     const m = find(materials, id)
-    if (!m?.available) return notify('耗材已不可用，请刷新库存', 'error')
+    if (!m?.available || m.grams <= 0 || m.rolls <= 0) return notify('耗材已不可用，请刷新库存', 'error')
     if (
       selected.filter((v) => v.diameter === m.diameter).length >=
       device.slotDiameters.filter((d) => d === m.diameter).length
@@ -957,17 +1028,25 @@ export default function Materials(props) {
             {connected
               ? materials.length +
                 ' 款 · ' +
+                colors.length +
+                ' 色 · ' +
                 materials.reduce((n, m) => n + m.rolls, 0) +
                 ' 卷' +
                 (updatedAt ? ' · 账本更新于 ' + stamp(updatedAt) : '')
               : '共享库存暂未连接'}
           </p>
         </div>
-        <Button variant="quiet" className="icon-btn" aria-label="刷新库存" disabled={busy} onClick={reload}>
-          <RefreshCw className={busy ? 'mat-spin' : ''} />
-        </Button>
+        <div className="mat-header-actions">
+          {props.user?.role === 'admin' && data.inventoryMode === 'local' && <InventoryManager {...props} />}
+          <IconButton
+            label="刷新库存"
+            disabled={busy}
+            aria-busy={busy}
+            onClick={reload}
+            icon={<RefreshCw className={busy ? 'mat-spin' : ''} />}
+          />
+        </div>
       </div>
-      {props.user?.role === 'admin' && data.inventoryMode === 'local' && <InventoryManager {...props} />}
       <Slots key={device.id} {...props} select={select} selected={selected} />
       <div className="mat-between mat-sources">
         <SegmentedControl
@@ -976,6 +1055,7 @@ export default function Materials(props) {
           options={['全库存', '实机上盘', '手动登记', '已选']}
           onChange={(next) => {
             if (next === '已选') {
+              setColorFilter([])
               setFacets({})
               setQuery('')
               setType('')
@@ -993,40 +1073,95 @@ export default function Materials(props) {
         </Button>
       </div>
       <div className="mat-filter">
-        <div className="mat-types">
-          {['', ...types].map((t) => (
-            <Button variant="quiet" key={t} aria-pressed={activeType === t} onClick={() => setType(t)}>
-              {t || '全部'}
-            </Button>
+        {types.length > 2 && (
+          <div className="mat-type-picker">
+            <Choice
+              label="按耗材系列筛选"
+              value={activeType}
+              onChange={setType}
+              items={[
+                { value: '', label: '全部系列 · ' + types.length },
+                ...[...new Set([...types, ...(activeType ? [activeType] : [])])].map((t) => ({
+                  value: t,
+                  label: t,
+                })),
+              ]}
+            />
+          </div>
+        )}
+        <ToggleGroup
+          className="mat-types"
+          aria-label="按耗材系列筛选"
+          value={[activeType ? 'type:' + activeType : 'all']}
+          onValueChange={([key]) => setType(key?.startsWith('type:') ? key.slice(5) : '')}
+        >
+          <ToggleGroupItem value="all">全部</ToggleGroupItem>
+          {types.map((t) => (
+            <ToggleGroupItem value={'type:' + t} key={t}>
+              {t}
+            </ToggleGroupItem>
           ))}
-        </div>
+        </ToggleGroup>
         <div className="mat-search-wrap">
           <SearchField
             labels={{ ariaLabel: '搜索耗材', placeholder: '搜索颜色、品牌或线径' }}
             query={query}
             setQuery={setQuery}
+            onSearch={() => grid.current?.querySelector('button:not(:disabled)')?.focus()}
             className="mat-search"
           />
-          <Button
-            variant="quiet"
-            className="btn sm mat-more"
-            aria-expanded={advanced}
-            aria-controls={advanced ? 'mat-facets' : undefined}
-            onClick={() => setAdvanced(!advanced)}
-          >
-            <SlidersHorizontal />
-            筛选{count ? ' · ' + count : ''}
-          </Button>
+          <Popover open={advanced} onOpenChange={setAdvanced}>
+            <PopoverTrigger ref={filterButton} className="btn sm mat-more">
+              <SlidersHorizontal />
+              筛选{count ? ' · ' + count : ''}
+            </PopoverTrigger>
+            <PopoverPopup align="end" aria-label="耗材筛选" className="mat-facets-popup">
+              <FilterMenu groups={groups} title="耗材筛选" value={facets} onChange={setFacets} />
+              <div className="mat-filter-footer">
+                <FormButton variant="ghost" onClick={reset}>
+                  重置全部
+                </FormButton>
+                <PopoverClose className="btn sm primary">查看 {shown.length} 款</PopoverClose>
+              </div>
+            </PopoverPopup>
+          </Popover>
         </div>
       </div>
-      <FilterMenu value={facets} onChange={setFacets} open={advanced} reset={reset} />
+      {(colors.length > 1 || colorFilter.length > 0) && (
+        <ColorSwatches colors={colors} value={colorFilter} onChange={setColorFilter} />
+      )}
+      {(chips.length > 0 || query.trim()) && (
+        <div className="mat-quick mat-chips" role="group" aria-label="当前筛选条件">
+          {chips.map(({ label, remove }, i) => (
+            <Badge
+              key={label + i}
+              size="lg"
+              variant="secondary"
+              render={<button type="button" />}
+              aria-label={'移除筛选 ' + label}
+              onClick={() => {
+                remove()
+                filterButton.current?.focus({ preventScroll: true })
+              }}
+            >
+              {label}
+              <X />
+            </Badge>
+          ))}
+          <Button variant="quiet" size="xs" onClick={clearFilters}>
+            清除筛选
+          </Button>
+        </div>
+      )}
       <p className="muted mat-note">
         <span aria-live="polite">
-          {shown.length} 款 · {grams(shown.reduce((n, m) => n + m.grams, 0))}
+          <ValuePill>
+            {shown.length} 款 · {grams(shown.reduce((n, m) => n + m.grams, 0))}
+          </ValuePill>
         </span>
-        　可多选配色。账面余量未扣排队用料，未验收的卷仅供预排。
+        <span>点选料卷组合配色。账面余量未扣排队用料，待核对的料卷仅供预排。</span>
       </p>
-      <div className="mat-grid">
+      <div className="mat-grid" ref={grid}>
         {shown.map((m) => {
           const picked = selected.some((v) => v.id === m.id)
           const manual = manuals.filter((s) => s.materialId === m.id).map((s) => s.slot)
@@ -1038,7 +1173,7 @@ export default function Materials(props) {
               className="mat-card"
               aria-pressed={picked}
               onClick={() => select(m.id)}
-              disabled={!m.available}
+              disabled={!m.available || m.grams <= 0 || m.rolls <= 0}
             >
               <div className="mat-between">
                 <span className="mat-sub">{m.material}</span>
@@ -1056,22 +1191,25 @@ export default function Materials(props) {
                 {m.brand} · {m.diameter} mm · {m.rolls} 卷
               </span>
               <span className="mat-sub">
-                {m.pack}
-                {m.verified ? ' · 已核对' : ' · 待核对'}
+                {m.pack} · {m.verified ? '已核对' : '待核对'}
               </span>
               <span className="mat-status">
-                {!m.available
-                  ? device.support === 'display'
-                    ? '设备仅展示'
-                    : '线径不适配'
-                  : m.loaded.length
-                    ? '实机 ' +
-                      m.loaded.join(' / ') +
-                      ' 号' +
-                      (manual.length ? ' · 手记 ' + manual.join(' / ') + ' 号' : '')
-                    : manual.length
-                      ? '手记 ' + manual.join(' / ') + ' 号'
-                      : '在库'}
+                {m.grams <= 0 || m.rolls <= 0
+                  ? '已用尽'
+                  : !m.available
+                    ? device.support === 'display'
+                      ? '设备仅展示'
+                      : '线径不适配'
+                    : m.loaded.length
+                      ? '实机 ' +
+                        m.loaded.join(' / ') +
+                        ' 号' +
+                        (manual.length ? ' · 手记 ' + manual.join(' / ') + ' 号' : '')
+                      : manual.length
+                        ? '手记 ' + manual.join(' / ') + ' 号'
+                        : m.verified
+                          ? '在库'
+                          : '仅供预排'}
               </span>
             </Button>
           )
@@ -1084,29 +1222,51 @@ export default function Materials(props) {
           icon={<PackageOpen />}
           title={
             !connected
-              ? '暂时读不到库存'
+              ? '库存连接已中断'
               : !materials.length
                 ? '尚无在库耗材'
-                : source === '实机上盘' && !data.printer?.connected
-                  ? '设备离线，无法确认上盘'
-                  : source === '已选' && !selected.length
-                    ? '还没选择颜色'
-                    : '没有匹配的耗材'
+                : source === '手动登记' && !manuals.length
+                  ? '没有单独登记的槽位'
+                  : source === '实机上盘' && !data.printer?.connected
+                    ? '设备离线，无法确认上盘'
+                    : source === '已选' && !selected.length
+                      ? '还没选择颜色'
+                      : '没有匹配的耗材'
           }
           text={
             !connected
               ? '请联系机主核对账本连接。原登记保持不变。'
               : !materials.length
                 ? '有余量的料卷会显示在这里。可以先了解材料特性。'
-                : source === '实机上盘'
-                  ? '手动登记与库存不能证明已经装载。也可以先按库存预排。'
-                  : '试试其他颜色，或重置筛选条件。'
+                : source === '手动登记' && !manuals.length
+                  ? '同一槽位有设备上报时，优先显示设备上报。'
+                  : source === '已选' && !selected.length
+                    ? '点选在库料卷即可比较多种配色。'
+                    : source === '实机上盘'
+                      ? '手动登记与库存不能证明已经装载。也可以先按库存预排。'
+                      : '试试其他颜色，或重置筛选条件。'
           }
           action={
             <>
               {' '}
-              {materials.length > 0 && (
-                <Button variant="quiet" className="btn sm" onClick={reset}>
+              {!connected && (
+                <Button size="sm" onClick={reload} disabled={busy}>
+                  {busy ? '读取中…' : '重新连接'}
+                </Button>
+              )}
+              {connected && materials.length === 0 && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setInitial((prev) => ({ ...prev, guideTopic: 'filament' }))
+                    navigate('guide')
+                  }}
+                >
+                  浏览材料指南
+                </Button>
+              )}
+              {connected && materials.length > 0 && (
+                <Button variant="quiet" className="btn sm" onClick={clearFilters}>
                   查看全部库存
                 </Button>
               )}
@@ -1128,9 +1288,12 @@ export default function Materials(props) {
           <FilamentGuide device={device} navigate={navigate} ask={ask} />
         </CollapsiblePanel>
       </Collapsible>
-      <ToolList tools={tools} />
+      <ToolList tools={tools} connected={connected} />
       {selected.length > 0 && (
         <div className="mat-tray" role="region" aria-label="当前配色">
+          <span role="status" className="sr-only">
+            已选 {selected.length} 款，待核对 {selected.filter((m) => !m.verified).length} 款
+          </span>
           <div className="mat-palette" aria-hidden="true">
             {selected.map((m) => (
               <i key={m.id} style={{ background: m.hex }} />
@@ -1143,7 +1306,14 @@ export default function Materials(props) {
                 key={m.id}
                 title={'移除 ' + itemLabel(m)}
                 aria-label={'移除 ' + itemLabel(m)}
-                onClick={() => select(m.id)}
+                onClick={(event) => {
+                  const next =
+                    event.currentTarget.nextElementSibling ||
+                    event.currentTarget.previousElementSibling ||
+                    filterButton.current
+                  select(m.id)
+                  next?.focus({ preventScroll: true })
+                }}
               >
                 <EntityChip
                   monogram=""
@@ -1161,6 +1331,7 @@ export default function Materials(props) {
               className="btn sm"
               onClick={() => {
                 setSelection([])
+                filterButton.current?.focus({ preventScroll: true })
                 if (source === '已选') setSource('全库存')
               }}
             >

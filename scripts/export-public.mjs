@@ -27,14 +27,14 @@ const allow = new Set(
     'cli/.gitignore cli/README.md cli/package.json cli/pack-skill.mjs cli/printroom.mjs cli/client.mjs cli/LICENSE ' +
     'mcp/.gitignore mcp/main.mjs mcp/package.json mcp/package-lock.json mcp/pack.mjs mcp/LICENSE skills/printroom/SKILL.md ' +
     'scripts/printer-gallery.py scripts/reel.py scripts/agent-codex.mjs scripts/blender-worker.py scripts/bundle.mjs scripts/export-public.mjs scripts/h3c-studio.py scripts/printer-snapshot.mjs scripts/printer-studio.mjs ' +
-    'docs/preview/chat.webp public/mark.svg public/h3c-studio.glb public/h3c-studio.webp public/refill-black.png public/refill-white.png public/spool-black.png public/spool-white.png ' +
+    'docs/preview/chat.webp docs/preview/login.webp public/mark.svg public/h3c-studio.glb public/h3c-studio.webp public/refill-black.png public/refill-white.png public/spool-black.png public/spool-white.png ' +
     'scripts/sync-beautiful.mjs scripts/sync-coss.mjs src/RoomShell.jsx src/RoomShell.css src/ui/LICENSE.assistant-ui ' +
     'src/upstream/beautiful/ApprovalCard.tsx src/upstream/beautiful/Chat.tsx src/upstream/beautiful/theme.css src/upstream/beautiful/README.md ' +
     'src/chat-history.mjs src/ui/ChatParts.jsx src/ui/ChatParts.css src/ui/SegmentedControl.jsx src/ui/SegmentedControl.css ' +
     'server/studio-receipt.mjs src/StudioReceipt.jsx src/StudioReceipt.css ' +
     'src/ui/ModelLibrary.jsx src/ui/ModelLibrary.css ' +
     'src/ui/LICENSE.beautiful-ui src/ui/LICENSE.affect src/ui/LICENSE.arc ' +
-    'src/guides/SearchField.jsx src/guides/SearchField.css src/guides/FilterTable.jsx src/guides/RecommendationCard.tsx src/guides/SelectionActions.jsx ' +
+    'src/guides/SearchField.jsx src/guides/SearchField.css src/guides/FilterTable.jsx src/guides/FilterMenu.tsx src/guides/RecommendationCard.tsx src/guides/SelectionActions.jsx ' +
     'src/ui/coss.jsx src/ui/LICENSE.coss src/catalog.mjs src/filaments.mjs src/estimate-cost.mjs src/api.mjs src/base.css src/main.jsx src/preview-canvas.mjs src/preview-model.css src/preview-scene.mjs src/preview-settings.mjs src/guides/QuickPick.jsx src/guides/topics.mjs'
   ).split(' '),
 )
@@ -54,6 +54,7 @@ for (const doc of 'architecture operations accounts agent google catalog filamen
 for (const suite of [
   ...names,
   'chat-history',
+  'chat-draft',
   'cli',
   'filaments',
   'integration',
@@ -82,7 +83,13 @@ pin(
   '07fe65d8e50b8c706b382dde3f1e9a83b28e8017388ada0d7ef43e8b3f0738ae',
 )
 pin('src/ui/LICENSE.flowbite-icons', 'b3282d91fbf0ac51c848c7f18fc82b67a1ffbcfaada35af81cfa0fd8966101d3')
+pin('src/upstream/lobe/LICENSE', 'e30877f436714ad1d95afeecd22ab7c0f08d963ec20eacf1540995854f63beb5')
+pin('src/upstream/lobe/README.md', 'cf161e599547c0e76432eeee2ed93afd5b31d87016b8e012ba03c509acaab27d')
 allow.add('src/ui/PrinterViewIcons.jsx')
+allow.add('src/chat/AttachmentPromptBar.jsx')
+allow.add('src/chat/AttachmentPromptBar.css')
+allow.add('src/chat/AssistantAvatar.stills.js')
+allow.add('src/chat/draft.mjs')
 
 function registry(name, expected, count, rule) {
   const base = 'src/upstream/' + name + '/'
@@ -97,8 +104,14 @@ function registry(name, expected, count, rule) {
     if (!rule.test(f.path)) throw Error('组件路径未核准 ' + key)
     pin(base + f.path, f.sha256)
   }
-  if (manifest.license.path === 'LICENSE') pin(base + 'LICENSE', manifest.license.sha256)
+  if (manifest.license?.path === 'LICENSE') pin(base + 'LICENSE', manifest.license.sha256)
 }
+registry(
+  'login',
+  '69573a26f90127257fe184797d0d47f62552c701d20182bbe589babd3eeeb386',
+  3,
+  /^(?:LICENSE\.(?:primer|shadcn)|README\.md)$/,
+)
 registry(
   'beautiful',
   '57c3b68b558a18cbd471aa478fc9fa3d6f92a1315c7263dc0a36b81f3963ae3d',
@@ -111,7 +124,15 @@ registry(
   65,
   /^(?:(?:ui|lib|hooks)\/[a-z-]+\.tsx?|theme\.css)$/,
 )
-for (const name of ['Sidebar', 'Thread', 'Composer', 'History', 'Toolbar']) {
+for (const name of [
+  'Sidebar',
+  'Thread',
+  'Composer',
+  'History',
+  'Toolbar',
+  'Uploads',
+  'AssistantAvatar',
+]) {
   allow.add('src/chat/' + name + '.jsx')
   allow.add('src/chat/' + name + '.css')
 }

@@ -49,26 +49,95 @@
 .mt-page .mt-blank {
   --ui-est-frame: var(--bg);
 }
-.mt-overview,
+.mt-analysis,
 .mt-pair,
-.mt-summary,
 .mt-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
-.mt-summary {
-  gap: 24px 16px;
-  align-content: center;
-  flex: 1;
+
+.mt-page .stack {
+  gap: 16px;
 }
-.mt-summary strong {
-  display: block;
-  line-height: 1.28;
-  font-weight: 580;
+.mt-page .mt-flex h2 {
+  font-size: 17px;
+  letter-spacing: -0.015em;
+}
+.mt-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding-bottom: 6px;
+}
+.mt-overview [data-slot='card'] {
+  min-width: 0;
+}
+.mt-summary-card {
+  overflow: hidden;
+}
+.mt-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  padding: 22px 0;
+}
+/* Lobe UI src/Statistic/style.ts */
+.mt-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-inline: clamp(16px, 2.4cqw, 30px);
+}
+.mt-stat + .mt-stat {
+  border-inline-start: 1px solid var(--line);
+}
+.mt-stat-title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mt-stat-value {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--text);
+  font-weight: 600;
+  font-size: clamp(23px, 2.5cqw, 30px);
+  line-height: 1.25;
   letter-spacing: -0.035em;
-  font-size: clamp(21px, 2.6cqw, 32px);
-  margin-top: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.mt-affix {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+}
+.mt-queue-info {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 9px clamp(14px, 2.4cqw, 30px);
+  border-top: 1px solid var(--line);
+  background: var(--inset);
+  font-size: 13px;
+  color: var(--muted);
+}
+.mt-queue-info > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mt-queue-info svg {
+  flex-shrink: 0;
+}
+.mt-queue-info button {
+  font-size: 13px;
 }
 .mt-overview [role='progressbar'] {
   --surface-muted: var(--soft);
@@ -84,12 +153,6 @@
 }
 .mt-coverage p {
   margin-top: 8px;
-}
-.mt-personal {
-  grid-template-columns: minmax(0, 1fr);
-}
-.mt-personal .mt-summary {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .mt-break {
   display: grid;
@@ -107,31 +170,15 @@
   text-align: right;
   font-weight: 500;
 }
-.mt-compare {
-  grid-column: 1/-1;
-  margin-left: -9px;
-}
-.mt-compare svg,
 .mt-job button svg {
   transition: transform 0.18s;
   color: var(--muted);
 }
-.mt-compare button[aria-expanded='true'] svg,
 .mt-job button[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
-.mt-compare dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-  gap: 16px;
-  padding: 12px 10px;
-}
 .mt-compare p {
-  padding-inline: 10px;
-}
-.mt-compare dd {
-  font-size: 16px;
-  font-weight: 550;
+  margin-top: 12px;
 }
 .mt-search {
   width: min(100%, 256px);
@@ -221,14 +268,138 @@
   padding: 20px;
   border-top: 1px solid var(--grid-line);
 }
-.mt-open dl {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 26px;
-  margin-block: 14px;
+
+/* Lobe UI src/Descriptions/style.ts */
+.mt-descriptions {
+  min-width: 0;
 }
-.mt-open dt {
-  margin-bottom: 2px;
+.mt-descriptions > .mt-flex {
+  margin-bottom: 16px;
+}
+.mt-descriptions h3 {
+  font-size: 14px;
+  font-weight: 600;
+}
+.mt-descriptions dl {
+  display: grid;
+  grid-template-columns: repeat(var(--description-count), auto minmax(0, 1fr));
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mt-descriptions dl > div {
+  display: contents;
+}
+.mt-descriptions :is(dt, dd) {
+  grid-column: var(--description-placement);
+  margin: 0;
+  min-width: 0;
+}
+.mt-descriptions dt {
+  white-space: nowrap;
+}
+.mt-descriptions dd {
+  text-align: end;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.mt-description-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+.mt-descriptions[data-bordered] dl {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  border-top: 0;
+  gap: 0;
+  overflow: hidden;
+}
+.mt-descriptions[data-bordered] :is(dt, dd) {
+  border-block-start: 1px solid var(--line);
+  padding: 9px 12px;
+}
+.mt-descriptions[data-bordered] dt {
+  display: flex;
+  align-items: center;
+  background: var(--inset);
+  border-inline-end: 1px solid var(--line);
+}
+.mt-open > .mt-descriptions {
+  margin-block: 12px 18px;
+}
+.mt-expense .mt-descriptions {
+  margin-block: 10px 0;
+}
+/* Lobe UI src/DiffStat/style.ts */
+.mt-diff-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.mt-diff-stat [title='增加'] {
+  color: var(--danger);
+}
+.mt-diff-stat [title='减少'] {
+  color: light-dark(#157247, #80d9a7);
+}
+/* Lobe UI src/ComparisonTable/style.ts */
+.mt-comparison-scroll {
+  position: relative;
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  overscroll-behavior-inline: contain;
+}
+.mt-comparison-scroll[data-fade='both'] {
+  mask-image: linear-gradient(to right, transparent, #000 36px, #000 calc(100% - 36px), transparent);
+}
+.mt-comparison-scroll[data-fade='left'] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 36px), transparent);
+}
+.mt-comparison-scroll[data-fade='right'] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 36px), transparent);
+}
+.mt-comparison-scroll table {
+  width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.mt-comparison-scroll tr {
+  border-block-end: 1px solid var(--line);
+}
+.mt-comparison-scroll tbody tr:hover {
+  background: var(--hover);
+}
+.mt-comparison-scroll :is(th, td) {
+  text-align: center;
+  vertical-align: middle;
+  white-space: nowrap;
+  font-weight: 400;
+}
+.mt-comparison-scroll thead th {
+  color: var(--muted);
+  font-weight: 500;
+}
+.mt-comparison-scroll th:first-child {
+  text-align: start;
+}
+.mt-comparison-scroll [data-highlighted] {
+  background: var(--inset);
+  color: var(--text);
+  font-weight: 550;
+}
+.mt-comparison-scroll th[data-highlighted] {
+  box-shadow: inset 0 2px 0 var(--text);
+}
+.mt-comparison-scroll:focus-visible {
+  outline-offset: -3px;
 }
 .mt-ticket,
 .mt-ticket-full code {
@@ -279,12 +450,16 @@
   border-radius: 12px;
 }
 @container (max-width:760px) {
-  .mt-overview,
+  .mt-analysis,
   .mt-pair {
     grid-template-columns: minmax(0, 1fr);
   }
-  .mt-personal .mt-summary {
+  .mt-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 20px;
+  }
+  .mt-stat:nth-child(3) {
+    border-inline-start: none;
   }
   .mt-page .mt-col-createdAt {
     display: none;
@@ -305,6 +480,40 @@
   }
 }
 @container (max-width:490px) {
+  .mt-summary {
+    padding: 16px 0;
+    row-gap: 18px;
+  }
+  .mt-stat {
+    padding-inline: 14px;
+  }
+  .mt-stat-value {
+    font-size: 21px;
+  }
+  .mt-page .mt-summary small {
+    font-size: 12px;
+    margin-top: 0;
+  }
+  .mt-queue-info {
+    font-size: 12px;
+    padding: 10px 12px;
+  }
+  .mt-queue-info > div > svg {
+    display: none;
+  }
+  .mt-descriptions dl {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .mt-descriptions dt {
+    grid-column: 1;
+  }
+  .mt-descriptions dd {
+    grid-column: 2;
+  }
+  .mt-diff .primitive-card-bar {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
   .mt-page .mt-col-status {
     display: none;
   }
@@ -324,8 +533,7 @@
   .mt-page .records-table {
     font-size: 12px;
   }
-  .mt-page .mt-summary,
-  .mt-page .mt-overview [data-slot='card-panel'] {
+  .mt-page .mt-analysis [data-slot='card-panel'] {
     padding: 16px;
   }
   .mt-coverage {
@@ -363,4 +571,137 @@
 }
 .mt-job button[aria-expanded]::after {
   display: none;
+}
+/* coss DialogPanel already mounts a ScrollArea. Keep this as the only form scroller. */
+.mt-editor[data-slot='dialog-popup'],
+.mt-export[data-slot='alert-dialog-popup'] {
+  max-block-size: min(100%, calc(100dvh - 3rem));
+  min-inline-size: 0;
+  border-color: var(--line);
+}
+.mt-editor [data-slot='form'] {
+  max-block-size: inherit;
+  min-inline-size: 0;
+}
+.mt-editor [data-slot='dialog-header'],
+.mt-editor [data-slot='dialog-footer'] {
+  flex-shrink: 0;
+}
+.mt-editor [data-slot='scroll-area-viewport'] {
+  scroll-padding-block: 18px;
+  overscroll-behavior: contain;
+}
+.mt-editor [data-slot='dialog-panel'] {
+  grid-template-columns: minmax(0, 1fr);
+}
+.mt-editor [data-slot='dialog-footer'] .mt-flex {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.mt-editor [data-slot='dialog-footer'] strong {
+  font-size: 13px;
+  line-height: 1.45;
+}
+.mt-editor [data-slot='alert'].mt-studio {
+  border-color: var(--line);
+}
+.mt-editor .mt-error [data-slot='alert-description'] {
+  color: var(--danger);
+}
+.mt-export [data-slot='alert-dialog-header'] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.mt-export [data-slot='alert-dialog-footer'],
+.mt-editor [data-slot='dialog-footer'] {
+  border-color: var(--line);
+  padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+}
+.mt-ticket-full {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.mt-ticket-full > span:first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mt-open .mt-expense dl:empty {
+  display: none;
+}
+.mt-page .mt-diff [data-slot='field-label'] {
+  font-size: 12px;
+}
+.mt-page .mt-diff [data-slot='checkbox'] {
+  flex-shrink: 0;
+}
+.mt-page .mt-search input::placeholder,
+.mt-editor [data-slot='input']::placeholder {
+  color: var(--muted);
+}
+.mt-coverage [role='progressbar'] {
+  line-height: 1.45;
+}
+@media (max-width: 640px) {
+  .mt-editor [data-slot='dialog-header'],
+  .mt-export [data-slot='alert-dialog-header'] {
+    padding-top: 16px;
+    padding-left: 16px;
+  }
+  .mt-editor [data-slot='dialog-panel'],
+  .mt-editor [data-slot='dialog-footer'],
+  .mt-export [data-slot='alert-dialog-footer'] {
+    padding-inline: 16px;
+  }
+  .mt-editor [data-slot='dialog-panel'] {
+    gap: 14px;
+  }
+  .mt-editor [data-slot='input'] {
+    height: 40px;
+  }
+  .mt-editor .mt-fields {
+    gap: 12px;
+  }
+  .mt-editor [data-slot='field-label'] {
+    line-height: 1.5;
+  }
+  .mt-editor [data-slot='checkbox'] {
+    flex-shrink: 0;
+  }
+  .mt-editor [type='submit'],
+  .mt-export [data-slot='alert-dialog-footer'] button {
+    min-height: 42px;
+    font-size: 14px;
+  }
+  .mt-editor .mt-ticket-full > span:first-child {
+    flex: 1;
+    min-width: 0;
+  }
+}
+@media (max-width: 350px) {
+  .mt-editor .mt-fields,
+  .mt-editor .mt-fields:has(> div:nth-child(5)) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-height: 480px) {
+  .mt-editor [data-slot='dialog-header'] {
+    padding-block: 10px 4px;
+    gap: 2px;
+  }
+  .mt-editor [data-slot='dialog-footer'],
+  .mt-export [data-slot='alert-dialog-footer'] {
+    padding-block: 8px calc(8px + env(safe-area-inset-bottom, 0px));
+  }
+  .mt-editor [data-slot='dialog-footer'] .mt-error {
+    max-height: 18dvh;
+    overflow: auto;
+    padding-block: 4px;
+  }
+  .mt-export [data-slot='alert-dialog-footer'] {
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
 }

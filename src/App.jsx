@@ -272,7 +272,7 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
   useLayoutEffect(() => {
     document.title = pages[page][1] + ' · Printroom'
     window.scrollTo(0, 0)
-    main.current?.focus({ preventScroll: true })
+    if (!main.current?.contains(document.activeElement)) main.current?.focus({ preventScroll: true })
   }, [page])
   const openSettings = (settingsTab) => {
     setInitial((prev) => ({
@@ -297,7 +297,18 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
     toggleTheme,
   }
   const content = (
-    <div id="content" data-page={page} className="shell-main" tabIndex={-1} ref={main}>
+    <div
+      id="content"
+      data-page={page}
+      className="shell-main"
+      tabIndex={-1}
+      ref={main}
+      aria-label={pages[page][1]}
+      role="region"
+    >
+      <span className="sr-only" role="status" aria-atomic="true">
+        {pages[page][1]}
+      </span>
       {error && (
         <div className={data ? 'shell-stale' : ''}>
           <Retry
@@ -323,8 +334,7 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
     <main>{content}</main>
   ) : (
     <RoomShell
-      {...{ page, user, theme, toggleTheme, openSettings }}
-      title={pages[page][1]}
+      {...{ page, user, theme, toggleTheme, openSettings, onLogout, notify, navigate }}
       unread={data?.notifications.filter((n) => !n.read).length || 0}
     >
       {content}
@@ -349,6 +359,7 @@ function Login({ catalog, onLogin, toggleTheme }) {
 }
 
 export default function App() {
+  useEffect(() => installGlobalFocusRing(), [])
   const theme = useTheme()
   const [catalog, setCatalog] = useState(defaultCatalog)
   const [session, setSession] = useState(undefined)
@@ -438,4 +449,203 @@ export default function App() {
       </Suspense>
     </Boundary>
   )
+}
+
+// Lobe UI src/GlobalFocusRing/index.ts · MIT, CSS in base.css, native fallback for unsupported engines.
+const installations = new WeakMap()
+
+/** Install once per document. The returned cleanup is safe for nested providers and Strict Mode. */
+const installGlobalFocusRing = (doc = document) => {
+  const existing = installations.get(doc)
+  if (existing) {
+    existing.users += 1
+    let released = false
+    return () => {
+      if (released) return
+      released = true
+      if (--existing.users === 0) existing.dispose()
+    }
+  }
+
+  const win = doc.defaultView
+  if (
+    !win ||
+    !doc.body ||
+    !win.CSS?.supports('top', 'anchor(top)') ||
+    !win.CSS.supports('position-visibility', 'anchors-visible') ||
+    !('showPopover' in doc.createElement('div'))
+  )
+    return () => {}
+
+  const ring = doc.createElement('div')
+  ring.setAttribute('data-lobe-global-focus-ring', '')
+  ring.setAttribute('aria-hidden', 'true')
+  ring.setAttribute('popover', 'manual')
+
+  doc.body.append(ring)
+
+  let target
+  let restoreTarget
+  let frame = 0
+  let disposed = false
+
+  const clear = () => {
+    if (ring.matches(':popover-open')) ring.hidePopover()
+    restoreTarget?.()
+    restoreTarget = undefined
+    target = undefined
+  }
+
+  const sync = () => {
+    if (disposed) return
+    const next = doc.activeElement
+    if (
+      next === target &&
+      next?.matches(':focus-visible') &&
+      next.isConnected &&
+      ring.matches(':popover-open')
+    )
+      return
+    clear()
+    // Shadow roots and fragmented inline text retain their own focus treatment.
+    if (
+      !next ||
+      next === doc.body ||
+      next.matches('.shell-main, [role="listbox"], [role="menu"], [role="dialog"], [role="alertdialog"]') ||
+      next.namespaceURI !== 'http://www.w3.org/1999/xhtml' ||
+      next.shadowRoot ||
+      next.closest('[data-lobe-focus-ring="off"]') ||
+      next.matches('[data-lobe-focus-ring="self-off"]') ||
+      next.matches('textarea') ||
+      next.isContentEditable ||
+      (next.matches('input') &&
+        !['button', 'submit', 'reset', 'image', 'checkbox', 'radio', 'range', 'color', 'file'].includes(
+          next.type,
+        )) ||
+      !next.matches(':focus-visible')
+    )
+      return
+
+    const element = next
+    let scope = element.parentElement
+    while (scope && win.getComputedStyle(scope).contain === 'none') scope = scope.parentElement
+    // Anchor names do not cross CSS containment, while a popover still escapes its clipping.
+    const ringParent = scope || doc.body
+    const moved = ring.parentElement !== ringParent
+    if (moved) ringParent.append(ring)
+
+    const computed = win.getComputedStyle(element)
+    const borderRadius = computed.borderRadius
+    const color =
+      computed.getPropertyValue('--lobe-focus-ring-color').trim() ||
+      computed.getPropertyValue('--lobe-color-info').trim() ||
+      '#1677ff'
+    const styleChanged =
+      ring.style.borderRadius !== borderRadius ||
+      ring.style.getPropertyValue('--lobe-focus-ring-color') !== color
+    if (styleChanged) {
+      ring.style.borderRadius = borderRadius
+      ring.style.setProperty('--lobe-focus-ring-color', color)
+    }
+    if (moved || styleChanged) {
+      schedule()
+      return
+    }
+
+    const saved = ['anchor-name', 'outline'].map((property) => ({
+      priority: element.style.getPropertyPriority(property),
+      property,
+      value: element.style.getPropertyValue(property),
+    }))
+    const oldMarker = element.getAttribute('data-lobe-focus-ring')
+    const anchor = computed.getPropertyValue('anchor-name').trim()
+    const assignedAnchor =
+      anchor && anchor !== 'none' ? `${anchor}, --lobe-global-focus` : '--lobe-global-focus'
+    element.style.setProperty('anchor-name', assignedAnchor, 'important')
+
+    restoreTarget = () => {
+      for (const { property, value, priority } of saved) {
+        const assigned = property === 'anchor-name' ? assignedAnchor : 'none'
+        if (element.style.getPropertyValue(property) !== assigned) continue
+        if (value) element.style.setProperty(property, value, priority)
+        else element.style.removeProperty(property)
+      }
+      if (element.getAttribute('data-lobe-focus-ring') === 'managed') {
+        if (oldMarker === null) element.removeAttribute('data-lobe-focus-ring')
+        else element.setAttribute('data-lobe-focus-ring', oldMarker)
+      }
+    }
+    const rect = element.getBoundingClientRect()
+    if (
+      element.getClientRects().length !== 1 ||
+      !rect.width ||
+      !rect.height ||
+      computed.visibility !== 'visible'
+    ) {
+      clear()
+      return
+    }
+    try {
+      ring.showPopover()
+      // Do not suppress a working native outline when an anchor cannot resolve.
+      const bounds = ring.getBoundingClientRect()
+      if (
+        Math.max(...['top', 'right', 'bottom', 'left'].map((edge) => Math.abs(bounds[edge] - rect[edge]))) > 1
+      ) {
+        clear()
+        return
+      }
+      element.style.setProperty('outline', 'none', 'important')
+      element.setAttribute('data-lobe-focus-ring', 'managed')
+      target = element
+    } catch {
+      clear()
+    }
+  }
+
+  const schedule = () => {
+    if (!frame)
+      frame = win.requestAnimationFrame(() => {
+        frame = 0
+        sync()
+      })
+  }
+  const focus = () => win.queueMicrotask(sync)
+  const blur = () => {
+    win.cancelAnimationFrame(frame)
+    frame = 0
+    if (ring.matches(':popover-open')) ring.hidePopover()
+  }
+  const observer = new MutationObserver(() => {
+    if (target && !target.isConnected) clear()
+  })
+  observer.observe(doc.body, { childList: true, subtree: true })
+  doc.addEventListener('focusin', focus, true)
+  doc.addEventListener('focusout', schedule, true)
+  doc.addEventListener('keydown', schedule, true)
+  doc.addEventListener('pointerdown', schedule, true)
+  win.addEventListener('blur', blur)
+  win.addEventListener('focus', schedule)
+
+  const installation = {
+    dispose: () => {
+      disposed = true
+      win.cancelAnimationFrame(frame)
+      observer.disconnect()
+      doc.removeEventListener('focusin', focus, true)
+      doc.removeEventListener('focusout', schedule, true)
+      doc.removeEventListener('keydown', schedule, true)
+      doc.removeEventListener('pointerdown', schedule, true)
+      win.removeEventListener('blur', blur)
+      win.removeEventListener('focus', schedule)
+      clear()
+      ring.remove()
+
+      installations.delete(doc)
+    },
+    users: 0,
+  }
+  installations.set(doc, installation)
+  sync()
+  return installGlobalFocusRing(doc)
 }

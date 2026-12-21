@@ -1,6 +1,9 @@
 import { useState, useMemo, useEffect, useRef } from 'react'
 import {
-  Activity,
+  Weight,
+  ArrowRight,
+  ListChecks,
+  Hourglass,
   CalendarDays,
   ChevronDown,
   Clock3,
@@ -10,9 +13,29 @@ import {
   SlidersHorizontal,
   ReceiptText,
   Timer,
+  Activity,
   SearchX,
+  Search,
+  X,
+  Copy,
+  Check,
+  CircleAlert,
   ArrowDown,
 } from 'lucide-react'
+// Use registry implementations directly. Provenance and MIT licenses are in src/upstream/{coss,beautiful,arc,affect}.
+import {
+  AlertDialog,
+  AlertDialogTrigger,
+  AlertDialogPopup,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogClose,
+} from './upstream/coss/ui/alert-dialog'
+import { Alert, AlertDescription, AlertTitle } from './upstream/coss/ui/alert'
+import { InputGroup, InputGroupAddon, InputGroupInput } from './upstream/coss/ui/input-group'
+import { useCopyFeedback } from './upstream/arc/use-copy-feedback'
 import { Button } from './upstream/coss/ui/button'
 import { Card, CardPanel } from './upstream/coss/ui/card'
 import { Input } from './upstream/coss/ui/input'
@@ -49,6 +72,21 @@ const status = {
   failed: '失败',
   cancelled: '已取消',
 }
+// Match the queue labels on screen while retaining the existing CSV status vocabulary.
+const queueLabels = {
+  ...status,
+  queued: '待审核',
+  held: '已暂缓',
+  ready: '待开打',
+  awaiting_clear: '待清台',
+  failed: '打印失败',
+}
+// The printer only reports a final outcome after the bed has been cleared.
+// Review progress is a separate cohort. All actual entries still count toward totals.
+const ended = (job) => job.status === 'completed' || job.status === 'failed'
+const needsReview = (job) => ended(job) && !hasMeasurement(job.actual)
+const beforeStart = (job) => ['queued', 'held', 'ready'].includes(job.status)
+const visibleMinutes = (job) => (beforeStart(job) ? job.durationMin : (job.printMin ?? job.durationMin))
 const fees = {
   material: '耗材',
   electricity: '电费',
@@ -111,6 +149,64 @@ const date = (iso) => dateFormat.format(new Date(iso))
 const month = (iso) => date(iso).slice(0, 7)
 const missing = (cost) => cost?.missing?.map((k) => fees[k] || k).join('、')
 const feeValue = (entry, key) => entry?.cost?.[key] ?? entry?.[key]
+
+// coss AlertDialog keeps focus on the originating action and permits keyboard cancellation.
+function ExportDialog({ usage, rows, filtered, admin, period }) {
+  const csv = !usage
+  const allMonths = period === 'all'
+  const label = csv ? '导出' + (allMonths ? '全部' : '当月') + ' CSV' : '导出用料 JSON'
+  const scope = allMonths ? '全部月份' : period?.replace('-', ' 年 ') + ' 月'
+  const allowSubset = csv && filtered.length > 0 && filtered.length < rows.length
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger
+        disabled={csv && !rows.length}
+        render={<Button variant="outline" size={csv ? 'default' : 'sm'} />}
+      >
+        <Download />
+        {label}
+      </AlertDialogTrigger>
+      <AlertDialogPopup className="mt-export max-w-md">
+        <AlertDialogHeader>
+          <AlertDialogTitle>{csv ? '导出任务明细' : '导出实际用料'}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {csv
+              ? scope +
+                '共 ' +
+                rows.length +
+                ' 项任务。' +
+                (admin
+                  ? '文件含所有成员的任务标题、成本、费率与机主备注，请妥善保管。'
+                  : '仅包含你的任务、耗时及机主已共享的预估金额。') +
+                (allowSubset ? '你也可以只导出筛选结果。' : '')
+              : status[usage.status] +
+                ' · 耗材 ' +
+                grams(usage.actual.grams) +
+                '。文件包含实际用料、工时、电量、运杂费和赔付。导出不会扣减库存。'}
+          </AlertDialogDescription>
+          {!csv && <JobNumber id={usage.id} />}
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="ghost" />}>取消</AlertDialogClose>
+          {allowSubset && (
+            <AlertDialogClose
+              render={<Button variant="outline" />}
+              onClick={() => download(filtered, admin, period + '-filtered')}
+            >
+              仅筛选的 {filtered.length} 项
+            </AlertDialogClose>
+          )}
+          <AlertDialogClose
+            render={<Button />}
+            onClick={() => (csv ? download(rows, admin, period) : downloadUsage(usage))}
+          >
+            {csv ? '导出 ' + rows.length + ' 项' : '导出 JSON'}
+          </AlertDialogClose>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  )
+}
 
 function download(rows, admin, period) {
   const columns = [
@@ -285,7 +381,16 @@ function InsightCards({ pages }) {
   )
 }
 
-function Breakdown({ items, format }) {
+function Breakdown({ items, format, emptyTitle, emptyText }) {
+  if (!items.some(([, n]) => Number.isFinite(n)))
+    return (
+      <EmptyState
+        bare
+        icon={format === money ? <ReceiptText /> : <Timer />}
+        title={emptyTitle}
+        text={emptyText}
+      />
+    )
   const max = Math.max(0, ...items.map(([, n]) => n || 0))
   return (
     <div className="mt-break">
@@ -299,134 +404,370 @@ function Breakdown({ items, format }) {
     </div>
   )
 }
+
+// Lobe UI src/Statistic/Statistic.tsx
+function Statistic({ title, icon: Icon, formatter, value, prefix, suffix, hint }) {
+  return (
+    <div className="mt-stat">
+      {title != null && (
+        <div className="mt-stat-title">
+          <Icon size={15} />
+          {title}
+        </div>
+      )}
+      <div className="mt-stat-value">
+        {prefix != null && <span className="mt-affix">{prefix}</span>}
+        <span>{formatter ? formatter(value) : display(value)}</span>
+        {suffix != null && <span className="mt-affix">{suffix}</span>}
+      </div>
+      {hint && <small>{hint}</small>}
+    </div>
+  )
+}
+
+// Lobe UI src/Descriptions/Descriptions.tsx
+function Descriptions({ column = 1, title, extra, items, bordered = false }) {
+  const columnCount = Math.max(1, Math.floor(column))
+
+  let cursor = 0
+  const placements = items.map((item) => {
+    const span = Math.min(Math.max(Math.floor(item.span ?? 1), 1), columnCount)
+    if (cursor + span > columnCount) cursor = 0
+    const start = cursor
+    cursor = (cursor + span) % columnCount
+    return { span, start }
+  })
+
+  return (
+    <div className="mt-descriptions" data-bordered={bordered || undefined}>
+      {(title != null || extra != null) && (
+        <div className="mt-flex">
+          <h3>{title}</h3>
+          {extra}
+        </div>
+      )}
+      <dl style={{ '--description-count': columnCount }}>
+        {items.map((item, index) => {
+          const { span, start } = placements[index]
+          const contentStart = String(start * 2 + 2)
+          return (
+            <div key={item.key ?? item.label}>
+              <dt style={{ '--description-placement': String(start * 2 + 1) }}>{item.label}</dt>
+              <dd
+                style={{
+                  '--description-placement':
+                    span > 1 ? contentStart + ' / span ' + (span * 2 - 1) : contentStart,
+                }}
+              >
+                {item.children}
+                {item.hint != null && <div className="mt-description-hint">{item.hint}</div>}
+              </dd>
+            </div>
+          )
+        })}
+      </dl>
+    </div>
+  )
+}
+
+// Lobe UI src/DiffStat/DiffStat.tsx
+function DiffStat({ additions = 0, deletions = 0, hideZero = false }) {
+  const hasCounts = additions !== 0 || deletions !== 0
+  if (!hasCounts) return null
+
+  const showAdditions = hasCounts && (!hideZero || additions > 0)
+  const showDeletions = hasCounts && (!hideZero || deletions > 0)
+
+  return (
+    <span className="mt-diff-stat" role="img" aria-label={additions + ' 项增加，' + deletions + ' 项减少'}>
+      {showAdditions && <span title="增加">+{additions}</span>}
+      {showDeletions && <span title="减少">−{deletions}</span>}
+    </span>
+  )
+}
+
+// Lobe UI src/ComparisonTable/ComparisonTable.tsx
+// Upstream adapts CopilotKit (MIT), ComparisonTable in renderers/data.tsx.
+const useScrollFade = () => {
+  const ref = useRef(null)
+  const [fade, setFade] = useState('none')
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const update = () => {
+      const max = el.scrollWidth - el.clientWidth
+      const left = el.scrollLeft > 2
+      const right = max > 2 && el.scrollLeft < max - 2
+      setFade(left && right ? 'both' : left ? 'left' : right ? 'right' : 'none')
+    }
+    update()
+    el.addEventListener('scroll', update, { passive: true })
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update)
+    observer?.observe(el)
+    if (el.firstElementChild) observer?.observe(el.firstElementChild)
+    return () => {
+      el.removeEventListener('scroll', update)
+      observer?.disconnect()
+    }
+  }, [])
+  return { fade, ref }
+}
+
+function ComparisonTable({ featureLabel, options, rows, highlight = -1, title }) {
+  const { fade, ref: scrollRef } = useScrollFade()
+  const renderValue = (value) =>
+    value == null || value === '' ? <span className="text-muted-foreground">—</span> : value
+  return (
+    <div
+      ref={scrollRef}
+      className="mt-comparison-scroll"
+      data-fade={fade}
+      tabIndex={fade === 'none' ? undefined : 0}
+      role="region"
+      aria-label={title}
+    >
+      <table aria-label={title}>
+        <thead>
+          <tr>
+            <th scope="col" className="primitive-table-cell">
+              {featureLabel}
+            </th>
+            {options.map((option, index) => (
+              <th
+                scope="col"
+                className="primitive-table-cell"
+                data-highlighted={index === highlight || undefined}
+                key={option}
+              >
+                {option}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.key} className="transition-colors duration-150">
+              <th scope="row" className="primitive-table-cell">
+                {row.feature}
+              </th>
+              {options.map((option, index) => (
+                <td
+                  key={option}
+                  data-highlighted={index === highlight || undefined}
+                  className="primitive-table-cell"
+                >
+                  {renderValue(row.values?.[index])}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
 function Comparison({ rows, failed }) {
   const priced = rows.filter(
     (j) => j.actual?.cost.missing.length === 0 && j.estimate?.cost.missing.length === 0,
   )
   const timed = rows.filter((j) => j.status === 'completed' && j.printMin != null && j.durationMin != null)
+  if (!priced.length && !timed.length && !failed.length) {
+    const items = Object.entries(queueLabels)
+      .map(([key, label]) => ({ key, label, children: rows.filter((j) => j.status === key).length }))
+      .filter((item) => item.children > 0)
+    return (
+      <div className="mt-compare">
+        <Descriptions title="任务进度" items={items} bordered />
+        <p>有可比较的预估和实际记录后，这里会显示偏差。已取消的任务无需补记。</p>
+      </div>
+    )
+  }
   const costDelta = sum(priced, (j) => j.actual.cost.total - j.estimate.cost.total)
   const timeDelta = sum(timed, (j) => j.printMin - j.durationMin)
+  const deviation = (n, format, more, less) =>
+    n == null ? '—' : Math.abs(n) < 0.005 ? '持平' : (n > 0 ? more : less) + format(Math.abs(n))
+  const items = [
+    {
+      label: '成本偏差',
+      children: deviation(costDelta, money, '超出 ', '节省 '),
+      hint: priced.length + ' 项费用完整',
+    },
+    {
+      label: '时长偏差',
+      children: deviation(timeDelta, time, '多用 ', '少用 '),
+      hint: timed.length + ' 项已完成',
+    },
+    { label: '失败成本', children: money(sum(failed, (j) => j.actual?.cost.total)) },
+    { label: '失败耗时', children: time(sum(failed, (j) => j.printMin)) },
+  ]
   return (
-    <Collapsible className="mt-compare">
-      <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
-        失败损耗与预估偏差
-        <ChevronDown />
-      </CollapsibleTrigger>
-      <CollapsiblePanel>
-        <dl>
-          <div>
-            <dt>失败任务已记成本</dt>
-            <dd>{money(sum(failed, (j) => j.actual?.cost.total))}</dd>
-          </div>
-          <div>
-            <dt>失败任务净打印</dt>
-            <dd>{time(sum(failed, (j) => j.printMin))}</dd>
-          </div>
-          <div>
-            <dt>成本偏差 · {priced.length} 项</dt>
-            <dd>
-              {costDelta == null
-                ? '—'
-                : Math.abs(costDelta) < 0.005
-                  ? '持平'
-                  : (costDelta > 0 ? '超出 ' : '节省 ') + money(Math.abs(costDelta))}
-            </dd>
-          </div>
-          <div>
-            <dt>时长偏差 · {timed.length} 项</dt>
-            <dd>
-              {timeDelta == null
-                ? '—'
-                : Math.abs(timeDelta) < 0.005
-                  ? '持平'
-                  : (timeDelta > 0 ? '多用 ' : '少用 ') + time(Math.abs(timeDelta))}
-            </dd>
-          </div>
-        </dl>
-        <p>
-          成本只比较预估与实际费用都完整的任务。时长只比较有预估和净打印记录的已完成任务。失败损耗已包含在总计内。
-        </p>
-      </CollapsiblePanel>
-    </Collapsible>
+    <div className="mt-compare">
+      <Descriptions title="预估偏差与失败损耗" items={items} bordered />
+      <p>仅比较有预估与实测的任务，成本还需费用完整。失败损耗已计入总额。</p>
+    </div>
   )
 }
 
-function Overview({ rows, admin }) {
-  const records = rows.filter((j) => hasMeasurement(j.actual))
+function Overview({ rows, admin, navigate }) {
+  const records = admin ? rows.filter((j) => hasMeasurement(j.actual)) : []
+  const finalized = rows.filter(ended)
+  const outstanding = finalized.filter(needsReview).length
+  const noFinals = !finalized.length
+  const notStarted = rows.every(beforeStart)
+  const infoOnly = noFinals && !records.length
+  const allCancelled = rows.every((j) => j.status === 'cancelled')
   const failed = rows.filter((j) => j.status === 'failed')
   const counted = records.filter((j) => j.actual.cost.total != null)
   const actual = (key) => sum(records, (j) => j.actual[key])
   const total = sum(records, (j) => j.actual.cost.total)
-  const tiles = [
-    [
-      Layers3,
-      '任务数',
-      rows.length,
-      '完成 ' + rows.filter((j) => j.status === 'completed').length + ' · 失败 ' + failed.length,
-    ],
-    [Timer, '净打印', time(sum(rows, (j) => j.printMin)), '暂停 ' + time(sum(rows, (j) => j.pauseMin))],
-    ...(admin
+  const printed = sum(rows, (j) => j.printMin)
+  const wait = sum(rows, (j) => j.waitMin)
+  const projected = sum(rows, (j) => j.durationMin)
+  const estimates = rows.filter((j) => j.estimate?.cost.total != null)
+  const planOnly = notStarted && !records.length
+  const totals = [
+    {
+      icon: Layers3,
+      title: '任务数',
+      value: rows.length,
+      suffix: '项',
+      hint: planOnly
+        ? ['queued', 'ready', 'held']
+            .map((state) => [state, rows.filter((j) => j.status === state).length])
+            .filter(([, n]) => n)
+            .map(([key, n]) => queueLabels[key] + ' ' + n)
+            .join(' · ')
+        : '完成 ' + rows.filter((j) => j.status === 'completed').length + ' · 失败 ' + failed.length,
+    },
+    ...(planOnly
       ? [
-          [
-            Activity,
-            '实耗',
-            grams(actual('grams')),
-            '废料 ' +
-              grams(actual('wasteG')) +
-              ' · 失败任务用料 ' +
-              grams(sum(failed, (j) => j.actual?.grams)),
-          ],
-          [
-            ReceiptText,
-            '已记成本',
-            money(total),
-            '支出 ' + money(sum(records, (j) => j.actual.cost.cash)) + ' · 人工 ' + time(actual('laborMin')),
-          ],
+          { icon: Timer, title: '预计打印', value: projected, formatter: time, hint: '按任务预计时长合计' },
+          { icon: Hourglass, title: '累计等待', value: wait, formatter: time, hint: '含暂缓时间' },
+          {
+            icon: ReceiptText,
+            title: '预估成本',
+            value: sum(estimates, (j) => j.estimate.cost.total),
+            formatter: money,
+            hint: estimates.length
+              ? estimates.length +
+                ' 项有金额' +
+                (estimates.some((j) => j.estimate.cost.missing.length) ? ' · 有缺项' : '')
+              : admin
+                ? '尚未填写预估'
+                : '暂无共享金额',
+          },
         ]
       : [
-          [Clock3, '等待', time(sum(rows, (j) => j.waitMin)), '含开打前的暂缓时间'],
-          [Activity, '待清盘', time(sum(rows, (j) => j.clearMin)), '打印结束至清盘'],
+          {
+            icon: Timer,
+            title: '净打印',
+            value: printed,
+            formatter: time,
+            hint: '暂停 ' + time(sum(rows, (j) => j.pauseMin)),
+          },
+          ...(admin
+            ? [
+                {
+                  icon: Weight,
+                  title: '实际耗材',
+                  value: actual('grams'),
+                  suffix: actual('grams') == null ? null : 'g',
+                  hint:
+                    '废料 ' +
+                    grams(actual('wasteG')) +
+                    ' · 失败用料 ' +
+                    grams(sum(failed, (j) => j.actual?.grams)),
+                },
+                {
+                  icon: ReceiptText,
+                  title: '已记成本',
+                  value: total,
+                  formatter: money,
+                  hint:
+                    '支出 ' +
+                    money(sum(records, (j) => j.actual.cost.cash)) +
+                    ' · 人工 ' +
+                    time(actual('laborMin')),
+                },
+              ]
+            : [
+                { icon: Clock3, title: '累计等待', value: wait, formatter: time, hint: '含暂缓时间' },
+                {
+                  icon: Activity,
+                  title: '待清台',
+                  value: sum(rows, (j) => j.clearMin),
+                  formatter: time,
+                  hint: '打印结束至清台',
+                },
+              ]),
         ]),
   ]
   return (
-    <section aria-label="统计概览" className={admin ? 'mt-overview' : 'mt-overview mt-personal'}>
-      <Card className="min-w-0">
+    <section className="mt-overview" aria-label="统计概览">
+      <Card className="mt-summary-card">
         <CardPanel className="mt-summary">
-          {tiles.map(([Icon, label, value, note]) => (
-            <div key={label}>
-              <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                <Icon size={16} />
-                {label}
-              </div>
-              <strong>{value}</strong>
-              <small>{note}</small>
-            </div>
+          {totals.map((tile) => (
+            <Statistic key={tile.title} {...tile} />
           ))}
         </CardPanel>
-        {admin && (
-          <div className="mt-coverage">
-            <Progress
-              value={records.length}
-              max={rows.length}
-              label={'已补记用量或成本 ' + records.length + ' / ' + rows.length + ' 项'}
-              showValue
-            />
-            <p>
-              {counted.length} 项有金额，{counted.filter((j) => j.actual.cost.missing.length).length}{' '}
-              项费用不全。用电 {actual('energyKwh') == null ? '—' : display(actual('energyKwh')) + ' kWh'}。
-            </p>
+        {planOnly ? (
+          <div className="mt-queue-info">
+            <div>
+              <ListChecks size={17} />
+              <span>尚未开打。{admin ? '清台后再核对实际用料与费用。' : '预计打印时间不含排队等待。'}</span>
+            </div>
+            {navigate && (
+              <Button variant="ghost" size="sm" onClick={() => navigate('queue')}>
+                查看队列
+                <ArrowRight />
+              </Button>
+            )}
           </div>
+        ) : (
+          admin && (
+            <div className="mt-coverage">
+              {!noFinals && (
+                <Progress
+                  value={finalized.length - outstanding}
+                  max={finalized.length}
+                  label={
+                    '已结束任务 · 已补记 ' +
+                    (finalized.length - outstanding) +
+                    ' / ' +
+                    finalized.length +
+                    ' 项'
+                  }
+                  showValue
+                />
+              )}
+              <p>
+                {records.length
+                  ? '本期 ' +
+                    records.length +
+                    ' 项已记用量或成本，' +
+                    counted.length +
+                    ' 项有金额，' +
+                    records.filter((j) => j.actual.cost.missing.length).length +
+                    ' 项费用不全。'
+                  : noFinals
+                    ? '本期暂无已结束的打印。'
+                    : '展开已结束的任务，选择「记录实际」填写消耗。'}
+                {actual('energyKwh') != null && '用电 ' + display(actual('energyKwh')) + ' kWh。'}
+              </p>
+            </div>
+          )
         )}
       </Card>
-      {admin && (
-        <>
-          <Card className="min-w-0">
+      {admin && !planOnly && (
+        <div className="mt-analysis">
+          <Card>
             <CardPanel>
               <InsightCards
                 pages={[
                   {
                     title: '时间分布',
-                    prose: '净打印不含暂停时间，等待包含暂缓时间。',
+                    prose: '净打印不含暂停，等待包含暂缓时间。',
                     pill: '查看成本构成 →',
                     content: (
                       <Breakdown
@@ -436,6 +777,8 @@ function Overview({ rows, admin }) {
                           ['计费机时', actual('machineMin')],
                         ]}
                         format={time}
+                        emptyTitle="还没有用时记录"
+                        emptyText="新任务会自动记录各阶段用时。"
                       />
                     ),
                   },
@@ -450,6 +793,14 @@ function Overview({ rows, admin }) {
                           sum(records, (j) => feeValue(j.actual, k)),
                         ])}
                         format={money}
+                        emptyTitle="还没有成本记录"
+                        emptyText={
+                          allCancelled
+                            ? '所有任务均已取消，无需补记。'
+                            : infoOnly
+                              ? '清台后再核对用量和费用。'
+                              : '请核对实际用量、费用与费率。'
+                        }
                       />
                     ),
                   },
@@ -457,8 +808,12 @@ function Overview({ rows, admin }) {
               />
             </CardPanel>
           </Card>
-          <Comparison rows={rows} failed={failed} />
-        </>
+          <Card>
+            <CardPanel>
+              <Comparison rows={rows} failed={failed} />
+            </CardPanel>
+          </Card>
+        </div>
       )}
     </section>
   )
@@ -470,7 +825,7 @@ function Expense({ entry, kind, edit, admin }) {
     <Card className="mt-expense">
       <div className="mt-flex">
         <b>
-          {label}成本　{money(entry?.cost?.total)}
+          {label}成本　{entry?.cost?.total != null ? money(entry.cost.total) : entry ? '待核算' : '未录入'}
         </b>
         {admin && (
           <Button variant="outline" size="sm" onClick={() => edit(kind)}>
@@ -483,25 +838,31 @@ function Expense({ entry, kind, edit, admin }) {
         <>
           {admin && (
             <>
-              <p>
-                用料 {grams(entry.grams)} · 废料 {grams(entry.wasteG)} · 人工 {time(entry.laborMin)} ·
-                计费机时 {time(entry.machineMin)}
-              </p>
-              <dl>
-                {Object.entries(fees)
-                  .filter(([k]) => feeValue(entry, k) != null)
-                  .map(([k, label]) => (
-                    <div key={k}>
-                      <dt>{label}</dt>
-                      <dd>{money(feeValue(entry, k))}</dd>
-                    </div>
-                  ))}
-              </dl>
+              {hasMeasurement(entry) && (
+                <p>
+                  用料 {grams(entry.grams)} · 废料 {grams(entry.wasteG)} · 人工 {time(entry.laborMin)} ·
+                  计费机时 {time(entry.machineMin)} · 用电{' '}
+                  {entry.energyKwh == null ? '—' : display(entry.energyKwh) + ' kWh'}
+                </p>
+              )}
+              {entry.cost?.total != null && (
+                <Descriptions
+                  items={Object.entries(fees)
+                    .filter(([k]) => feeValue(entry, k) != null)
+                    .map(([k, label]) => ({ label, children: money(feeValue(entry, k)) }))}
+                />
+              )}
               {entry.note && <p>{entry.note}</p>}
             </>
           )}
           {entry.cost?.missing?.length > 0 && (
-            <p>{admin ? missing(entry.cost) + '未计入' : '部分费用未计入'}</p>
+            <p>
+              {admin
+                ? hasMeasurement(entry)
+                  ? missing(entry.cost) + '未计入'
+                  : '尚未填写用量或费用。'
+                : '部分费用未计入'}
+            </p>
           )}
         </>
       )}
@@ -510,46 +871,41 @@ function Expense({ entry, kind, edit, admin }) {
 }
 
 function JobNumber({ id, short = false }) {
-  return short ? (
-    <code className="mt-ticket" title={id}>
-      #{id.slice(0, 8)}
-    </code>
-  ) : (
-    <p className="mt-ticket-full">
-      任务编号 <code>{id}</code>
-    </p>
+  if (short)
+    return (
+      <code className="mt-ticket" title={id}>
+        #{id.slice(0, 8)}
+      </code>
+    )
+  return <Ticket id={id} />
+}
+
+// Arc's copy feedback hook includes its keyboard-selection-preserving fallback.
+function Ticket({ id }) {
+  const { state, copy } = useCopyFeedback()
+  const label =
+    state === 'copied'
+      ? '已复制任务编号'
+      : state === 'error'
+        ? '复制失败，请选中编号手动复制'
+        : '复制任务编号'
+  return (
+    <div className="mt-ticket-full">
+      <span>
+        任务编号 <code>{id}</code>
+      </span>
+      <Button size="icon-sm" variant="ghost" aria-label={label} title={label} onClick={() => copy(id)}>
+        {state === 'copied' ? <Check /> : state === 'error' ? <CircleAlert /> : <Copy />}
+      </Button>
+      <span role="status" className={state === 'error' ? 'text-destructive' : 'sr-only'}>
+        {state !== 'idle' && label}
+      </span>
+    </div>
   )
 }
 
 // Beautiful UI DiffTable · MIT https://www.beautifului.dev/r/diff-table.json
-// See ui/LICENSE.beautiful-ui. Filter real measurements instead of accepting demo mutations.
-function IncludedMark({ included }) {
-  return (
-    <span
-      aria-hidden
-      className={`flex size-4.5 shrink-0 items-center justify-center rounded-[5px] transition-[background-color,color,transform,translate,scale] duration-150 ${
-        included ? 'bg-ink text-surface' : 'bg-inset text-ink-3 shadow-hairline'
-      }`}
-      style={{ transform: included ? 'scale(1)' : 'scale(0.92)' }}
-    >
-      {included ? (
-        <svg
-          width="11"
-          height="11"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="3"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M20 6L9 17l-5-5" />
-        </svg>
-      ) : null}
-    </span>
-  )
-}
-
+// Use its data cells and row transitions, with a coss Checkbox for the read-only filter.
 function DiffTable({ job }) {
   const [changesOnly, setChangesOnly] = useState(false)
   const { estimate, actual } = job
@@ -584,57 +940,40 @@ function DiffTable({ job }) {
   return (
     <div className="mt-diff relative overflow-hidden rounded-card bg-surface shadow-card">
       <div className="primitive-card-bar flex items-center justify-between border-b border-line">
-        <span className="text-[12.5px] font-medium text-ink">预估与实际</span>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="gap-1.5"
-          aria-pressed={changesOnly}
-          onClick={() => setChangesOnly((value) => !value)}
-        >
-          <IncludedMark included={changesOnly} />
-          只看变化
-        </Button>
+        <span className="inline-flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink">
+          预估与实际 <DiffStat additions={increases} deletions={decreases} hideZero />
+        </span>
+        <Field>
+          <FieldLabel className="text-xs">
+            <Checkbox checked={changesOnly} onCheckedChange={setChangesOnly} />
+            只看变化
+          </FieldLabel>
+        </Field>
       </div>
-      <table className="w-full table-fixed border-collapse text-left">
-        <thead>
-          <tr>
-            {['项目', '预估', '实际', '差额'].map((h) => (
-              <th key={h} className="primitive-table-cell text-[12px] font-medium text-ink-3" scope="col">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows
+
+      {changesOnly && increases + decreases === 0 ? (
+        <EmptyState bare icon={null} title="所有可比较项目都与预估一致" />
+      ) : (
+        <ComparisonTable
+          featureLabel="项目"
+          title="预估与实际"
+          options={['预估', '实际', '差额']}
+          highlight={1}
+          rows={rows
             .filter((row) => !changesOnly || row.delta !== 0)
-            .map((row) => {
-              const out = row.delta > 0
-              return (
-                <tr
-                  key={row.key}
-                  data-tone={out ? 'over' : row.delta < 0 ? 'under' : 'same'}
-                  className="border-b border-line transition-[background-color,filter,opacity] duration-150 last:border-0"
-                >
-                  <th
-                    scope="row"
-                    className="primitive-table-cell text-[13px] font-medium tabular-nums transition-colors duration-200"
-                  >
-                    {row.label}
-                  </th>
-                  <td className="primitive-table-cell">{row.before}</td>
-                  <td className="primitive-table-cell">{row.after}</td>
-                  <td className="primitive-table-cell">
-                    <ValuePill tone={out ? 'red' : row.delta < 0 ? 'green' : 'neutral'}>
-                      {row.formatted}
-                    </ValuePill>
-                  </td>
-                </tr>
-              )
-            })}
-        </tbody>
-      </table>
+            .map((row) => ({
+              key: row.key,
+              feature: row.label,
+              values: [
+                row.before,
+                row.after,
+                <ValuePill tone={row.delta > 0 ? 'red' : row.delta < 0 ? 'green' : 'neutral'}>
+                  {row.formatted}
+                </ValuePill>,
+              ],
+            }))}
+        />
+      )}
       <div className="mt-footnote" role="status">
         {increases + decreases ? increases + ' 项增加 · ' + decreases + ' 项减少' : '全部持平'} ·
         只比较两侧都有数据的项目。总成本须两侧费用完整。
@@ -645,19 +984,20 @@ function DiffTable({ job }) {
 
 // Beautiful UI FilterTable status chip strip. Derive every count from the same member-scoped dataset.
 function FilterTable({ rows, admin, filter, setFilter }) {
+  const missingCount = admin ? rows.filter(needsReview).length : 0
   const FILTERS = [
     { key: 'all', label: '全部任务', count: rows.length },
-    ...(admin
+    ...(admin && (missingCount || filter === 'missing')
       ? [
           {
             key: 'missing',
-            label: '待补记',
+            label: '已结束待补记',
             dot: 'var(--orange)',
-            count: rows.filter((j) => !hasMeasurement(j.actual)).length,
+            count: missingCount,
           },
         ]
       : []),
-    ...Object.entries(status)
+    ...Object.entries(queueLabels)
       .map(([key, label]) => ({
         key,
         label,
@@ -743,7 +1083,7 @@ function RecordsTable({ rows, admin, expanded, setExpanded, limit, setEditing })
       sort.key === 'cost'
         ? costEntry(j, admin)?.cost.total
         : sort.key === 'time'
-          ? (j.printMin ?? j.durationMin)
+          ? visibleMinutes(j)
           : j[sort.key]
     return [...rows].sort((a, b) => {
       const x = value(a),
@@ -806,7 +1146,7 @@ function JobRow({ job: j, admin, open, onClick, edit }) {
         ]
       }
     >
-      {status[j.status] || j.status}
+      {queueLabels[j.status] || j.status}
     </Badge>
   )
   return (
@@ -838,15 +1178,15 @@ function JobRow({ job: j, admin, open, onClick, edit }) {
         <td className="records-cell mt-col-createdAt">{date(j.createdAt)}</td>
         <td className="records-cell mt-col-status">{state}</td>
         <td className="records-cell mt-col-time">
-          {time(j.printMin ?? j.durationMin)}
-          <small>{j.printMin == null ? '预计打印' : '净打印'}</small>
+          {time(visibleMinutes(j))}
+          <small>{beforeStart(j) || j.printMin == null ? '预计打印' : '净打印'}</small>
         </td>
         <td className="records-cell mt-col-cost">
           {money(record?.cost.total)}
           <small>
             {record
               ? (record === j.actual ? '实记' : '预估') + (record.cost.missing.length ? ' · 不全' : '')
-              : admin
+              : admin && needsReview(j)
                 ? '待补记'
                 : ''}
           </small>
@@ -857,14 +1197,16 @@ function JobRow({ job: j, admin, open, onClick, edit }) {
           <CollapsiblePanel>
             <div className="mt-open">
               <JobNumber id={j.id} />
-              <dl>
-                {Object.entries({ durationMin: '预计打印', ...timeFields }).map(([k, label]) => (
-                  <div key={k}>
-                    <dt>{label}</dt>
-                    <dd>{time(j[k])}</dd>
-                  </div>
-                ))}
-              </dl>
+              <Descriptions
+                column={2}
+                bordered
+                items={Object.entries({ durationMin: '预计打印', ...timeFields }).map(([k, label], i) => ({
+                  key: k,
+                  label,
+                  children: time(j[k]),
+                  span: i === 4 ? 2 : 1,
+                }))}
+              />
               {admin && <DiffTable job={j} />}
               <div className="mt-pair">
                 {['estimate', 'actual'].map((kind) => (
@@ -878,12 +1220,7 @@ function JobRow({ job: j, admin, open, onClick, edit }) {
                       ? '只含任务编号、结果、用料、时间、电量、运杂费和赔付。导入账本后再确认扣料。'
                       : '填写实际耗材重量后可导出用料记录。'}
                   </p>
-                  {usage && (
-                    <Button variant="outline" size="sm" onClick={() => downloadUsage(usage)}>
-                      <Download />
-                      导出用料 JSON
-                    </Button>
-                  )}
+                  {usage && <ExportDialog usage={usage} />}
                 </div>
               )}
             </div>
@@ -894,6 +1231,7 @@ function JobRow({ job: j, admin, open, onClick, edit }) {
   )
 }
 function Editor({ job, kind, rates, api, close, saved, studio }) {
+  const titleRef = useRef(null)
   const isRate = kind === 'rates'
   const fields = isRate ? rateFields : inputs
   const current = isRate ? rates : job[kind]
@@ -941,27 +1279,36 @@ function Editor({ job, kind, rates, api, close, saved, studio }) {
         if (!open && !busy) close()
       }}
     >
-      <DialogPopup className="mt-editor max-w-xl" closeProps={{ 'aria-label': '关闭', disabled: busy }}>
+      <DialogPopup
+        initialFocus={titleRef}
+        className="mt-editor max-w-xl"
+        closeProps={{ 'aria-label': '关闭', disabled: busy }}
+      >
         <Form onSubmit={submit} className="flex min-h-0 flex-col">
           <DialogHeader className="pr-12">
-            <DialogTitle>{label}</DialogTitle>
+            <DialogTitle ref={titleRef} tabIndex={-1} className="outline-none">
+              {label}
+            </DialogTitle>
             {job && !isRate && <JobNumber id={job.id} />}
           </DialogHeader>
-          <DialogPanel className="grid min-w-0 gap-4">
+          <DialogPanel className="grid min-w-0 gap-4" scrollFade={false}>
             {job && <strong>{job.title}</strong>}
             {studio && (
-              <div className="mt-studio">
-                <p>
-                  已带入 Studio 预估 {grams(studio.grams)} 和 {time(studio.durationMin)}
-                  。核对后保存，不会登记实际消耗。
-                </p>
-                {current && (
+              <Alert className="mt-studio" role="status">
+                <AlertTitle>切片预估</AlertTitle>
+                <AlertDescription>
                   <p>
-                    原预估 {grams(current.grams)} · {time(current.machineMin)}。关闭可保留原记录。
+                    已带入 Studio 预估 {grams(studio.grams)} 和 {time(studio.durationMin)}
+                    。核对后保存，不会登记实际消耗。
                   </p>
-                )}
-                {numbers.materialCost != null && <p>已有耗材总价覆盖按重量估算，请核对或留空重算。</p>}
-              </div>
+                  {current && (
+                    <p>
+                      原预估 {grams(current.grams)} · {time(current.machineMin)}。关闭可保留原记录。
+                    </p>
+                  )}
+                  {numbers.materialCost != null && <p>已有耗材总价覆盖按重量估算，请核对或留空重算。</p>}
+                </AlertDescription>
+              </Alert>
             )}
             <p>
               {isRate
@@ -973,6 +1320,7 @@ function Editor({ job, kind, rates, api, close, saved, studio }) {
                 <Field key={k} name={k} className="min-w-0">
                   <FieldLabel>{name}</FieldLabel>
                   <Input
+                    placeholder="未填"
                     min="0"
                     max={k === 'wasteG' ? (numbers.grams ?? 1000000) : 1000000}
                     type="number"
@@ -1001,6 +1349,7 @@ function Editor({ job, kind, rates, api, close, saved, studio }) {
                   <Button
                     variant="outline"
                     size="sm"
+                    className="h-auto whitespace-normal py-2 sm:h-auto"
                     onClick={() => setDraft({ ...draft, machineMin: measured })}
                   >
                     用{kind === 'estimate' ? '预计时长' : '净打印时长'}填入机时 · {time(measured)}
@@ -1031,23 +1380,28 @@ function Editor({ job, kind, rates, api, close, saved, studio }) {
                     .map(([k, name]) => name + ' ' + display(activeRates?.[k]))
                     .join('　')}
                 </p>
-                {preview.missing.length > 0 && <p>{missing(preview)}未计入</p>}
+                {preview.missing.length > 0 && hasMeasurement(numbers) && <p>{missing(preview)}未计入</p>}
               </>
             )}
           </DialogPanel>
-          <DialogFooter className="!flex-col">
+          <DialogFooter className="flex-col sm:flex-col">
             {error && (
-              <p className="mt-error" role="alert">
-                {error}
-              </p>
+              <Alert variant="error" className="mt-error">
+                <CircleAlert />
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
             )}
             <div className="mt-flex">
               <strong aria-live="polite">
                 {isRate
                   ? ''
                   : kind === 'actual' && !hasMeasurement(numbers)
-                    ? '未填数值，保存后仍待补记'
-                    : label + ' ' + money(preview.total) + (preview.missing.length ? ' · 有缺项' : '')}
+                    ? ended(job)
+                      ? '未填数值，保存后仍待补记'
+                      : '未填数值，不计入实耗'
+                    : preview.total == null
+                      ? '尚无可计费项目'
+                      : label + ' ' + money(preview.total) + (preview.missing.length ? ' · 有缺项' : '')}
               </strong>
               <Button type="submit" loading={busy}>
                 保存{label}
@@ -1073,6 +1427,7 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
   const [revision, setRevision] = useState(0)
   const [limit, setLimit] = useState(30)
   const [query, setQuery] = useState('')
+  const searchInput = useRef(null)
   const [filter, setFilter] = useState('all')
   const target = useRef(initial?.metricJobId)
   const fromStudio = useRef(initial?.studioEstimate)
@@ -1159,10 +1514,13 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
     .reverse()
   const rows = jobs.filter((j) => period === 'all' || month(j.createdAt) === period)
   const search = query.trim().toLowerCase()
-  const filtered = rows.filter(
-    (j) =>
-      (filter === 'all' || (filter === 'missing' ? !hasMeasurement(j.actual) : j.status === filter)) &&
-      (!search || [j.title, '#' + j.id, date(j.createdAt)].some((v) => v?.toLowerCase().includes(search))),
+  const matched = search
+    ? rows.filter((j) =>
+        [j.title, '#' + j.id, date(j.createdAt)].some((v) => v?.toLowerCase().includes(search)),
+      )
+    : rows
+  const filtered = matched.filter(
+    (j) => filter === 'all' || (filter === 'missing' ? needsReview(j) : j.status === filter),
   )
   const reset = () => {
     setFilter('all')
@@ -1174,7 +1532,7 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
       <div className="page-heading">
         <div>
           <h1>{admin ? '打印统计' : '我的打印统计'}</h1>
-          <p>按北京时区的提交月份汇总。空缺值不计入合计。</p>
+          <p>按北京时间的提交月份汇总，缺失项不计入合计。</p>
         </div>
         <div className="row">
           <Button variant="ghost" size="icon" aria-label="刷新统计" title="刷新统计" onClick={reload}>
@@ -1186,15 +1544,12 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
               费率
             </Button>
           )}
-          <Button variant="outline" disabled={!rows.length} onClick={() => download(rows, admin, period)}>
-            <Download />
-            导出{period === 'all' ? '全部' : '当月'} CSV
-          </Button>
+          <ExportDialog rows={rows} filtered={filtered} admin={admin} period={period} />
         </div>
       </div>
       <div className="stack">
         <div className="mt-flex">
-          <h2>概览</h2>
+          <h2>{period === 'all' ? '全部月份' : '月度概览'}</h2>
           <Select
             items={Object.fromEntries(
               ['all', ...periods].map((k) => [k, k === 'all' ? '全部月份' : k.replace('-', ' 年 ') + ' 月']),
@@ -1224,13 +1579,17 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
         </div>
         {rows.length ? (
           <>
-            <Overview rows={rows} admin={admin} />
+            <Overview rows={rows} admin={admin} navigate={navigate} />
             <div className="mt-flex">
               <h2>
                 任务明细 <ValuePill>{filtered.length}</ValuePill>
               </h2>
-              <div className="mt-search">
-                <Input
+              <InputGroup className="mt-search">
+                <InputGroupAddon>
+                  <Search aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  ref={searchInput}
                   type="search"
                   placeholder="搜索标题、编号或日期"
                   aria-label="搜索标题、编号或日期"
@@ -1240,10 +1599,26 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
                     setLimit(30)
                   }}
                 />
-              </div>
+                {query && (
+                  <InputGroupAddon align="inline-end">
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="清空搜索"
+                      onClick={() => {
+                        setQuery('')
+                        setLimit(30)
+                        searchInput.current?.focus()
+                      }}
+                    >
+                      <X />
+                    </Button>
+                  </InputGroupAddon>
+                )}
+              </InputGroup>
             </div>
             <FilterTable
-              rows={rows}
+              rows={matched}
               admin={admin}
               filter={filter}
               setFilter={(next) => {
@@ -1281,8 +1656,12 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
           <EmptyState
             className="mt-blank"
             icon={<ReceiptText />}
-            title="这段时间还没有任务"
-            text={jobs.length ? '可切换月份查看其他记录。' : '提交任务后，这里会按月汇总等待和打印时间。'}
+            title={jobs.length ? '这个月没有提交任务' : '还没有打印记录'}
+            text={
+              jobs.length
+                ? '切换到全部月份，查看历史任务。'
+                : '提交第一个模型后，这里会按月汇总等待和打印时间。'
+            }
             action={
               jobs.length ? (
                 <Button variant="outline" onClick={() => setPeriod('all')}>

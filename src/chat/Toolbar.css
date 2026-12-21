@@ -246,3 +246,181 @@
     transition: none !important;
   }
 }
+/* coss MenuRadioItem keeps its accessible check indicator while ordering it
+   after the provider name. The GlideMenu layer follows whole rows. */
+.ctb-menu [data-slot='menu-radio-item'] {
+  grid-template-columns: minmax(0, 1fr) 18px;
+  grid-template-rows: auto;
+  padding: 10px;
+  color: var(--text);
+  background: transparent;
+  border-radius: 11px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.ctb-menu [data-slot='menu-radio-item'] > span:last-child {
+  grid-column: 1;
+  grid-row: 1;
+}
+.ctb-menu [data-slot='menu-radio-item'] > span:first-child:not(:last-child) {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+}
+.ctb-menu [data-slot='menu-radio-item']:focus-visible {
+  outline: 1px solid var(--line);
+  background: var(--soft);
+}
+.ctb-option,
+.ctb-source,
+.ctb-github {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ctb-menu .ctb-option svg {
+  flex: none;
+  color: var(--muted);
+}
+.ctb-menu .ctb-hint {
+  padding: 4px 10px 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.ctb-sheet .ctb-github {
+  --ink: var(--text);
+  font-size: 13px;
+  border-radius: 10px;
+  background: var(--soft);
+  text-decoration: none;
+  padding: 10px 12px;
+}
+.ctb-github svg:last-child {
+  margin-left: auto;
+}
+.ctb-github:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ctb-sheet .ctb-actions {
+  flex-wrap: wrap;
+}
+.ctb-sheet .ctb-actions button {
+  gap: 6px;
+  min-height: 36px;
+}
+.ctb-bar .ctb-icon:has(.ctb-share-label) {
+  font-weight: 500;
+  padding-inline: 11px;
+  border-radius: 24px;
+}
+.ctb-bar .ctb-icon svg {
+  width: 19px;
+  height: 19px;
+}
+.ctb-bar .ctb-icon[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--chat-main, var(--surface));
+}
+.ctb-bar .ctb-icon[aria-pressed='true']:hover {
+  opacity: 0.86;
+}
+.ctb-bar :is(.ctb-icon, .ctb-provider):focus-visible {
+  outline: 2px solid var(--muted);
+  outline-offset: 1px;
+}
+.ctb-bar .ctb-provider {
+  font-weight: 550;
+  min-inline-size: fit-content;
+}
+@media (max-width: 768px) {
+  .ctb-bar .ctb-icon:has(.ctb-share-label) {
+    padding-inline: 6px;
+    border-radius: 11px;
+  }
+  .ctb-sheet .ctb-actions button {
+    min-height: 42px;
+    font-size: 13px;
+    padding-inline: 10px;
+  }
+  .ctb-bar .ctb-provider {
+    min-inline-size: 0;
+    flex-shrink: 0;
+  }
+  .ctb-bar .ctb-icon {
+    min-width: 40px;
+  }
+  .ctb-bar .ctb-context {
+    flex-shrink: 1;
+  }
+}
+@media (max-width: 420px) {
+  .ctb-bar .ctb-icon[aria-pressed='true'] {
+    outline: none;
+  }
+  .ctb-sheet .ctb-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .ctb-sheet .ctb-actions button:last-child {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 375px) {
+  .ctb-bar .ctb-context button.bcp-trigger {
+    max-width: 85px;
+    font-size: 10px;
+    padding-inline: 4px;
+  }
+  .ctb-bar .ctb-icon {
+    min-width: 36px;
+  }
+}
+.ctb-range [role='tablist'] {
+  min-height: 36px;
+  background: var(--soft);
+}
+.ctb-range [role='tablist'] > span {
+  background: var(--surface);
+}
+.ctb-range [role='tab'] {
+  color: var(--muted);
+}
+.ctb-range [aria-selected='true'] {
+  color: var(--text);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ctb-range * {
+    transition: none !important;
+  }
+}
+
+/* Lobe UI src/Header/Header.tsx · MIT. Keep actions visible as the title contracts. */
+.ctb-gap {
+  min-width: 0;
+  overflow: hidden;
+}
+.ctb-title {
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  line-height: 1.5;
+  padding-inline: 12px;
+  border-inline-start: 1px solid var(--line);
+  color: var(--muted);
+  font-weight: 400;
+  font-size: 13px;
+}
+.prc-main .ctb-bar[data-slot='toolbar'] {
+  box-shadow: 0 1px 0 transparent;
+  background: var(--chat-main);
+}
+.prc-main[data-scrolled='true'] .ctb-bar[data-slot='toolbar'] {
+  box-shadow: 0 1px 0 var(--line);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .prc-main .ctb-bar[data-slot='toolbar'] {
+    transition: box-shadow 150ms ease;
+  }
+}

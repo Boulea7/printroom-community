@@ -73,13 +73,11 @@
   gap: 18px;
   align-content: start;
 }
-.st-card + .st-card {
-  margin-top: 36px;
+.st-content > * + .st-card {
+  margin-top: 28px;
 }
 .st-card > header,
 .st-between,
-.st-item,
-.st-identity,
 .st-actions,
 .st-record-meta,
 .st-verification,
@@ -92,9 +90,7 @@
   gap: 10px;
 }
 .st-card > header,
-.st-between,
-.st-item,
-.st-identity {
+.st-between {
   justify-content: space-between;
 }
 .st-card > header {
@@ -105,8 +101,8 @@
   flex: 1 1 165px;
 }
 .st-card h2 {
-  font-size: 18px;
-  line-height: 1.55;
+  font-size: 17px;
+  line-height: 1.45;
   letter-spacing: -0.02em;
   font-weight: 600;
 }
@@ -124,35 +120,206 @@
 .st-settings time {
   font-size: 12px;
 }
-.st-settings :is(header, .st-item, .st-between) p {
+.st-settings :is(header, .st-between) p {
   margin-top: 4px;
 }
-.st-identity > span:first-child {
-  background: transparent;
-  box-shadow: none;
+/* Lobe UI src/ProfileCard/style.ts (MIT), adapted from CopilotKit renderers/domain.tsx. */
+.st-profile {
+  --st-avatar-size: 60px;
+  min-inline-size: 0;
+  inline-size: 100%;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+.st-profile-banner {
+  position: relative;
+  overflow: hidden;
+  block-size: 54px;
+  background-color: var(--soft);
+}
+.st-profile-body {
+  padding-inline: 20px;
+  padding-block-end: 16px;
+}
+.st-profile-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
   gap: 12px;
-  padding: 0;
-  margin: 0;
-  max-width: 100%;
+  margin-block-start: calc(-0.5 * var(--st-avatar-size));
 }
-.st-identity > span:first-child > span:first-child {
-  width: 40px;
-  height: 40px;
-  font-size: 17px;
+.st-profile [data-slot='avatar'] {
+  --avatar-size: var(--st-avatar-size);
+  box-shadow: 0 0 0 4px var(--surface);
 }
-.st-identity > span:first-child > span:last-child {
-  font-size: 16px;
+.st-profile [data-slot='avatar-fallback'] {
+  background: var(--text);
+  color: var(--bg);
+  font-size: 21px;
+  font-weight: 600;
+}
+.st-profile-head [data-slot='button'] {
+  position: relative;
+  top: 10px;
+  min-height: 32px;
+}
+.st-name-block {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  min-inline-size: 0;
+  margin-block-start: 10px;
+}
+.st-name-block h2 {
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
-.st-password,
-.st-google,
+.st-profile-role {
+  font-size: 13px;
+  color: var(--muted);
+}
+.st-member > span:first-child {
+  color: var(--bg);
+}
 .st-verification {
   border-top: 1px solid var(--line);
-  padding-top: 18px;
+  padding-top: 16px;
 }
-.st-google {
-  display: grid;
-  gap: 10px;
+.st-card:has(> .st-security) {
+  gap: 0;
+}
+.st-security > *,
+.st-list-row {
+  padding-block: 15px;
+}
+.st-security > * + *,
+.st-list-row + .st-list-row {
+  border-block-start: 1px solid var(--line);
+}
+.st-security > :last-child {
+  padding-bottom: 0;
+}
+.st-security > .st-password {
+  padding-block: 6px;
+}
+.st-password [data-slot='collapsible-trigger'] {
+  padding-block: 8px;
+  border-radius: 10px;
+}
+.st-password [data-slot='collapsible-trigger']:hover .st-row-marker {
+  background: var(--line);
+}
+.st-google > [data-slot='collapsible'] {
+  margin-block-start: 8px;
+}
+.st-google [data-slot='collapsible-trigger'] {
+  padding-inline-start: 46px;
+}
+.st-google [data-slot='collapsible-trigger']:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.st-field [data-slot='field-label'] {
+  gap: 4px;
+  font-size: 14px;
+}
+.st-submit {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+.st-list {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.st-list-row,
+.st-row,
+.st-row-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.st-row {
+  flex: 1 1 auto;
+  inline-size: 100%;
+}
+.st-row-marker,
+.st-empty [data-slot='empty-media'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--muted);
+  transition: background-color 180ms ease-out;
+}
+.st-row-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.st-row-head {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  justify-content: space-between;
+}
+.st-row-label {
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.5;
+  color: var(--text);
+}
+.st-row-desc {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--muted);
+  white-space: pre-line;
+}
+.st-row-extra,
+.st-row-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.st-list-row[data-unread] .st-row-marker {
+  background: var(--text);
+  color: var(--bg);
+}
+.st-inbox .st-row {
+  align-items: flex-start;
+}
+.st-inbox .st-row-label {
+  color: var(--muted);
+}
+.st-inbox [data-unread] .st-row-label {
+  color: var(--text);
+  font-weight: 600;
+}
+.st-empty [data-slot='empty-media'] {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  color: var(--text);
+}
+.st-empty [data-slot='empty-description'] {
+  text-wrap: balance;
 }
 .st-settings [data-slot='collapsible-trigger'] {
   display: flex;
@@ -168,11 +335,11 @@
   width: 16px;
   height: 16px;
 }
-.st-settings [data-slot='collapsible-trigger'] svg:last-child {
+.st-settings [data-slot='collapsible-trigger'] svg.lucide-chevron-down {
   margin-left: auto;
   transition: transform 0.18s ease;
 }
-.st-settings [data-slot='collapsible-trigger'][aria-expanded='true'] svg:last-child {
+.st-settings [data-slot='collapsible-trigger'][aria-expanded='true'] svg.lucide-chevron-down {
   transform: rotate(180deg);
 }
 .st-settings [data-slot='collapsible-panel'] form {
@@ -235,35 +402,13 @@
 .st-filter [data-slot='segmented-control-item'] {
   font-size: 13px;
 }
-.st-item + .st-item,
 .st-guide + .st-guide {
   border-top: 1px solid var(--line);
   padding-top: 18px;
 }
-.st-item > div:first-child {
-  flex: 1 1 150px;
-  min-width: 0;
-}
 .st-settings .row {
   flex-wrap: nowrap;
   gap: 14px;
-}
-.st-inbox {
-  align-items: flex-start;
-}
-.st-inbox.fresh strong::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--text);
-  margin-right: 8px;
-  vertical-align: middle;
-}
-.st-inbox p {
-  margin-bottom: 6px;
-  white-space: pre-line;
 }
 .st-blank {
   display: flex;
@@ -357,14 +502,59 @@
     gap: 22px;
   }
   .st-settings .st-nav {
-    position: relative;
-    top: 0;
-    overflow-x: auto;
-    overscroll-behavior-inline: contain;
-    scrollbar-width: thin;
+    display: none;
+  }
+  .st-settings .st-select {
+    min-height: 44px;
+    border-radius: 12px;
+    padding-inline: 12px;
+    font-size: 14px;
+    gap: 10px;
+  }
+  .st-options [data-slot='select-item'] {
+    min-height: 44px;
+    font-size: 14px;
   }
 }
 @container (max-width:520px) {
+  .st-profile {
+    --st-avatar-size: 52px;
+  }
+  .st-profile-banner {
+    block-size: 44px;
+  }
+  .st-profile-body {
+    padding-inline: 16px;
+    padding-block-end: 14px;
+  }
+  .st-name-block h2 {
+    font-size: 17px;
+  }
+  .st-sessions .st-row {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr);
+    row-gap: 10px;
+  }
+  .st-sessions .st-row-extra {
+    grid-column: 2;
+  }
+  .st-settings [data-slot='button'] {
+    min-height: 36px;
+  }
+  .st-row-head {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .st-submit {
+    width: 100%;
+  }
+  .st-submit [type='submit'] {
+    flex: 1 1 auto;
+  }
+  .st-content > * + .st-card {
+    margin-top: 22px;
+  }
+
   .st-pair {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -391,5 +581,95 @@
   .st-settings * {
     animation: none !important;
     transition: none !important;
+  }
+}
+/* Beautiful UI AutomationSentence.tsx, TokenChip (MIT). */
+.st-rule {
+  flex: 1 1 300px;
+  min-width: 0;
+}
+.st-sentence {
+  line-height: 2.1;
+}
+.st-sentence .p-as-chip {
+  background: color-mix(in oklab, var(--hue) 14%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--hue) 20%, transparent);
+  transition:
+    background-color 120ms ease-out,
+    box-shadow 120ms ease-out,
+    scale 120ms ease-out;
+  cursor: pointer;
+}
+.st-sentence .p-as-chip:is(:hover, [aria-expanded='true']):enabled {
+  background: color-mix(in oklab, var(--hue) 22%, var(--surface));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--hue) 36%, transparent);
+}
+.st-sentence .p-as-chip:active:enabled {
+  scale: 0.98;
+}
+.st-sentence .p-as-chip:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+.st-sentence .p-as-chip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in oklab, var(--hue) 34%, transparent) 50%,
+    transparent 70%
+  );
+  animation: st-as-sheen 520ms ease-out 80ms;
+}
+@keyframes st-as-sheen {
+  from {
+    translate: -100% 0;
+    opacity: 1;
+  }
+  to {
+    translate: 100% 0;
+    opacity: 1;
+  }
+}
+.st-sentence .p-as-words {
+  animation: st-as-words 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+@keyframes st-as-words {
+  from {
+    opacity: 0;
+    translate: 0 5px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+/* Beautiful UI ApprovalExpired.tsx, lapsed strip (MIT), inside coss Popover. */
+.st-lapsed[data-slot='popover-popup'] {
+  width: min(344px, calc(100vw - 24px));
+  max-width: var(--available-width);
+}
+.st-lapsed .p-approval-expired-in {
+  animation: st-show 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+.st-settings input[name='label'] {
+  scroll-margin-top: calc(var(--shell-height, 0px) + 20px);
+}
+@media (max-width: 640px) {
+  .st-sentence .p-as-chip {
+    min-height: 38px;
+  }
+  .st-lapsed [data-slot='popover-close'] {
+    min-height: 38px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .st-sentence .p-as-chip::after,
+  .st-lapsed .p-approval-expired-in {
+    animation: none;
   }
 }

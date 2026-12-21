@@ -6,7 +6,7 @@
 @source './upstream/affect/*.tsx';
 @source './upstream/arc/*.tsx';
 @source './upstream/assistant/*.tsx';
-@source './chat/*.jsx';
+@source './chat/**/*.{jsx,tsx}';
 @source './guides/*.{jsx,tsx}';
 @source './upstream/beautiful/raw/components/primitives/AgentAvatar.tsx';
 @source "./*.jsx";
@@ -18,10 +18,12 @@
     color-scheme: light;
     --bg: #fff;
     --surface: #fff;
-    --soft: #f3f3f4;
-    --line: #e2e2e5;
+    --soft: #f4f4f5;
+    --line: #e5e5e7;
     --text: #19191b;
-    --muted: #64646d;
+    --text-secondary: #404045;
+    --muted: #696970;
+    --lobe-focus-ring-color: #2563eb;
     --accent: #ff5428;
     --accent-soft: #fff0e9;
     --danger: #bb302b;
@@ -30,11 +32,20 @@
     --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
     --control-line: color-mix(in srgb, var(--text) 6%, var(--line));
     --shadow: 0 2px 4px #15151a04, 0 6px 26px #15151a05;
-    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    /* Lobe UI src/styles/theme/token/font.ts · precomputed zh-CN stacks, system fonts only. */
+    --mono:
+      'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, 'Cascadia Code', Consolas,
+      'Liberation Mono', 'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
+      'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC', monospace, 'Apple Color Emoji',
+      'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
     --shell-height: 0px;
-    font-family:
-      -apple-system, BlinkMacSystemFont, 'Inter', 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei',
-      sans-serif;
+    --font-sans:
+      'HarmonyOS Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI', Roboto,
+      'Helvetica Neue', Arial, 'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
+      'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC', ui-sans-serif, system-ui, sans-serif,
+      'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-mono: var(--mono);
+    font-family: var(--font-sans);
     font-synthesis: none;
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -50,15 +61,18 @@
     --soft: #303030;
     --line: #404040;
     --text: #f6f6f7;
-    --muted: #b0b0b8;
+    --text-secondary: #d7d7db;
+    --muted: #b4b4bb;
+    --lobe-focus-ring-color: #9ec1ff;
     --accent: #ff7049;
     --accent-soft: #39251f;
     --danger: #ff8c82;
     --shadow: 0 1px 3px #0002, 0 6px 20px #0001;
   }
+  /* Lobe UI src/styles/theme/token/static.ts */
   body {
     font-size: 14px;
-    line-height: 1.5;
+    line-height: 1.57142857;
     min-height: 100svh;
   }
   ::selection {
@@ -66,26 +80,29 @@
     color: inherit;
   }
   :focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--lobe-focus-ring-color);
     outline-offset: 3px;
   }
   h1,
   h2,
   h3 {
-    font-weight: 650;
-    line-height: 1.3;
+    font-weight: 600;
+    line-height: 1.33333333;
     text-wrap: balance;
   }
   h1 {
-    font-size: clamp(25px, 2.5vw, 32px);
-    letter-spacing: -0.035em;
+    font-size: clamp(24px, 2.5vw, 30px);
+    line-height: 1.26666667;
+    letter-spacing: -0.025em;
   }
   h2 {
     font-size: 20px;
+    line-height: 1.4;
     letter-spacing: -0.02em;
   }
   h3 {
     font-size: 16px;
+    line-height: 1.5;
     letter-spacing: -0.01em;
   }
   button,
@@ -105,9 +122,10 @@
   select {
     touch-action: manipulation;
   }
+  /* Lobe UI src/Icon/components/utils.ts */
   svg.lucide {
     flex-shrink: 0;
-    stroke-width: 1.75;
+    stroke-width: 2;
   }
   svg.lucide[width='24'] {
     width: 18px;
@@ -383,5 +401,51 @@
   .shell-main {
     width: calc(100% - 32px);
     padding-top: 16px;
+  }
+}
+
+/* Lobe UI src/GlobalFocusRing/style.ts */
+
+[data-lobe-global-focus-ring] {
+  all: initial;
+  position: fixed;
+  position-anchor: --lobe-global-focus;
+  top: anchor(top);
+  right: anchor(right);
+  bottom: anchor(bottom);
+  left: anchor(left);
+  position-visibility: anchors-visible;
+  pointer-events: none;
+  border-radius: inherit;
+  outline: 2px solid color-mix(in srgb, var(--lobe-focus-ring-color) 90%, transparent);
+  outline-offset: 2px;
+  animation: lobe-global-focus-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-lobe-global-focus-ring]:not(:popover-open) {
+  display: none;
+}
+[data-lobe-global-focus-ring]::backdrop {
+  background: transparent;
+  pointer-events: none;
+}
+@keyframes lobe-global-focus-in {
+  from {
+    opacity: 0.25;
+    outline-offset: 5px;
+  }
+  to {
+    opacity: 1;
+    outline-offset: 2px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-lobe-global-focus-ring] {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  [data-lobe-global-focus-ring] {
+    outline-color: CanvasText;
+    animation: none;
   }
 }

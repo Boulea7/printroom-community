@@ -285,3 +285,39 @@ test('damaged local history never opts a new conversation into retention', () =>
   assert.equal(f.open().persistent, true)
   assert.equal(f.open().current().title, '仍在标签中')
 })
+
+test('private jobs retain only a sticky privacy flag across reload, branch and retention changes', () => {
+  const f = fixture()
+  const store = f.open()
+  const id = store.save({
+    ...conversation('外壳'),
+    private: true,
+    draft: { private: true, delivery: 'shipping', address: 'omitted-address' },
+    context: { name: 'omitted-name' },
+  })
+  assert.equal(f.open().current().private, true)
+  assert.doesNotMatch([...f.session.values()].join(''), /omitted-|shipping|draft|context/)
+  assert.equal(Object.hasOwn(store.list()[0], 'private'), false)
+  store.save({ ...conversation('修改外壳'), id, private: false })
+  assert.equal(store.get(id).private, true)
+  assert.equal(store.setPersistent(true), true)
+  const reopened = f.open()
+  const branch = reopened.fork(id, 0)
+  assert.equal(f.open().current().private, true)
+  assert.equal(reopened.get(branch).private, true)
+  assert.equal(reopened.setPersistent(false), true)
+  assert.equal(f.open().get(id).private, true)
+  assert.equal(f.open().get(branch).private, true)
+})
+
+test('ordinary threads do not store a privacy field or inherit one from another thread', () => {
+  const f = fixture()
+  const store = f.open()
+  store.save({ ...conversation('私密'), private: true })
+  for (const value of [undefined, false, 'true', { private: true }]) {
+    const id = store.save({ ...conversation('普通'), private: value })
+    assert.equal(Object.hasOwn(f.open().get(id), 'private'), false)
+  }
+  const snapshot = JSON.parse([...f.session.values()][0])
+  assert.equal(snapshot.rows.filter((row) => Object.hasOwn(row, 'private')).length, 1)
+})

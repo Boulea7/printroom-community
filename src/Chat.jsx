@@ -27,7 +27,7 @@ SOFTWARE.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from '@assistant-ui/react'
-import { ArrowDown, Box, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { ArrowDown, Box, ChevronDown, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
 import {
   Dialog,
@@ -46,6 +46,9 @@ import History from './chat/History'
 import Composer from './chat/Composer'
 import Thread from './chat/Thread'
 import Toolbar from './chat/Toolbar'
+import { AssistantAvatar } from './ui/ChatParts'
+import { Uploads, useUploads, uploadModel } from './chat/Uploads'
+import { createDraftBuffer, conversationInput, submissionDraft, resultingModel } from './chat/draft.mjs'
 import './Chat.css'
 
 const sources = { local: '本地规则', codex: 'Codex', claude: 'Claude' }
@@ -120,7 +123,7 @@ function useThreadShortcuts(chat, locked) {
       const command = getThreadShortcut(event)
       if (
         (command === 'next' || command === 'previous') &&
-        event.target?.matches?.('input,textarea,[contenteditable]')
+        event.target?.closest?.('input,textarea,[contenteditable],[role="menu"],[role="listbox"]')
       )
         return
       if (!command || locked || chat.action || document.querySelector('[role="dialog"],dialog[open]')) return
@@ -200,12 +203,6 @@ function latestPreview(messages) {
   return last?.role === 'assistant' && (last.modelId || last.sourceModelId) ? last.key : null
 }
 
-function printContext(settings) {
-  const valid = ['layerHeight', 'nozzle', 'infill', 'walls', 'copies', 'scale', 'supports', 'materialIds']
-  const values = Object.entries(settings || {}).filter(([k, v]) => valid.includes(k) && v != null && v !== '')
-  return values.length ? Object.fromEntries(values) : undefined
-}
-
 // The editor changes on every keystroke. Keep the message tree separate, while
 // action callbacks always use the latest editor state (including unsent drafts).
 function useMessageList(chat) {
@@ -215,8 +212,14 @@ function useMessageList(chat) {
   }, [chat])
   const { current, messages, pending, temporary, preview, setPreview, busy, data, provider, speechReady } =
     chat
+  const selectedId = chat.model?.id
+  const staged = !!chat.file || chat.uploadBlocking
   return useMemo(() => {
     const thread = {
+      selectedId,
+      staged,
+      followUp: (message) => actions.current.append(message),
+      useSource: (model) => actions.current.useSource(model),
       current,
       messages,
       pending,
@@ -235,7 +238,180 @@ function useMessageList(chat) {
       fork: (index) => actions.current.fork(index),
     }
     return <Thread chat={thread} />
-  }, [current, messages, pending, temporary, preview, setPreview, busy, data, provider, speechReady])
+  }, [
+    current,
+    messages,
+    pending,
+    temporary,
+    preview,
+    setPreview,
+    busy,
+    data,
+    provider,
+    speechReady,
+    selectedId,
+    staged,
+  ])
+}
+
+/*! Adapted from Beautiful UI AgentAsk.tsx, MIT © 2026 Shane Levine.
+ * src/upstream/beautiful/raw/components/primitives/AgentAsk.tsx · src/ui/LICENSE.beautiful-ui
+ * Use the pill/card transition and focus management, with real editable print suggestions.
+ */
+const EASE = 'cubic-bezier(0.23,1,0.32,1)'
+const OPEN_MS = 280
+const FOLD_MS = 180
+function Tile({ children, size = 24 }) {
+  return (
+    <span
+      aria-hidden
+      className="flex shrink-0 items-center justify-center rounded-chip bg-surface shadow-hairline"
+      style={{ width: size, height: size }}
+    >
+      {children}
+    </span>
+  )
+}
+function AgentAsk({ chat, append }) {
+  const [folded, setFolded] = useState(true)
+  const [outgoing, setOutgoing] = useState(null)
+  const primaryRef = useRef(null),
+    pillRef = useRef(null),
+    surfaceRef = useRef(null)
+  const fromSize = useRef(null),
+    focusAfter = useRef(null)
+  const attached = chat.file || chat.model
+  const material = chat.data.materials?.find(
+    (item) => item.available && item.verified && item.material?.startsWith('PLA'),
+  )
+  const startsWithModel = !!attached || /收纳盒|标签|圆垫|模型/.test(chat.text)
+  const title = startsWithModel ? '这次更看重什么？' : '想先试做哪一种？'
+  const asks = startsWithModel
+    ? [
+        [Clock3, '快速试样', '我想先试打 1 份，层高 0.20 mm，填充 15%，请估算时间。'],
+        [Layers, '细节优先', '我更在意表面效果，层高 0.16 mm，帮我检查支撑。'],
+        [Box, '提高强度', '我更在意强度，壁圈 4 圈，填充 30%，帮我核对参数。'],
+      ]
+    : [
+        [Box, '桌面收纳盒', '做一个 80×60×32 mm 的开口收纳盒，壁厚 2 mm。'],
+        [Layers, '带孔标签', '做一个 40×18×2 mm 的带孔标签，孔径 4 mm。'],
+        [SlidersHorizontal, '圆形脚垫', '做一个 24×3 mm 的圆垫。'],
+      ]
+  function fold(next, focus) {
+    if (folded === next) return
+    const el = surfaceRef.current
+    fromSize.current = el ? { w: el.offsetWidth, h: el.offsetHeight } : null
+    focusAfter.current = focus ? (next ? 'pill' : 'primary') : null
+    setOutgoing(next ? 'card' : 'pill')
+    setFolded(next)
+  }
+  /* ── the morph: one surface easing from its old size to its new ── */
+  useLayoutEffect(() => {
+    const el = surfaceRef.current
+    if (!el || outgoing === null) return
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const opening = !folded
+    const ms = opening ? OPEN_MS : FOLD_MS
+    el.style.transition = 'none'
+    el.style.width = ''
+    el.style.height = ''
+    const to = { w: el.offsetWidth, h: el.offsetHeight }
+    const from = fromSize.current
+    if (from && !reduce) {
+      el.style.width = `${from.w}px`
+      el.style.height = `${from.h}px`
+      void el.offsetWidth
+      el.style.transition = `width ${ms}ms ${EASE}, height ${ms}ms ${EASE}, border-radius ${ms}ms ${EASE}`
+      el.style.width = `${to.w}px`
+      el.style.height = `${to.h}px`
+    }
+    if (focusAfter.current === 'primary') primaryRef.current?.focus({ preventScroll: true })
+    if (focusAfter.current === 'pill') pillRef.current?.focus({ preventScroll: true })
+    focusAfter.current = null
+    const t = setTimeout(
+      () => {
+        el.style.transition = ''
+        el.style.width = ''
+        el.style.height = ''
+        setOutgoing(null)
+      },
+      reduce ? 160 : ms,
+    )
+    return () => clearTimeout(t)
+  }, [outgoing, folded])
+
+  return (
+    <div
+      className="prc-ask"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !folded) {
+          e.preventDefault()
+          fold(true, true)
+        }
+      }}
+    >
+      <div className="prc-ask-surface" ref={surfaceRef} data-folded={folded}>
+        {folded ? (
+          <button
+            ref={pillRef}
+            type="button"
+            aria-expanded={false}
+            onClick={() => fold(false, true)}
+            className="inline-flex h-9 w-max shrink-0 items-center gap-2 rounded-full p-1.5 pr-3.5 transition-colors duration-150 hover:bg-hover"
+          >
+            <span className="flex -space-x-1.5">
+              {asks.map(([Icon, label]) => (
+                <span key={label} className="flex rounded-chip ring-2 ring-surface">
+                  <Tile>
+                    <Icon size={14} />
+                  </Tile>
+                </span>
+              ))}
+            </span>
+            <span className="text-[12.5px] font-medium whitespace-nowrap">帮我选打印方案</span>
+          </button>
+        ) : (
+          <section aria-label={title} className="prc-ask-card">
+            <div>
+              <h2>{title}</h2>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label="收起建议"
+                aria-expanded
+                onClick={() => fold(true, true)}
+              >
+                <ChevronDown />
+              </Button>
+            </div>
+            <p>
+              {startsWithModel && material
+                ? '可选材料有 ' + material.material + ' ' + material.color + '。'
+                : ''}
+              选项会填入输入框，可继续修改。
+            </p>
+            <div>
+              {asks.map(([Icon, label, prompt], i) => (
+                <Button
+                  key={label}
+                  ref={i === 0 ? primaryRef : undefined}
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    append(prompt)
+                    fold(true, false)
+                  }}
+                >
+                  <Icon />
+                  {label}
+                </Button>
+              ))}
+            </div>
+          </section>
+        )}
+      </div>
+    </div>
+  )
 }
 
 function Conversation(props) {
@@ -275,9 +451,16 @@ function Conversation(props) {
   const [file, setFile] = useState(initial?.chatDraft?.file || null)
   const [text, setText] = useState(initial?.chatDraft?.text || initial?.message || '')
   const [notice, setNotice] = useState('')
-  const [drafts] = useState(() => new Map())
+  const [drafts] = useState(createDraftBuffer)
+  const [recovering, setRecovering] = useState(false)
+  const parked = drafts.list()
   // Keep the submit form intact when reading a different conversation.
-  const [context, setContext] = useState(() => ({ ...initial, message: '', chatDraft: undefined }))
+  const [context, setContext] = useState(() => ({
+    ...initial,
+    private: initial?.private === true || boot?.private === true,
+    message: '',
+    chatDraft: undefined,
+  }))
   const title = temporary ? '临时对话' : rows.find((r) => r.id === current)?.title || '新对话'
   useEffect(() => {
     if (initial?.chatDraft || initial?.message)
@@ -358,8 +541,10 @@ function Conversation(props) {
     },
     [],
   )
-  function latest() {
-    void scrollToBottom({ animation: 'instant' })
+  function latest(event) {
+    const animate = event && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    void scrollToBottom({ animation: animate ? { damping: 0.8, stiffness: 0.15, mass: 1 } : 'instant' })
+    if (event?.detail === 0) scrollRef.current?.focus({ preventScroll: true })
   }
   // Keep the start of a tall answer visible instead of landing on its parameter table.
   useLayoutEffect(() => {
@@ -373,7 +558,11 @@ function Conversation(props) {
   useEffect(() => {
     if (pending) latest()
     if (focusAfter.current && !pending) {
-      if (!window.matchMedia('(pointer: coarse)').matches) composer.current?.focus({ preventScroll: true })
+      if (
+        !window.matchMedia('(pointer: coarse)').matches &&
+        (document.activeElement === document.body || document.activeElement === composer.current)
+      )
+        composer.current?.focus({ preventScroll: true })
       focusAfter.current = false
     }
   }, [messages, pending, error])
@@ -383,13 +572,45 @@ function Conversation(props) {
     setModel(value)
     setError('')
   }
-  function storeModel(value) {
-    attach(value)
+  function addModel(value) {
     setLocalModels((prev) => [value, ...prev.filter((x) => x.id !== value.id)])
+  }
+  function storeModel(value, select = true) {
+    if (select) attach(value)
+    addModel(value)
     Promise.resolve(refresh()).catch(() => setError('模型已保存，库存刷新失败。'))
   }
 
   const [unresolved, setUnresolved] = useState(boot?.missingModel ? boot.modelId : null)
+  const batch = useUploads({
+    api,
+    refresh,
+    request,
+    model,
+    file,
+    setFile,
+    setBusy,
+    setError,
+    setNotice,
+    attach,
+    storeModel,
+    addModel,
+    notify: props.notify,
+  })
+  const hasFiles = !!file || batch.items.length > 0
+  const pendingFiles = hasFiles || drafts.hasFiles()
+  const [regenerate, setRegenerate] = useState(null)
+  const [replace, setReplace] = useState(null)
+  useEffect(() => {
+    if (!pendingFiles && !batch.running) return
+    function warn(event) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [pendingFiles, batch.running])
+
   // A hash navigation can mount this page before the model list arrives.
   useEffect(() => {
     if (!data.models?.length) return
@@ -416,14 +637,14 @@ function Conversation(props) {
   }, [data.models, unresolved])
 
   // Temporary threads stay out of the browser history store, including unsent drafts.
-  function protect(callback) {
-    if (temporary && (messages.length || file || text.trim())) {
+  function protect(callback, leavingPage = false) {
+    if ((temporary && (messages.length || hasFiles || text.trim())) || (leavingPage && pendingFiles)) {
       setAction(null)
       setDrawer(false)
       setLeaving(() => callback)
     } else callback()
   }
-  function choose(id, nextTemporary = false, confirmed = false) {
+  function choose(id, nextTemporary = false, confirmed = false, recovered) {
     if (request.current) return
     if (!confirmed && temporary) return protect(() => choose(id, nextTemporary, true))
     setDrawer(false)
@@ -434,11 +655,11 @@ function Conversation(props) {
       syncHistory()
       return props.notify('这条对话已不存在。', 'error')
     }
-    if (!temporary && (current !== id || nextTemporary) && (!current || store.get(current))) {
-      drafts.set(current, { file, text, model, unresolved, context })
+    if (!current || store.get(current)) {
+      drafts.park(current, { file, text, model, unresolved, context, uploads: batch.items }, temporary)
     }
-    if (!temporary && !nextTemporary && !current && !id) drafts.delete(null)
-    const savedDraft = nextTemporary ? null : drafts.get(id)
+    // Only an explicit recovery can attach a file to a brand-new conversation.
+    const savedDraft = recovered || (id && !nextTemporary ? drafts.take(id) : undefined)
     setModel(savedDraft ? savedDraft.model : next?.model || null)
     setUnresolved(savedDraft ? savedDraft.unresolved : next?.missingModel ? next.modelId : null)
     setMessages(next?.messages || [])
@@ -448,7 +669,11 @@ function Conversation(props) {
     setCurrent(id)
     setText(savedDraft?.text || '')
     setFile(savedDraft?.file || null)
-    setContext(savedDraft?.context || {})
+    batch.restore(savedDraft?.uploads)
+    setContext({
+      ...savedDraft?.context,
+      private: savedDraft?.context?.private === true || next?.private === true,
+    })
     setProvider(providers.includes('local') ? 'local' : '')
     setPreview(latestPreview(next?.messages))
     setError('')
@@ -458,12 +683,18 @@ function Conversation(props) {
       if (!mobile) composer.current?.focus({ preventScroll: true })
     })
   }
+  function recoverDraft(key) {
+    if (request.current || temporary || current) return
+    const value = drafts.recover(key)
+    if (!value) return
+    setRecovering(false)
+    choose(null, false, false, value)
+  }
   function newChat(isTemporary = false) {
     choose(null, isTemporary === true)
   }
   function discard(id) {
-    if (id) drafts.delete(id)
-    else drafts.clear()
+    drafts.discard(id)
   }
   function fork(index, id = current) {
     if (!id || request.current) return
@@ -487,7 +718,13 @@ function Conversation(props) {
     setAttempt((n) => n + 1)
   }
   function retry(index) {
-    edit(messages[index - 1])
+    const original = messages[index - 1]
+    const channel = original?.provider
+    if (request.current || original?.role !== 'user') return
+    if (original.missingModel) return setError('原附件已不可用。请编辑问题并重新选择模型。')
+    if (!providers.includes(channel)) return setError('原助手暂不可用。请编辑问题并选择新的助手。')
+    if (hasFiles) return setError('请先处理输入框中的待上传文件。')
+    setRegenerate({ index, original, channel })
   }
   const attached = file || model
   const lastReply = messages.at(-1)
@@ -500,12 +737,56 @@ function Conversation(props) {
     [Layers, '常用材料', '常用的非 PLA 材料有哪些？'],
     [Clock3, '时间成本', '如何查看打印时间和成本？'],
   ]
+  function append(prompt) {
+    const next = text ? text.trimEnd() + '\n' + prompt : prompt
+    if (next.length > 2000) return setError('加入后将超过 2000 字，请缩短内容后再试。')
+    setText(next)
+    setNotice('')
+    setError('')
+    composer.current?.focus()
+    requestAnimationFrame(() => composer.current?.setSelectionRange?.(next.length, next.length))
+  }
+  useEffect(() => {
+    function quote(event) {
+      const value = event.detail?.text
+      if (typeof value !== 'string' || !value.trim()) return
+      if (request.current) return props.notify('请等待当前操作结束后再引用。', 'error')
+      append(
+        value
+          .trim()
+          .split(/\r?\n/)
+          .map((line) => '> ' + line)
+          .join('\n') + '\n\n',
+      )
+    }
+    function paste(event) {
+      if (
+        event.defaultPrevented ||
+        event.target?.closest?.('input,textarea,[contenteditable],[role="dialog"]')
+      )
+        return
+      const files = event.clipboardData?.files
+      if (files?.length) {
+        event.preventDefault()
+        batch.stageFiles(files)
+      }
+    }
+    window.addEventListener('printroom:quote', quote)
+    window.addEventListener('paste', paste)
+    return () => {
+      window.removeEventListener('printroom:quote', quote)
+      window.removeEventListener('paste', paste)
+    }
+  })
   function pick(prompt) {
+    if (text.trim() && !text.startsWith('/')) return append(prompt)
     setText(prompt)
     composer.current?.focus()
   }
-  function edit(turn) {
+  function edit(turn, confirmed = false) {
     if (!turn) return
+    if (!confirmed && (text.trim() || hasFiles)) return setReplace(turn)
+    batch.restore()
     setText(turn.content)
     setModel(turn.model || null)
     setFile(null)
@@ -515,65 +796,52 @@ function Conversation(props) {
     composer.current?.focus()
   }
   function stage(f) {
-    if (!f || request.current) return
-    if (!/\.(stl|obj|3mf)$/i.test(f.name) || f.size > 80 * 1024 * 1024 || !f.size) {
-      setError('请选择不超过 80 MB 的非空 STL、OBJ 或 3MF 文件。')
+    if (f) batch.stageFiles([f])
+  }
+  async function send(e, submittedText, retryTurn) {
+    e?.preventDefault?.()
+    if (batch.items.length) {
+      batch.show(true)
       return
     }
-    attach(null)
-    setFile(f)
-    setNotice('')
-  }
-  async function send(e, submittedText) {
-    e?.preventDefault?.()
-    const content = (submittedText ?? text).trim() || (file ? '请检查模型尺寸，给出打印建议。' : '')
-    if (!content || request.current || !providers.includes(provider) || unresolved) return
+    const content =
+      (submittedText ?? text).trim() ||
+      (file || (model && !inlineModel) ? '请检查模型尺寸，给出打印建议。' : '')
+    const channel = retryTurn?.channel || provider
+    if (!content || request.current || !providers.includes(channel) || (unresolved && !retryTurn)) return
     if (content.length > 2000) return setError('请输入不超过 2000 字的消息。')
     const control = new AbortController()
     request.current = control
-    let source = model
+    let source = retryTurn ? retryTurn.original.model : model
     setError('')
     setNotice('')
-    setText('')
+    if (!retryTurn) setText('')
     focusAfter.current = true
-    const turn = { role: 'user', content, model: file || model, provider, key: messages.length }
+    const turn = { role: 'user', content, model: file || source, provider: channel, key: messages.length }
     setPending(turn)
     try {
       if (file) {
         setBusy('upload')
-        const body = new FormData()
-        body.append('file', file)
-        const result = await api('/api/models', { method: 'POST', body, signal: control.signal })
+        source = await uploadModel(api, file, control.signal)
         if (control.signal.aborted) throw Error()
-        source = result.model
         storeModel(source)
       }
       setBusy('send')
-      const history = messages
-        .filter((m) => m.provider === provider)
-        .slice(-8)
-        .map((m) => ({ role: m.role, content: m.content.slice(0, 4000) }))
-      const previous = messages.findLast(
-        (m) =>
-          m.role === 'assistant' &&
-          m.provider === provider &&
-          m.settings &&
-          !m.missingModel &&
-          !m.missingSourceModel &&
-          (m.model || m.sourceModel)?.id === source?.id,
-      )
-      const useContext = !context.model || source?.id === context.model.id
-      const settings = printContext({
-        ...(useContext && context.settings),
-        ...previous?.settings,
+      const { history, settings } = conversationInput({
+        messages,
+        context,
+        source,
+        channel,
+        materials: data.materials,
+        until: retryTurn ? retryTurn.index - 1 : undefined,
       })
       const result = await api('/api/chat', {
         method: 'POST',
         signal: control.signal,
-        body: { message: content, modelId: source?.id, provider, history, settings },
+        body: { message: content, modelId: source?.id, provider: channel, history, settings },
       })
       if (control.signal.aborted) throw Error()
-      if (result.model) storeModel(result.model)
+      if (result.model) storeModel(result.model, !retryTurn)
       const next = [
         ...messages,
         { ...turn, model: source },
@@ -581,7 +849,7 @@ function Conversation(props) {
           key: turn.key + 1,
           role: 'assistant',
           content: result.reply,
-          provider: result.provider || provider,
+          provider: result.provider || channel,
           warning: result.warning,
           model: result.model,
           sourceModel: source,
@@ -591,13 +859,18 @@ function Conversation(props) {
       setPreview(result.model || source ? turn.key + 1 : null)
       setMessages(next)
       if (!temporary) {
-        const id = store.save({ id: current, messages: next, model: result.model || source })
+        const active = resultingModel({ retryTurn, current: model, generated: result.model, source })
+        const id = store.save({
+          id: current,
+          messages: next,
+          model: active,
+          private: context.private === true || context.draft?.private === true,
+        })
         setCurrent(id)
         syncHistory()
-        drafts.delete(current)
       }
     } catch (err) {
-      setText(content)
+      if (!retryTurn) setText(content)
       setError(
         control.signal.aborted
           ? '已停止等待。已生成的模型可在「我的模型」查找。'
@@ -611,29 +884,19 @@ function Conversation(props) {
     }
   }
   function apply(entry) {
-    protect(() => openDraft(entry))
+    protect(() => openDraft(entry), true)
   }
   function openDraft(entry) {
-    const next = entry.model || entry.sourceModel || model
-    const draft = context.draft ? { ...context.draft } : undefined
-    if (draft && (next?.id !== context.model?.id || Object.keys(entry.settings || {}).length)) {
-      draft.durationMin = ''
-      if (next?.id !== context.model?.id) delete draft.title
-    }
-    setInitial({
-      ...context,
-      draft,
-      model: next,
-      settings: { ...context.settings, ...entry.settings },
-      message: '',
-    })
+    const original =
+      entry.key == null ? null : messages.find((m) => m.role === 'assistant' && m.key === entry.key)
+    setInitial(submissionDraft({ context, entry, original, materials: data.materials }))
     navigate('submit')
   }
 
   const chat = {
     ...props,
     user,
-    navigate: (...args) => protect(() => navigate(...args)),
+    navigate: (...args) => protect(() => navigate(...args), true),
     mobile,
     collapsed,
     setCollapsed,
@@ -679,10 +942,22 @@ function Conversation(props) {
     inlineModel,
     attach,
     stage,
+    stageFiles: batch.stageFiles,
+    previewFile: batch.previewFile,
+    uploadCount: batch.items.length,
+    openUploads: () => batch.show(true),
+    uploadBlocking: batch.items.length > 0,
     text,
     setText,
     composer,
     pick,
+    append,
+    useSource(value) {
+      if (!value?.id || request.current || hasFiles) return
+      attach(value)
+      setNotice('已选用「' + value.name + '」。发送前仍可更换模型。')
+      composer.current?.focus()
+    },
     choices,
     commands,
     send,
@@ -694,8 +969,12 @@ function Conversation(props) {
     adapters,
     speechReady: !!adapters?.speech,
   }
-  useThreadShortcuts(chat, !!leaving)
+  useThreadShortcuts(chat, !!leaving || batch.visible || !!regenerate || !!replace || recovering)
   const messageList = useMessageList(chat)
+  const [scrolled, setScrolled] = useState(false)
+  useLayoutEffect(() => {
+    setScrolled((scrollRef.current?.scrollTop ?? 0) > 4)
+  }, [scope, empty, scrollRef])
   return (
     <section
       className="prc-chat bui-theme"
@@ -715,18 +994,43 @@ function Conversation(props) {
       onDrop={(e) => {
         e.preventDefault()
         setDragging(false)
-        if (e.dataTransfer.files.length !== 1) setError('请一次选择一个模型。')
-        else stage(e.dataTransfer.files[0])
+        if (!busy && !batch.visible && e.dataTransfer.types.includes('Files'))
+          batch.stageFiles(e.dataTransfer.files)
       }}
     >
       <Sidebar chat={chat} />
       <RuntimeProvider key={scope} chat={chat}>
         <ThreadPrimitive.Root asChild>
-          <section className="prc-main" aria-label={title}>
+          <section className="prc-main" aria-label={title} data-scrolled={scrolled && !empty}>
             <Toolbar chat={chat} />
             {!empty && (
               <ThreadPrimitive.Viewport asChild autoScroll={false}>
-                <div className="prc-scroll" ref={scrollRef} role="log" aria-label="对话记录" tabIndex={0}>
+                <div
+                  className="prc-scroll"
+                  ref={scrollRef}
+                  onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 4)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.target !== event.currentTarget ||
+                      event.defaultPrevented ||
+                      event.isComposing ||
+                      event.altKey ||
+                      event.shiftKey
+                    )
+                      return
+                    if (event.key === 'End') {
+                      event.preventDefault()
+                      latest()
+                    } else if (event.key === 'Home') {
+                      event.preventDefault()
+                      stopScroll()
+                      event.currentTarget.scrollTop = 0
+                    }
+                  }}
+                  role="log"
+                  aria-label="对话记录"
+                  tabIndex={0}
+                >
                   <div className="prc-thread" ref={contentRef}>
                     {messageList}
                   </div>
@@ -736,12 +1040,14 @@ function Conversation(props) {
             <div className="prc-dock">
               {empty && (
                 <header className="prc-hero">
+                  <AssistantAvatar provider={provider} size={48} />
                   <h1>
                     {temporary ? '临时对话' : model || file ? '想怎样调整这个模型？' : '今天想打印什么？'}
                   </h1>
                 </header>
               )}
               {!isAtBottom && !isNearBottom && !empty && (
+                // Lobe UI src/chat/BackBottom/BackBottom.tsx · MIT. Use the thread scroll controller.
                 <Button
                   className="prc-jump"
                   size="icon"
@@ -782,14 +1088,91 @@ function Conversation(props) {
                 </p>
               )}
               {temporary && <p className="prc-status">此对话不记入历史。上传和生成的模型仍保存在模型库。</p>}
+              {batch.items.length > 0 && (
+                <Button className="prc-uploads" variant="outline" size="sm" onClick={chat.openUploads}>
+                  <Box />
+                  处理 {batch.items.length} 个模型 · 选择本次附件
+                </Button>
+              )}
+              {empty && !temporary && parked.length > 0 && (
+                <Button
+                  className="prc-uploads"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setRecovering(true)}
+                >
+                  取回未发送草稿（{parked.length}）
+                </Button>
+              )}
               <Composer chat={chat} />
+              {empty && !temporary && !hasFiles && <AgentAsk chat={chat} append={append} />}
             </div>
             <p className="prc-note">{temporary ? '临时对话' : '请核对模型与打印参数'} · 确认后才加入队列</p>
           </section>
         </ThreadPrimitive.Root>
       </RuntimeProvider>
       <History chat={chat} />
-      {dragging && <div className="prc-drop">松开以添加模型，发送时上传</div>}
+      <Dialog open={recovering} onOpenChange={setRecovering}>
+        <DialogPopup className="overflow-y-auto overscroll-contain">
+          <DialogHeader>
+            <DialogTitle>取回未发送草稿</DialogTitle>
+            <DialogDescription>
+              草稿仅在此页面暂存。选择一份恢复文字和附件，不会自动上传或发送。当前草稿会留在此列表。
+            </DialogDescription>
+          </DialogHeader>
+          <div className="prc-recover">
+            {parked.map((item) => (
+              <div key={item.key}>
+                <span>{item.name}</span>
+                <small>{item.count ? item.count + ' 个附件' : '仅文字'}</small>
+                <Button size="sm" variant="outline" onClick={() => recoverDraft(item.key)}>
+                  取回
+                </Button>
+              </div>
+            ))}
+          </div>
+        </DialogPopup>
+      </Dialog>
+      {dragging && !batch.visible && <div className="prc-drop">松开以添加模型 · STL、OBJ、3MF</div>}
+      {batch.visible && <Uploads batch={batch} previous={model} clearPreview={() => setPreview(null)} />}
+      <Dialog
+        open={!!replace || !!regenerate}
+        onOpenChange={(open) => {
+          if (!open) {
+            setReplace(null)
+            setRegenerate(null)
+          }
+        }}
+      >
+        <DialogPopup>
+          <DialogHeader>
+            <DialogTitle>{replace ? '替换当前草稿？' : '重新生成回复？'}</DialogTitle>
+            <DialogDescription>
+              {replace
+                ? '将替换未发送的文字和待上传文件，已入库的模型不受影响。'
+                : '向 ' +
+                  (sources[regenerate?.channel] || '原助手') +
+                  ' 发送原问题、原模型尺寸和此前最多 8 条同一助手的消息。新回复会添加到对话末尾。'}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>取消</DialogClose>
+            <Button
+              onClick={() => {
+                if (replace) {
+                  edit(replace, true)
+                  setReplace(null)
+                } else if (regenerate) {
+                  setRegenerate(null)
+                  send(undefined, regenerate.original.content, regenerate)
+                }
+              }}
+            >
+              {replace ? '替换草稿' : '确认重新生成'}
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
       <Dialog
         open={!!leaving}
         onOpenChange={(open) => {
@@ -798,9 +1181,10 @@ function Conversation(props) {
       >
         <DialogPopup className="overflow-y-auto overscroll-contain">
           <DialogHeader>
-            <DialogTitle>离开临时对话？</DialogTitle>
+            <DialogTitle>{temporary ? '离开临时对话？' : '放弃待上传文件？'}</DialogTitle>
             <DialogDescription>
-              此处的消息和草稿无法恢复。已上传或生成的模型仍保留在模型库。
+              {temporary ? '此处的消息和草稿无法恢复。' : '尚未入库的文件将从本页移除。'}
+              已上传或生成的模型仍保留在模型库。
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

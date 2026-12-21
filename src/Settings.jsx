@@ -2,6 +2,9 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { useCopyFeedback } from './upstream/arc/use-copy-feedback'
 import {
   Bell,
+  MonitorSmartphone,
+  Globe,
+  SearchX,
   UserRound,
   Ticket,
   Users,
@@ -29,7 +32,9 @@ import { Button } from './upstream/coss/ui/button'
 import { Input } from './upstream/coss/ui/input'
 import { Spinner } from './upstream/coss/ui/spinner'
 import { Form } from './upstream/coss/ui/form'
-import { Field, FieldLabel, FieldError } from './upstream/coss/ui/field'
+import { Field, FieldLabel, FieldDescription, FieldError } from './upstream/coss/ui/field'
+import { Avatar, AvatarFallback } from './upstream/coss/ui/avatar'
+import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './upstream/coss/ui/select'
 import { Tabs, TabsList, TabsTab, TabsPanel } from './upstream/coss/ui/tabs'
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from './upstream/coss/ui/empty'
 import {
@@ -38,6 +43,15 @@ import {
   AlertDialogTitle,
   AlertDialogDescription,
 } from './upstream/coss/ui/alert-dialog'
+import { Menu, MenuTrigger, MenuPopup, MenuRadioGroup, MenuRadioItem } from './upstream/coss/ui/menu'
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverDescription,
+  PopoverClose,
+} from './upstream/coss/ui/popover'
 import { Table, TableBody, TableRow, TableHeader, TableHead, TableCell } from './upstream/coss/ui/table'
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from './upstream/coss/ui/collapsible'
 import { useMediaQuery } from './upstream/coss/hooks/use-media-query'
@@ -183,11 +197,106 @@ function Fold({ open, ms = 260, children }) {
     </div>
   )
 }
+// Lobe UI src/FormKit/Field.tsx (MIT), plain field layout with coss form registration and error linking.
+function FormKitField({ label, children, desc, extra }) {
+  const note = extra ?? desc
+  return (
+    <Field className="st-field">
+      {label != null && label !== '' && (
+        <FieldLabel>
+          {label}
+          {children.props.required && (
+            <span aria-hidden className="text-muted-foreground">
+              *
+            </span>
+          )}
+        </FieldLabel>
+      )}
+      {children}
+      {note != null && <FieldDescription>{note}</FieldDescription>}
+      <FieldError />
+    </Field>
+  )
+}
+// Lobe UI src/FormKit/SubmitFooter.tsx (MIT), plain variant. Only dispatches an explicit save.
+function SubmitFooter({ dirty, submitting, onReset }) {
+  return (
+    <div className="st-submit">
+      {dirty && (
+        <Button variant="ghost" type="button" disabled={submitting} onClick={onReset}>
+          撤销更改
+        </Button>
+      )}
+      <Button variant="default" type="submit" loading={submitting} disabled={!dirty || submitting}>
+        保存更改
+      </Button>
+    </div>
+  )
+}
+// Lobe UI src/List/ListRow.tsx (MIT). Split the row's content from its optional native list wrapper.
+function ListRowContent({ marker: Marker, label, description, extra, extraPlacement = 'end', children }) {
+  const onLabelLine = extraPlacement === 'label'
+  const labelNode = <span className="st-row-label">{label}</span>
+  const extraNode = extra != null && <span className="st-row-extra">{extra}</span>
+  return (
+    <span className="st-row">
+      {Marker && (
+        <span aria-hidden className="st-row-marker">
+          <Marker size={17} strokeWidth={1.75} />
+        </span>
+      )}
+      <span className="st-row-body">
+        {onLabelLine ? (
+          <span className="st-row-head">
+            {labelNode}
+            {extraNode}
+          </span>
+        ) : (
+          labelNode
+        )}
+        {description != null && <span className="st-row-desc">{description}</span>}
+        {children}
+      </span>
+      {!onLabelLine && extraNode}
+    </span>
+  )
+}
+function ListRow({ actions, active, ...props }) {
+  return (
+    <li className="st-list-row" data-unread={active || undefined}>
+      <ListRowContent {...props} />
+      {actions != null && <span className="st-row-actions">{actions}</span>}
+    </li>
+  )
+}
+// Lobe UI src/Empty/Empty.tsx (MIT), configurable icon / text / action slots with coss Empty.
+function EmptyState({ icon: Icon, title, description, action }) {
+  const titleNode = title && <EmptyTitle>{title}</EmptyTitle>
+  const descriptionNode = description && <EmptyDescription>{description}</EmptyDescription>
+  const actionNode = action && (
+    <Button variant="outline" size="sm" disabled={action.disabled} onClick={action.onClick}>
+      {action.label}
+    </Button>
+  )
+  return (
+    <Empty className="st-empty">
+      <EmptyHeader>
+        {Icon && (
+          <EmptyMedia>
+            <Icon aria-hidden size={22} />
+          </EmptyMedia>
+        )}
+        {titleNode}
+        {descriptionNode}
+      </EmptyHeader>
+      {actionNode}
+    </Empty>
+  )
+}
 function NewPassword() {
   return (
     <>
-      <Field>
-        <FieldLabel>新密码</FieldLabel>
+      <FormKitField label="新密码">
         <Input
           type="password"
           name="password"
@@ -197,10 +306,8 @@ function NewPassword() {
           autoComplete="new-password"
           required
         />
-        <FieldError />
-      </Field>
-      <Field>
-        <FieldLabel>确认新密码</FieldLabel>
+      </FormKitField>
+      <FormKitField label="确认新密码">
         <Input
           type="password"
           name="repeat"
@@ -209,8 +316,7 @@ function NewPassword() {
           maxLength={128}
           required
         />
-        <FieldError />
-      </Field>
+      </FormKitField>
     </>
   )
 }
@@ -225,8 +331,7 @@ function Password({ user, api, onLogout, notify }) {
   return (
     <Collapsible className="st-password">
       <CollapsibleTrigger>
-        <LockKeyhole />
-        更改密码 <ChevronDown />
+        <ListRowContent marker={LockKeyhole} label="更改密码" extra={<ChevronDown aria-hidden size={16} />} />
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <Form
@@ -246,11 +351,9 @@ function Password({ user, api, onLogout, notify }) {
           }}
         >
           <input autoComplete="username" type="hidden" readOnly value={user.username} />
-          <Field>
-            <FieldLabel>当前密码</FieldLabel>
+          <FormKitField label="当前密码">
             <Input type="password" name="current" autoComplete="current-password" maxLength={128} required />
-            <FieldError />
-          </Field>
+          </FormKitField>
           <div className="st-pair">
             <NewPassword />
           </div>
@@ -346,25 +449,32 @@ function SignInMethods(props) {
       )}
       {hasPassword && <Password {...props} />}
       <div className="st-google">
-        <div className="st-between">
-          <strong>Google 登录</strong>
-          <ValuePill className="gap-1">
-            {linked ? (
-              <>
-                <ShieldCheck />
-                已绑定
-              </>
-            ) : enabled ? (
-              '未绑定'
-            ) : (
-              '未配置'
-            )}
-          </ValuePill>
-        </div>
-        {linked && googleEmailMasked && <p>{googleEmailMasked}</p>}
-        {!enabled && (
-          <p>本站未启用 Google 登录。{!hasPassword ? '请联系管理员恢复授权或重置登录密码。' : ''}</p>
-        )}
+        <ListRowContent
+          marker={Globe}
+          label="Google 登录"
+          description={
+            [
+              linked && googleEmailMasked,
+              !enabled && '本站尚未启用 Google 登录。',
+              !enabled && !hasPassword && '请联系管理员恢复授权或重置登录密码。',
+            ]
+              .filter(Boolean)
+              .join(' ') || null
+          }
+          extra={
+            <ValuePill tone={linked ? 'green' : 'neutral'} className="gap-1">
+              {linked ? (
+                <>
+                  <ShieldCheck aria-hidden size={13} /> 已绑定
+                </>
+              ) : enabled ? (
+                '未绑定'
+              ) : (
+                '未配置'
+              )}
+            </ValuePill>
+          }
+        />
         {allowed && (
           <Collapsible key={mode}>
             <CollapsibleTrigger>
@@ -405,8 +515,7 @@ function SignInMethods(props) {
                     <NewPassword />
                   </div>
                 ) : (
-                  <Field>
-                    <FieldLabel>当前密码</FieldLabel>
+                  <FormKitField label="当前密码">
                     <Input
                       type="password"
                       name="current"
@@ -414,8 +523,7 @@ function SignInMethods(props) {
                       maxLength={128}
                       autoComplete="current-password"
                     />
-                    <FieldError />
-                  </Field>
+                  </FormKitField>
                 )}
                 <ErrorText>{error}</ErrorText>
                 <div>
@@ -511,52 +619,120 @@ function Verification({ api, notify, refresh }) {
     </Form>
   )
 }
+// Beautiful UI primitives/AutomationSentence.tsx (MIT): TokenChip + alternatives.
+// Printroom has one trigger (a task update), and one saved channel preference.
+// Coss Menu owns focus, checked state and keyboard interactions.
+const channels = [
+  { id: 'inbox', label: '仅站内通知', Icon: Bell },
+  { id: 'mail', label: '站内通知和邮件', Icon: Mail },
+]
+function AutomationSentence({ checked, onChange, disabled, busy }) {
+  const option = channels[checked ? 1 : 0]
+  return (
+    <div className="st-sentence">
+      我的打印任务有更新时，接收
+      <Menu>
+        <MenuTrigger
+          type="button"
+          disabled={disabled || busy}
+          aria-label={'打印进度提醒方式，' + option.label}
+          aria-describedby="st-delivery-status"
+          className="p-as-chip relative mx-0.5 my-[3px] inline-flex min-h-8 items-center gap-1.5 overflow-hidden rounded-chip pr-2 pl-1.5 align-middle text-[13.5px] leading-none font-medium whitespace-nowrap text-ink focus-visible:outline-2 focus-visible:outline-offset-1"
+          style={{ '--hue': checked ? 'var(--green)' : 'var(--ink-2)' }}
+        >
+          <span className="flex size-4 shrink-0 items-center justify-center" style={{ color: 'var(--hue)' }}>
+            <option.Icon size={14} aria-hidden />
+          </span>
+          <span key={option.id} className="p-as-words">
+            {option.label}
+          </span>
+          <ChevronDown size={14} aria-hidden />
+        </MenuTrigger>
+        <MenuPopup align="start" aria-label="打印进度提醒方式">
+          <MenuRadioGroup value={option.id} onValueChange={(id) => onChange(id === 'mail')}>
+            {channels.map((item) => (
+              <MenuRadioItem key={item.id} value={item.id}>
+                {item.label}
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        </MenuPopup>
+      </Menu>
+    </div>
+  )
+}
+function deliveryStatus({ data, email, changed, enabled, dirty }) {
+  const prefix = dirty ? '保存后，' : ''
+  if (!data.emailEnabled) return '本站尚未启用邮件服务，目前仅接收站内通知。可先保存邮箱和提醒偏好。'
+  if (!email.trim()) return changed ? '当前设置尚未保存。' : '填写通知邮箱后，可选择同时接收邮件。'
+  if (!enabled) return prefix + '仅接收站内通知。'
+  if (changed) return '保存并验证新地址后，才能接收邮件。'
+  if (!data.emailVerified) return '请先验证邮箱。验证前仅接收站内通知。'
+  return prefix + '排队、打印和取件等进度也会通过邮件提醒。短时间内多次更新时，邮件可能只包含最新进度。'
+}
+// Lobe UI src/ProfileCard/ProfileCard.tsx (MIT), upstream adapted from CopilotKit renderers/domain.tsx.
+// Use only the signed-in user's actual name and role. No external avatar or contact request.
+function ProfileCard({ name, role, action }) {
+  const parts = name.trim().split(/\s+/).filter(Boolean)
+  const initials =
+    (
+      (Array.from(parts[0] || '')[0] ?? '') + (parts.length > 1 ? Array.from(parts.at(-1))[0] : '')
+    ).toUpperCase() || '?'
+  return (
+    <section className="st-profile" aria-label="账号信息">
+      <div className="st-profile-banner" aria-hidden />
+      <div className="st-profile-body">
+        <div className="st-profile-head">
+          <Avatar aria-hidden="true">
+            <AvatarFallback>{initials}</AvatarFallback>
+          </Avatar>
+          {action}
+        </div>
+        <div className="st-name-block">
+          <h2>{name}</h2>
+          {role && <span className="st-profile-role">{role}</span>}
+        </div>
+      </div>
+    </section>
+  )
+}
 function Profile(props) {
   const { api, notify, refresh, user, data, onLogout } = props
-  const { run, busy, error } = useAction(notify)
+  const { run, busy, error, clearError } = useAction(notify)
   const [logoutAll, askLogoutAll] = useState(false)
   const [email, setEmail] = useState(user.email || '')
   const [enabled, setEnabled] = useState(user.notify)
   const changed = email.trim() !== (user.email || '')
   const opted = !!email.trim() && enabled
   const dirty = changed || opted !== user.notify
-  const status = !data.emailEnabled
-    ? '邮件服务尚未启用。可以预留邮箱和接收偏好，启用后需验证邮箱。目前仅发送站内通知。'
-    : !user.email
-      ? '保存邮箱并验证后，即可接收排队、开打和取件提醒。'
-      : !data.emailVerified
-        ? '请验证邮箱，验证前只会收到站内通知。'
-        : user.notify
-          ? '打印状态有变化时会同时发邮件。'
-          : '你当前只接收站内通知。'
+  const status = deliveryStatus({ data, email, changed, enabled: opted, dirty })
   return (
     <>
-      <Card
-        title="账号信息"
+      <ProfileCard
+        name={user.username}
+        role={user.role === 'admin' ? '管理员' : '成员'}
         action={
           <Button variant="outline" size="sm" disabled={!!busy} onClick={() => run('logout', onLogout)}>
-            <LogOut />
+            <LogOut aria-hidden />
             退出登录
           </Button>
         }
-      >
-        <div className="st-identity">
-          <EntityChip
-            name={user.username}
-            monogram={Array.from(user.username)[0].toUpperCase()}
-            color="#475569"
-          />
-          <ValuePill>{user.role === 'admin' ? '管理员' : '成员'}</ValuePill>
-        </div>
-        <SignInMethods {...props} />
-        <div className="st-between">
-          <div>
-            <strong>设备与会话</strong>
-            <p>同时退出浏览器和 CLI，打印任务会保留。</p>
+      />
+      <Card title="登录与安全">
+        <div className="st-security">
+          <SignInMethods {...props} />
+          <div className="st-sessions">
+            <ListRowContent
+              marker={MonitorSmartphone}
+              label="设备与会话"
+              description="退出所有浏览器和 CLI，已提交的打印任务会保留。"
+              extra={
+                <Button variant="outline" size="sm" disabled={!!busy} onClick={() => askLogoutAll(true)}>
+                  退出所有设备
+                </Button>
+              }
+            />
           </div>
-          <Button variant="outline" size="sm" disabled={!!busy} onClick={() => askLogoutAll(true)}>
-            退出所有设备
-          </Button>
         </div>
         {logoutAll && (
           <Confirm
@@ -569,7 +745,6 @@ function Profile(props) {
       </Card>
       <Card
         title="邮件通知"
-        description={status}
         action={
           user.email &&
           !changed && (
@@ -603,32 +778,53 @@ function Profile(props) {
             )
           }}
         >
-          <Field>
-            <FieldLabel>通知邮箱</FieldLabel>
+          <FormKitField
+            label="通知邮箱"
+            desc={user.email && !changed ? '清空邮箱并保存即可解绑。' : undefined}
+          >
             <Input
               type="email"
               name="email"
+              ref={props.emailInput}
+              readOnly={!!busy}
               value={email}
               autoComplete="email"
               maxLength={254}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="填写邮箱，留空可解绑"
+              onChange={(e) => {
+                setEmail(e.target.value)
+                if (error) clearError()
+              }}
+              placeholder="name@example.com"
             />
-            <FieldError />
-          </Field>
+          </FormKitField>
           <Fold open={!!(changed && user.email)}>
             <p>{email.trim() ? '更新地址后需要重新验证。' : '保存后将解绑当前邮箱并关闭邮件通知。'}</p>
           </Fold>
           <div className="st-between">
-            <Switch
-              checked={opted}
-              onChange={setEnabled}
-              label={data.emailEnabled ? '接收打印进度邮件' : '启用后接收进度邮件'}
-              disabled={!email.trim() || !!busy}
+            <div className="st-rule">
+              <AutomationSentence
+                checked={opted}
+                onChange={(next) => {
+                  setEnabled(next)
+                  if (error) clearError()
+                }}
+                busy={!!busy}
+                disabled={!email.trim()}
+              />
+              <p role="status" id="st-delivery-status">
+                {status}
+              </p>
+            </div>
+            <SubmitFooter
+              dirty={dirty}
+              submitting={busy === 'save'}
+              onReset={() => {
+                setEmail(user.email || '')
+                setEnabled(user.notify)
+                clearError()
+                props.emailInput?.current?.focus()
+              }}
             />
-            <Button type="submit" variant="default" disabled={!dirty || !!busy}>
-              {busy === 'save' ? '保存中…' : '保存更改'}
-            </Button>
           </div>
         </Form>
         {!changed && user.email && data.emailEnabled && !data.emailVerified && (
@@ -639,10 +835,11 @@ function Profile(props) {
     </>
   )
 }
-function Notifications({ api, notify, data, refresh, open }) {
+function Notifications({ api, notify, data, refresh, manageEmail }) {
   const { busy, error, run } = useAction(notify)
   const [view, setView] = useState('全部')
   const items = data.notifications || []
+  const visible = view === '未读' ? items.filter((item) => !item.read) : items
   const unread = items.filter((item) => !item.read).length
   const mark = (id) =>
     run(id || 'all', async () => {
@@ -664,50 +861,50 @@ function Notifications({ api, notify, data, refresh, open }) {
       {items.length > 0 && (
         <Filter label="筛选站内通知" options={['全部', '未读']} value={view} onChange={setView} />
       )}
-      {items.length > 0 && view === '未读' && !unread && (
-        <div className="st-blank">
-          <CheckCheck />
-          <strong>消息已读完</strong>
-          <Button variant="outline" size="sm" onClick={() => setView('全部')}>
-            查看全部
-          </Button>
-        </div>
+      {visible.length === 0 ? (
+        items.length ? (
+          <EmptyState
+            icon={CheckCheck}
+            title="消息已读完"
+            action={{ label: '查看全部', onClick: () => setView('全部') }}
+          />
+        ) : (
+          <EmptyState
+            icon={Inbox}
+            title="暂无通知"
+            description="任务进入队列或状态变化时，会在这里提醒你。"
+          />
+        )
+      ) : (
+        <ul className="st-list st-inbox" aria-label="打印通知">
+          {visible.map((item) => (
+            <ListRow
+              key={item.id}
+              marker={item.read ? CheckCheck : Bell}
+              active={!item.read}
+              label={item.title}
+              description={item.body}
+              extraPlacement="label"
+              extra={<time dateTime={item.createdAt}>{stamp(item.createdAt)}</time>}
+              actions={
+                !item.read ? (
+                  <Button
+                    variant="ghost"
+                    size="icon"
+                    disabled={!!busy}
+                    aria-label={'标为已读 ' + item.title}
+                    title="标为已读"
+                    onClick={() => mark(item.id)}
+                  >
+                    <Check />
+                  </Button>
+                ) : null
+              }
+            />
+          ))}
+        </ul>
       )}
-      {items.length === 0 && (
-        <Empty>
-          <EmptyHeader>
-            <EmptyMedia>
-              <Inbox />
-            </EmptyMedia>
-            <EmptyTitle>暂无通知</EmptyTitle>
-            <EmptyDescription>任务进入队列或状态变化时，会在这里提醒你。</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
-      {items
-        .filter((item) => view !== '未读' || !item.read)
-        .map((item) => (
-          <article className={'st-item st-inbox' + (item.read ? '' : ' fresh')} key={item.id}>
-            <div>
-              <strong>{item.title}</strong>
-              <p>{item.body}</p>
-              <time dateTime={item.createdAt}>{stamp(item.createdAt)}</time>
-            </div>
-            {!item.read && (
-              <Button
-                variant="ghost"
-                size="icon"
-                disabled={!!busy}
-                aria-label={'标为已读 ' + item.title}
-                title="标为已读"
-                onClick={() => mark(item.id)}
-              >
-                <Check />
-              </Button>
-            )}
-          </article>
-        ))}
-      <Button type="button" variant="outline" size="sm" onClick={() => open('profile')}>
+      <Button type="button" variant="outline" size="sm" onClick={manageEmail}>
         <Mail />
         管理邮件通知
       </Button>
@@ -785,18 +982,17 @@ function Connections({ data, notify, refresh }) {
       }
     >
       <ErrorText>{error}</ErrorText>
-      {items.map(([Icon, name, ok, state, hint]) => (
-        <div className="st-item" key={name}>
-          <div className="row">
-            <Icon />
-            <div>
-              <strong>{name}</strong>
-              <p>{hint}</p>
-            </div>
-          </div>
-          <ValuePill tone={ok ? 'green' : 'neutral'}>{state}</ValuePill>
-        </div>
-      ))}
+      <ul className="st-list" aria-label="连接详情">
+        {items.map(([Icon, name, ok, state, hint]) => (
+          <ListRow
+            key={name}
+            marker={Icon}
+            label={name}
+            description={hint}
+            extra={<ValuePill tone={ok ? 'green' : 'neutral'}>{state}</ValuePill>}
+          />
+        ))}
+      </ul>
     </Card>
   )
 }
@@ -970,14 +1166,14 @@ function Confirm({ item, close, api, update, notify }) {
     </AlertDialog>
   )
 }
-function CreateInvite({ api, notify, add, loading }) {
+function CreateInvite({ api, notify, add, loading, editor }) {
   const { busy, error, run } = useAction(notify)
   const [code, setCode] = useState('')
   const [unlimited, setUnlimited] = useState(false)
   return (
     <Card title="创建邀请码" description="每次成功注册占用一次名额。请只分享给你信任的人。">
       {code ? (
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4" ref={editor}>
           <p role="status">邀请码仅显示一次，离开本页后无法找回。请先复制保存。</p>
           <div className="st-code">
             <code>{code}</code>
@@ -1014,13 +1210,16 @@ function CreateInvite({ api, notify, add, loading }) {
           }}
         >
           <div className="st-pair">
-            <Field>
-              <FieldLabel>备注</FieldLabel>
-              <Input name="label" autoComplete="off" maxLength={80} placeholder="给谁使用（可选）" />
-              <FieldError />
-            </Field>
-            <Field>
-              <FieldLabel>可注册人数</FieldLabel>
+            <FormKitField label="备注">
+              <Input
+                ref={editor}
+                name="label"
+                autoComplete="off"
+                maxLength={80}
+                placeholder="给谁使用（可选）"
+              />
+            </FormKitField>
+            <FormKitField label="可注册人数">
               <Input
                 name="limit"
                 type="number"
@@ -1031,8 +1230,7 @@ function CreateInvite({ api, notify, add, loading }) {
                 max="9007199254740991"
                 step="1"
               />
-              <FieldError />
-            </Field>
+            </FormKitField>
           </div>
           <Fold open={unlimited}>
             <p>撤销前，任何持有此码的人都能注册。请只分享给信任的人。</p>
@@ -1058,7 +1256,80 @@ function CreateInvite({ api, notify, add, loading }) {
 function inviteState(row) {
   return row.disabled ? '已撤销' : row.limit !== null && row.used >= row.limit ? '已用完' : '可使用'
 }
+// Beautiful UI primitives/ApprovalExpired.tsx (MIT): lapsed strip and single recovery action.
+// There is no expiry timestamp in /api/admin/invites. A used or revoked code cannot be reactivated.
+function ApprovalExpired({ row, editor, loading }) {
+  const redirect = useRef(false)
+  const strip = row.disabled
+    ? { tone: 'bg-red-tint text-red', label: '已撤销', text: '管理员已停用此码' }
+    : { tone: 'bg-orange-tint text-orange', label: '已用完', text: '注册名额已满' }
+  const destination = () => {
+    if (!redirect.current) return true
+    redirect.current = false
+    const target = editor.current
+    if (!target) return true
+    target.scrollIntoView({ block: 'center' })
+    // Keep a freshly created code visible until the administrator acknowledges it.
+    return target.matches('input') ? target : target.querySelector('button')
+  }
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={'重新邀请，邀请码 #' + row.id}
+        render={<Button variant="outline" size="sm" />}
+      >
+        重新邀请
+      </PopoverTrigger>
+      <PopoverPopup align="end" className="bui-theme st-lapsed" finalFocus={destination}>
+        <div className="p-approval-expired-in flex flex-col">
+          <div
+            className={`mx-4 -mb-2 rounded-t-control px-3 pt-[5px] pb-[13px] text-[12px] shadow-hairline transition-colors duration-200 ${strip.tone}`}
+          >
+            <div className="flex min-w-0 items-baseline gap-1.5">
+              <span className="shrink-0 font-medium">{strip.label}</span>
+              <span className="opacity-50" aria-hidden>
+                ·
+              </span>
+              <span>{strip.text}</span>
+            </div>
+          </div>
+          <div className="relative rounded-card bg-surface shadow-card">
+            <div className="flex gap-2.5 p-3">
+              <span
+                className="flex size-9 shrink-0 items-center justify-center rounded-control bg-inset text-ink-2 shadow-hairline"
+                aria-hidden
+              >
+                <Ticket size={17} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <PopoverTitle className="text-sm leading-5">邀请码 #{row.id} 已不可用</PopoverTitle>
+                <PopoverDescription className="mt-1 text-xs leading-5">
+                  已注册的成员不受影响。需要邀请其他人时，请单独创建新码。
+                </PopoverDescription>
+              </div>
+            </div>
+            <div className="flex min-h-[47px] flex-wrap items-center justify-between gap-2 px-3 pb-2">
+              <span className="text-xs text-ink-2 tabular-nums">
+                已注册 {row.used} 人{row.limit === null ? '' : ' / 共 ' + row.limit + ' 人'}
+              </span>
+              <PopoverClose
+                disabled={loading}
+                render={<Button variant="outline" size="sm" />}
+                onClick={() => {
+                  redirect.current = true
+                }}
+              >
+                前往创建邀请
+              </PopoverClose>
+            </div>
+          </div>
+        </div>
+      </PopoverPopup>
+    </Popover>
+  )
+}
 function Admin({ tab, api, notify }) {
+  const editor = useRef(null)
   const [state, selectState] = useState('全部')
   const invites = tab === 'invites'
   const [rows, setRows] = useState(null)
@@ -1107,6 +1378,7 @@ function Admin({ tab, api, notify }) {
     <>
       {invites && rows && (
         <CreateInvite
+          editor={editor}
           api={api}
           notify={notify}
           loading={loading}
@@ -1152,27 +1424,27 @@ function Admin({ tab, api, notify }) {
             onChange={(e) => search(e.target.value)}
           />
         )}
-        {rows && !filtered.length && (
-          <div className="st-blank">
-            {filter || state !== '全部' ? (
-              <>
-                <span>没有匹配的记录</span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    search('')
-                    selectState('全部')
-                  }}
-                >
-                  清除筛选
-                </Button>
-              </>
-            ) : (
-              '暂无记录'
-            )}
-          </div>
-        )}
+        {rows &&
+          !filtered.length &&
+          (filter || state !== '全部' ? (
+            <EmptyState
+              icon={SearchX}
+              title="没有匹配的记录"
+              action={{
+                label: '清除筛选',
+                onClick: () => {
+                  search('')
+                  selectState('全部')
+                },
+              }}
+            />
+          ) : (
+            <EmptyState
+              icon={invites ? Ticket : Users}
+              title={invites ? '尚未创建邀请' : '暂无成员'}
+              description={invites ? '上方创建的邀请会显示在这里。' : undefined}
+            />
+          ))}
         {filtered.length > 0 && (
           <Table aria-label={invites ? '邀请记录' : '成员管理'} className="st-records">
             <TableHeader>
@@ -1226,7 +1498,12 @@ function Admin({ tab, api, notify }) {
                       {invites ? (
                         <strong>{row.label || '邀请码 #' + row.id}</strong>
                       ) : (
-                        <EntityChip name={row.username} color="#475569" />
+                        <EntityChip
+                          name={row.username}
+                          color="var(--text)"
+                          className="st-member"
+                          monogram={Array.from(row.username)[0].toUpperCase()}
+                        />
                       )}
                       <div className="st-record-meta">
                         <ValuePill tone={status === '可使用' ? 'green' : row.disabled ? 'red' : 'neutral'}>
@@ -1245,14 +1522,20 @@ function Admin({ tab, api, notify }) {
                     <TableCell>#{row.id}</TableCell>
                     <TableCell>
                       <div className="st-actions justify-end">
-                        {invites
-                          ? status === '可使用' && action('revoke', '撤销')
-                          : row.role === 'member' && (
-                              <>
-                                {action('reset', '重置密码')}
-                                {action('access', row.disabled ? '启用' : '禁用')}
-                              </>
-                            )}
+                        {invites ? (
+                          status === '可使用' ? (
+                            action('revoke', '撤销')
+                          ) : (
+                            <ApprovalExpired row={row} editor={editor} loading={loading} />
+                          )
+                        ) : (
+                          row.role === 'member' && (
+                            <>
+                              {action('reset', '重置密码')}
+                              {action('access', row.disabled ? '启用' : '禁用')}
+                            </>
+                          )
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -1274,6 +1557,83 @@ function Admin({ tab, api, notify }) {
     </>
   )
 }
+// Keep the same TabsPanel at both widths so a resize never drops form state or a one-time code.
+function SectionSelect({ tabs, tab, open, unread }) {
+  const [active, title, ActiveIcon] = tabs.find(([id]) => id === tab) ?? tabs[0]
+  const items = tabs.map(([value, label]) => ({ value, label }))
+  return (
+    <Select
+      items={items}
+      value={active}
+      onValueChange={(value) => {
+        if (value !== null) open(value)
+      }}
+    >
+      <SelectTrigger
+        className="st-select"
+        aria-label={'设置分区，当前为' + title + '，共' + tabs.length + '项'}
+      >
+        <ActiveIcon size={17} aria-hidden />
+        <SelectValue className="text-left" />
+        {active === 'notifications' && unread > 0 && <ValuePill>{unread} 未读</ValuePill>}
+        <span aria-hidden className="text-xs text-muted-foreground">
+          全部 {tabs.length} 项
+        </span>
+      </SelectTrigger>
+      <SelectPopup alignItemWithTrigger={false} align="start" className="st-options" aria-label="设置分区">
+        {tabs.map(([id, name, Icon]) => (
+          <SelectItem value={id} key={id} label={name}>
+            <span className="flex items-center gap-2.5">
+              <Icon size={17} aria-hidden />
+              {name}
+              {id === 'notifications' && unread > 0 && (
+                <span className="ml-auto text-xs text-muted-foreground">{unread} 未读</span>
+              )}
+            </span>
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  )
+}
+// Lobe UI src/Tabs/Tabs.tsx (MIT): item key, icon, label and content; coss owns the indicator.
+function SettingsTabs({ tabs, tab, open, unread, narrow, panels }) {
+  const items = tabs.map(([key, label, Icon]) => ({
+    key,
+    label,
+    icon: <Icon aria-hidden />,
+    children: panels[key],
+    extra: key === 'notifications' && unread > 0 ? <ValuePill className="ml-auto">{unread}</ValuePill> : null,
+  }))
+  const list = (
+    <TabsList className="st-nav" aria-label="设置分区">
+      {items.map((item) => (
+        <TabsTab key={item.key} value={item.key} aria-current={tab === item.key ? 'page' : undefined}>
+          {item.icon}
+          {item.label}
+          {item.extra}
+        </TabsTab>
+      ))}
+    </TabsList>
+  )
+  const active = items.find((item) => item.key === tab) ?? items[0]
+  return (
+    <Tabs
+      className="st-columns"
+      value={active.key}
+      onValueChange={(next) => {
+        if (next != null) open(next)
+      }}
+      orientation="vertical"
+    >
+      {narrow && <SectionSelect tabs={tabs} tab={active.key} open={open} unread={unread} />}
+      {list}
+      <TabsPanel className="st-content" key={active.key} value={active.key}>
+        {active.children}
+      </TabsPanel>
+    </Tabs>
+  )
+}
 export default function Settings(props) {
   const { user, data, initial } = props
   const admin = user.role === 'admin'
@@ -1282,51 +1642,43 @@ export default function Settings(props) {
   const [tab, open] = useState(() => (tabs.some(([id]) => id === target) ? target : 'profile'))
   useEffect(() => {
     if (target && tabs.some(([id]) => id === target)) open(target)
+    else if (!admin) open((current) => (personal.some(([id]) => id === current) ? current : 'profile'))
   }, [target, admin, initial?.settingsRevision])
   const narrow = useMediaQuery('(max-width: 1023px)')
-  const nav = useRef(null)
+  const emailInput = useRef(null)
+  const focusEmail = useRef(false)
+  function manageEmail() {
+    focusEmail.current = true
+    open('profile')
+  }
   useEffect(() => {
-    const element = nav.current
-    const active = element?.querySelector('[aria-current="page"]')
-    if (!active || element.scrollWidth <= element.clientWidth) return
-    const container = element.getBoundingClientRect()
-    const button = active.getBoundingClientRect()
-    if (button.left < container.left || button.right > container.right) {
-      element.scrollBy({
-        left: button.left - container.left + (button.width - container.width) / 2,
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-      })
-    }
+    if (tab !== 'profile' || !focusEmail.current) return
+    focusEmail.current = false
+    emailInput.current?.scrollIntoView({ block: 'center' })
+    emailInput.current?.focus({ preventScroll: true })
   }, [tab])
   const unread = data.notifications?.filter((n) => !n.read).length || 0
   return (
     <div className="st-settings bui-theme">
       <h1>设置</h1>
-      <Tabs
-        className="st-columns"
-        value={tab}
-        onValueChange={open}
-        orientation={narrow ? 'horizontal' : 'vertical'}
-      >
-        <TabsList ref={nav} className="st-nav" aria-label="设置分区">
-          {tabs.map(([id, title, Icon]) => (
-            <TabsTab key={id} value={id} aria-current={tab === id ? 'page' : undefined}>
-              <Icon />
-              {title}
-              {id === 'notifications' && unread > 0 && <ValuePill className="ml-auto">{unread}</ValuePill>}
-            </TabsTab>
-          ))}
-        </TabsList>
-        <TabsPanel className="st-content" key={tab} value={tab}>
-          {tab === 'profile' && (
-            <Profile {...props} key={JSON.stringify([user.id, user.email, user.notify])} />
-          )}
-          {tab === 'notifications' && <Notifications {...props} open={open} />}
-          {tab === 'tools' && <Tools {...props} />}
-          {tab === 'connections' && <Connections {...props} />}
-          {admin && ['invites', 'users'].includes(tab) && <Admin {...props} tab={tab} />}
-        </TabsPanel>
-      </Tabs>
+      <SettingsTabs
+        {...{ tabs, tab, open, unread, narrow }}
+        panels={{
+          profile: (
+            <Profile
+              {...props}
+              emailInput={emailInput}
+              key={JSON.stringify([user.id, user.email, user.notify])}
+            />
+          ),
+          notifications: <Notifications {...props} manageEmail={manageEmail} />,
+          tools: <Tools {...props} />,
+          connections: <Connections {...props} />,
+          ...(admin
+            ? { invites: <Admin {...props} tab="invites" />, users: <Admin {...props} tab="users" /> }
+            : {}),
+        }}
+      />
     </div>
   )
 }

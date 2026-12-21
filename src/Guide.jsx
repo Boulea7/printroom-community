@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { writeClipboard } from './upstream/arc/use-copy-feedback'
+import { IconButton } from './upstream/affect/icon-button'
+import { useCopyFeedback } from './upstream/arc/use-copy-feedback'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -18,9 +19,12 @@ import {
   Search,
   Terminal,
   Wrench,
+  X,
+  MessageCircle,
 } from 'lucide-react'
 import { Button } from './upstream/beautiful/raw/components/atoms/Button'
 import GlideMenu from './upstream/beautiful/raw/components/primitives/GlideMenu'
+import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './upstream/coss/ui/select'
 import { Checkbox } from './upstream/coss/ui/checkbox'
 import { Progress } from './upstream/arc/progress'
 import { EmptyState } from './upstream/affect/empty-state'
@@ -60,36 +64,112 @@ const indexOfTopics = (topics) =>
     ),
   )
 
+// coss Select keeps focus on the trigger when closed. Include every topic even during a search.
+function TopicPicker({ topics, topic, matches, term, checked, onSelect }) {
+  const items = topics.map((t) => ({ value: t.id, label: t.title }))
+  return (
+    <div className="guide-picker">
+      <Select
+        items={items}
+        value={topic?.id ?? null}
+        onValueChange={(id) => {
+          if (id !== null) onSelect(id)
+        }}
+      >
+        <SelectTrigger aria-label="全部指南主题">
+          <span className="guide-picker-count">全部主题 · {topics.length}</span>
+          <SelectValue placeholder="选择主题" />
+        </SelectTrigger>
+        <SelectPopup alignItemWithTrigger={false} className="guide-picker-list">
+          {topics.map((t) => {
+            const Icon = symbols[t.id]
+            const done = t.checks && checked(t)
+            return (
+              <SelectItem value={t.id} key={t.id}>
+                <span className="guide-picker-option">
+                  <Icon aria-hidden="true" />
+                  {t.title}
+                  {term && matches.includes(t) && <small>匹配</small>}
+                  {done && <Check aria-label="清单已完成" />}
+                </span>
+              </SelectItem>
+            )
+          })}
+        </SelectPopup>
+      </Select>
+      {term && <small role="status">找到 {matches.length} 个匹配主题。选择其他主题会清空搜索。</small>}
+    </div>
+  )
+}
+
+// Lobe UI src/GuideCard/GuideCard.tsx · MIT, see ./upstream/lobe/LICENSE
+// Use the topic symbol as cover and keep the article heading addressable from the search field.
+function GuideCard({
+  cover,
+  title,
+  desc,
+  children,
+  variant = 'filled',
+  shadow = false,
+  closable = false,
+  onClose,
+  afterClose,
+}) {
+  const [show, setShow] = useState(true)
+  if (!show) return null
+  return (
+    <section className="guide-card" data-variant={variant} data-shadow={shadow}>
+      {closable && (
+        <IconButton
+          label="关闭提示"
+          size="sm"
+          className="guide-card-close"
+          icon={<X />}
+          onClick={(e) => {
+            setShow(false)
+            onClose?.(e)
+            afterClose?.()
+          }}
+        />
+      )}
+      {cover && (
+        <div className="guide-card-cover" aria-hidden="true">
+          {cover}
+        </div>
+      )}
+      <div className="guide-card-content">
+        {title && <div className="guide-card-title">{title}</div>}
+        {desc && <div className="guide-card-desc">{desc}</div>}
+        {children}
+      </div>
+    </section>
+  )
+}
 function Steps({ topic, steps, onChange }) {
   const { list, checks } = topic
   return (
     <section className="guide-steps">
       <div className="guide-heading">
-        <h3>{list}</h3>
+        <h3 id={'guide-check-' + topic.id}>{list}</h3>
         <span aria-live="polite">
           {steps.length} / {checks.length}
         </span>
-        <Button
-          variant="quiet"
-          size="xs"
-          className="icon-btn"
-          aria-label="重置本清单"
-          title="重置本清单"
+        <IconButton
+          label="重置本清单"
+          size="sm"
           disabled={!steps.length}
           onClick={() => onChange([])}
-        >
-          <RotateCcw />
-        </Button>
+          icon={<RotateCcw />}
+        />
       </div>
       <Progress
         className="guide-progress"
-        label={list + '完成度'}
-        showValue
+        aria-labelledby={'guide-check-' + topic.id}
         value={steps.length}
         max={checks.length}
       />
       {checks.map((line, i) => (
-        <label key={line}>
+        <label key={line} data-done={steps.includes(i)}>
           <Checkbox
             checked={steps.includes(i)}
             onCheckedChange={(v) => onChange(v ? [...steps, i] : steps.filter((x) => x !== i))}
@@ -98,7 +178,9 @@ function Steps({ topic, steps, onChange }) {
           <span>{line}</span>
         </label>
       ))}
-      <small>仅供本页自查，离开页面会重置，不会操作设备或队列。</small>
+      <small>
+        {steps.length === checks.length ? '已完成自查。' : ''}勾选只在本页有效，不会操作设备或队列。
+      </small>
     </section>
   )
 }
@@ -116,22 +198,24 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
     (topic, i) => index[i].includes(term) || (topic.id === 'filament' && findFilaments(term).length),
   )
   const topic = matches.find((t) => t.id === active) || matches[0]
-  const nextTopic = () => {
+  const TopicIcon = symbols[topic?.id] || ClipboardCheck
+  const heading = useRef(null)
+  const completed = (t) => t.checks && checked[device.id + t.id]?.length === t.checks.length
+  function openTopic(id) {
     setQuery('')
-    setActive(user?.role === 'admin' ? 'operator' : 'handoff')
+    setActive(id)
     panel.current?.scrollIntoView({ block: 'start' })
+    requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }))
   }
+  const nextTopic = () => openTopic(user?.role === 'admin' ? 'operator' : 'handoff')
   const go = ([, route, state]) => {
     if (state) setInitial((prev) => ({ ...prev, ...state }))
     navigate(route)
   }
+  const clipboard = useCopyFeedback()
   const copy = async (line) => {
-    try {
-      await writeClipboard(line)
-      notify('已复制命令')
-    } catch {
-      notify('请手动选择命令并复制', 'error')
-    }
+    const ok = await clipboard.copy(line, line)
+    notify(ok ? '已复制命令' : '请手动选择命令并复制', ok ? undefined : 'error')
   }
   return (
     <div className="pr-guide bui-theme" ref={panel}>
@@ -139,6 +223,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
         <h1>打印指南</h1>
         <SearchField
           className="guide-search"
+          onSearch={() => heading.current?.focus()}
           labels={{ ariaLabel: '搜索指南', placeholder: '搜索首层、取件、TPU…' }}
           maxLength={180}
           query={query}
@@ -146,6 +231,17 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
         />
       </div>
       <div className="guide-layout">
+        <TopicPicker
+          topics={topics}
+          topic={topic}
+          matches={matches}
+          term={term}
+          checked={completed}
+          onSelect={(id) => {
+            if (!matches.some((t) => t.id === id)) setQuery('')
+            setActive(id)
+          }}
+        />
         <nav aria-label="指南主题">
           <span aria-live="polite" className="guide-index">
             {term ? matches.length + ' 个结果' : '主题索引'}
@@ -163,11 +259,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
                 >
                   <Icon />
                   {t.title}
-                  {t.checks && checked[device.id + t.id]?.length === t.checks.length ? (
-                    <Check />
-                  ) : (
-                    <ChevronRight />
-                  )}
+                  {completed(t) ? <Check /> : <ChevronRight />}
                 </Button>
               )
             })}
@@ -203,11 +295,21 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
           </article>
         ) : (
           <article key={topic.id}>
-            <div className="guide-label">
-              {topic.title} <span /> {String(topics.indexOf(topic) + 1).padStart(2, '0')} / {topics.length}
-            </div>
-            <h2>{topic.heading}</h2>
-            <p className="guide-intro">{topic.intro}</p>
+            <GuideCard
+              cover={<TopicIcon />}
+              title={
+                <>
+                  <div className="guide-label">
+                    {topic.title} <span /> {String(topics.indexOf(topic) + 1).padStart(2, '0')} /{' '}
+                    {topics.length}
+                  </div>
+                  <h2 ref={heading} tabIndex={-1}>
+                    {topic.heading}
+                  </h2>
+                </>
+              }
+              desc={topic.intro}
+            />
             {topic.id === 'filament' && <QuickPick data={data} term={term} go={go} device={device} />}
             {topic.checks && (
               <Steps
@@ -230,11 +332,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
                     cta: t.title,
                   }
                 })}
-                onAction={(key) => {
-                  setQuery('')
-                  setActive(key)
-                  panel.current?.scrollIntoView({ block: 'start' })
-                }}
+                onAction={openTopic}
               />
             )}
             {topic.commands && (
@@ -242,15 +340,18 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
                 {topic.commands.map((line) => (
                   <div key={line}>
                     <code>{line}</code>
-                    <Button
-                      variant="quiet"
-                      size="xs"
-                      className="icon-btn"
-                      aria-label={'复制 ' + line}
+                    <IconButton
+                      size="sm"
+                      icon={
+                        clipboard.activeKey === line && clipboard.state === 'copied' ? <Check /> : <Copy />
+                      }
+                      label={
+                        clipboard.activeKey === line && clipboard.state === 'copied'
+                          ? '已复制命令'
+                          : '复制 ' + line
+                      }
                       onClick={() => copy(line)}
-                    >
-                      <Copy />
-                    </Button>
+                    />
                   </div>
                 ))}
               </div>
@@ -262,15 +363,23 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
               </section>
             ))}
             {topic.prompt && (
-              <Button
-                className="guide-prompt"
-                onClick={() => go(['', 'chat', { chatDraft: { text: topic.prompt } }])}
+              <GuideCard
+                variant="outlined"
+                closable
+                afterClose={() => heading.current?.focus({ preventScroll: true })}
+                cover={<MessageCircle />}
+                title="向助手提问"
+                desc={topic.prompt}
               >
-                <span>{topic.prompt}</span>
-                <strong>
-                  用这个示例提问 <ArrowRight />
-                </strong>
-              </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="guide-question"
+                  onClick={() => go(['', 'chat', { chatDraft: { text: topic.prompt } }])}
+                >
+                  用这个示例提问 <ArrowRight size={14} />
+                </Button>
+              </GuideCard>
             )}
             {topic.links && (
               <div className="guide-links">

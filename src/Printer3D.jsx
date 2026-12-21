@@ -1,7 +1,21 @@
-import { useEffect, useRef, useState } from 'react'
-import { LoaderCircle } from 'lucide-react'
+/*! AgentScreen adaptation © 2026 Shane Levine (MIT).
+ * Source https://www.beautifului.dev/r/agent-screen.json
+ * See upstream/beautiful/{LICENSE,manifest.json,raw/components/primitives/AgentScreen.tsx}.
+ * Portaled viewer, icon paths, title bar, screen frame, media fit and collapse.
+ * Here the media is one interactive device model, with no recording or live stream.
+ */
+import { isValidElement, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  Dialog,
+  DialogTrigger,
+  DialogPopup,
+  DialogClose,
+  DialogTitle,
+  DialogDescription,
+} from './upstream/coss/ui/dialog'
+import { Hand, LoaderCircle, Scan, ZoomIn, ZoomOut } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
-import { Tooltip, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
+import { Tooltip, TooltipProvider, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
 import { PrinterViewIcon } from './ui/PrinterViewIcons'
 import './Printer3D.css'
 
@@ -149,16 +163,16 @@ async function viewer(canvas, signal) {
   addLight(0.3, 0.3, 1, 0xf0f7ff, 0.46)
   const camera = new T.PerspectiveCamera(14.86, 1, 10, 12000)
   // One-shot renders only. Keep thin mechanical edges legible on 1× displays.
-  renderer.setPixelRatio(Math.min(Math.max(1.75, window.devicePixelRatio || 1), 2))
+  const targetDpr = Math.min(Math.max(1.75, window.devicePixelRatio || 1), 2)
   const draw = (angle, colors, state) => {
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     if (!w || !h) return
-    if (
-      canvas.width !== Math.floor(renderer.getPixelRatio() * w) ||
-      canvas.height !== Math.floor(renderer.getPixelRatio() * h)
-    )
-      renderer.setSize(w, h, false)
+    // Bound GPU use when inspecting a large portrait or zooming the inset.
+    const dpr = Math.min(targetDpr, 2304 / Math.max(w, h), Math.sqrt(3500000 / (w * h)))
+    if (canvas.width !== Math.floor(dpr * w) || canvas.height !== Math.floor(dpr * h)) {
+      renderer.setDrawingBufferSize(w, h, dpr)
+    }
     const r = 4594 * Math.max(1, (0.72 * h) / w)
     const yaw = 0.487 + angle
     camera.position.set(Math.sin(yaw) * r, 601, Math.cos(yaw) * r - 4)
@@ -182,6 +196,280 @@ async function viewer(canvas, signal) {
     renderer.render(scene, camera)
   }
   return draw
+}
+
+// AgentScreen's opposite-corner expand/collapse controls.
+const openIcon = (
+  <>
+    <polyline points="15 3 21 3 21 9" />
+    <polyline points="9 21 3 21 3 15" />
+    <line x1="21" y1="3" x2="14" y2="10" />
+    <line x1="3" y1="21" x2="10" y2="14" />
+  </>
+)
+const collapseIcon = (
+  <>
+    <polyline points="4 14 10 14 10 20" />
+    <polyline points="20 10 14 10 14 4" />
+    <line x1="14" y1="10" x2="21" y2="3" />
+    <line x1="3" y1="21" x2="10" y2="14" />
+  </>
+)
+function Ico({ path, size = 16 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden
+    >
+      {path}
+    </svg>
+  )
+}
+
+// Lobe UI src/Icon/Icon.tsx (MIT © 2023 LobeHub)
+function PreviewIcon({ icon, size = 17 }) {
+  const SvgIcon = icon
+  return isValidElement(icon) ? (
+    icon
+  ) : (
+    <SvgIcon aria-hidden width={size} height={size} size={size} strokeWidth={1.8} />
+  )
+}
+
+// Lobe UI src/ActionIconGroup/ActionIconGroup.tsx (MIT © 2023 LobeHub)
+function ActionIconGroup({ items, label: groupLabel, disabled, tooltipPlacement = 'bottom' }) {
+  return (
+    <TooltipProvider delay={320}>
+      <div role="group" aria-label={groupLabel} className="pr-model-actions" data-glass data-shadow>
+        {items.map(({ icon, key, label, onClick, loading, shortcut, value, ...itemRest }) => (
+          <Tooltip key={key}>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size={value ? 'sm' : 'icon'}
+                  aria-label={label}
+                  aria-keyshortcuts={shortcut}
+                  onClick={onClick}
+                  disabled={disabled || loading || itemRest.disabled}
+                />
+              }
+            >
+              <PreviewIcon icon={icon} />
+              {value && (
+                <span aria-live="polite" aria-atomic="true">
+                  {value}
+                </span>
+              )}
+            </TooltipTrigger>
+            <TooltipPopup side={tooltipPlacement} sideOffset={8}>
+              {label}
+              {shortcut && <kbd>{shortcut}</kbd>}
+            </TooltipPopup>
+          </Tooltip>
+        ))}
+      </div>
+    </TooltipProvider>
+  )
+}
+
+// A single media node is reparented on expand. React keeps the same canvas
+// mounted across both views so rotation and the WebGL context survive.
+function ModelScreen({ title, caption, children, controls, canRotate = false }) {
+  const [open, setOpen] = useState(false)
+  const [zoom, setZoom] = useState(1)
+  const mount = useRef(null)
+  const viewport = useRef(null)
+  // coss mounts its dialog portal after the trigger has opened. React 19
+  // detaches this ref on unmount, including when a profile is switched.
+  const attach = useCallback((stage) => {
+    const node = mount.current
+    if (!node || !stage) return
+    const source = node.parentElement
+    stage.append(node)
+    return () => {
+      source.prepend(node)
+    }
+  }, [])
+  const center = useRef({ x: 0.5, y: 0.5 })
+  const drag = useRef(null)
+  const [hand, setHand] = useState(false)
+  const pan = zoom > 1 && (!canRotate || hand)
+  function resizeTo(value) {
+    const next = Math.max(1, Math.min(2.5, value))
+    const area = viewport.current
+    if (next === zoom || !area) return
+    center.current = {
+      x: (area.scrollLeft + area.clientWidth / 2) / area.scrollWidth,
+      y: (area.scrollTop + area.clientHeight / 2) / area.scrollHeight,
+    }
+    if (next === 1) setHand(false)
+    setZoom(next)
+  }
+  useLayoutEffect(() => {
+    const area = viewport.current
+    if (!area) return
+    area.scrollLeft = center.current.x * area.scrollWidth - area.clientWidth / 2
+    area.scrollTop = center.current.y * area.scrollHeight - area.clientHeight / 2
+  }, [zoom, open])
+
+  const toolbar = (
+    <div className="pr-model-tools flex shrink-0 items-center gap-1.5">
+      <ActionIconGroup
+        label="缩放模型"
+        items={[
+          {
+            key: 'out',
+            label: '缩小模型',
+            icon: ZoomOut,
+            shortcut: '-',
+            disabled: zoom <= 1,
+            onClick: () => resizeTo(zoom - 0.5),
+          },
+          {
+            key: 'fit',
+            label: '适配窗口',
+            icon: Scan,
+            shortcut: '0',
+            value: Math.round(zoom * 100) + '%',
+            onClick: () => resizeTo(1),
+          },
+          {
+            key: 'in',
+            label: '放大模型',
+            icon: ZoomIn,
+            shortcut: '=',
+            disabled: zoom >= 2.5,
+            onClick: () => resizeTo(zoom + 0.5),
+          },
+        ]}
+      />
+      <DialogClose
+        render={<Button variant="outline" size="icon" aria-label="退出全屏预览" title="退出全屏预览 (Esc)" />}
+      >
+        <Ico size={16} path={collapseIcon} />
+      </DialogClose>
+    </div>
+  )
+  return (
+    <div className="pr-model-screen group/screen">
+      <div ref={mount} className="pr-model-media">
+        {children}
+      </div>
+      <Dialog
+        open={open}
+        onOpenChange={(value) => {
+          if (value) {
+            setZoom(1)
+            setHand(false)
+            drag.current = null
+          }
+          setOpen(value)
+        }}
+      >
+        <DialogTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-lg"
+              className="pr-device-command pr-model-open"
+              aria-label={'全屏查看 ' + title}
+              title="全屏查看设备"
+            />
+          }
+        >
+          <Ico path={openIcon} />
+        </DialogTrigger>
+        <DialogPopup
+          onKeyDown={(e) => {
+            if (e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return
+            if (!['+', '=', '-', '0'].includes(e.key)) return
+            e.preventDefault()
+            e.stopPropagation()
+            resizeTo(e.key === '0' ? 1 : zoom + (e.key === '-' ? -0.5 : 0.5))
+          }}
+          showCloseButton={false}
+          bottomStickOnMobile={false}
+          className="bui-theme pr-model-viewer pr-model-window relative flex max-h-full flex-col overflow-hidden rounded-[16px] bg-surface p-2 pt-0 shadow-overlay"
+        >
+          <div className="pr-model-bar flex shrink-0 items-center justify-between gap-3 px-1.5">
+            <DialogTitle className="truncate text-[13px] font-semibold text-ink">
+              {title}
+              <span className="pr-model-kind"> · 外观示意</span>
+            </DialogTitle>
+            {toolbar}
+          </div>
+          <div
+            ref={viewport}
+            className="pr-model-inset relative min-h-0 rounded-[8px] bg-inset"
+            data-zoom={zoom > 1}
+            data-pan={pan}
+            onPointerDown={(e) => {
+              if (!pan || e.button !== 0 || !e.isPrimary || e.pointerType === 'touch') return
+              const area = e.currentTarget
+              drag.current = { id: e.pointerId, x: area.scrollLeft + e.clientX, y: area.scrollTop + e.clientY }
+              area.setPointerCapture(e.pointerId)
+            }}
+            onPointerMove={(e) => {
+              const start = drag.current
+              if (!pan || start?.id !== e.pointerId) return
+              e.currentTarget.scrollLeft = start.x - e.clientX
+              e.currentTarget.scrollTop = start.y - e.clientY
+            }}
+            onLostPointerCapture={() => {
+              drag.current = null
+            }}
+            tabIndex={zoom > 1 ? 0 : undefined}
+            role="region"
+            aria-label="模型细节"
+          >
+            <div
+              ref={attach}
+              className="pr-model-stage"
+              style={{ width: zoom * 100 + '%', height: zoom * 100 + '%' }}
+            />
+          </div>
+          <div className="pr-model-foot">
+            <DialogDescription>
+              {caption}
+              {pan ? ' · 拖动平移' : canRotate ? ' · 横拖旋转，双击复位' : ''}
+            </DialogDescription>
+            {canRotate && zoom > 1 && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-lg"
+                      variant="outline"
+                      className="pr-device-command pr-model-hand"
+                      aria-label="平移模式"
+                      aria-pressed={pan}
+                      onClick={() => setHand(!hand)}
+                    />
+                  }
+                >
+                  <PreviewIcon icon={Hand} />
+                </TooltipTrigger>
+                <TooltipPopup>{pan ? '切回旋转' : '拖动平移'}</TooltipPopup>
+              </Tooltip>
+            )}
+            {controls}
+          </div>
+        </DialogPopup>
+      </Dialog>
+      {!open && controls}
+    </div>
+  )
 }
 
 const portraits = new Set([
@@ -215,12 +503,14 @@ export default function Printer3D({ printer, materials = [], profile }) {
   if (id === 'h3c') return <StudioPortrait printer={printer} materials={materials} />
   const image = portraits.has(id) ? id : 'generic'
   return (
-    <div className={'pr-device pr-gallery ' + (image === 'p3c' ? 'pr-gallery-tall' : '')}>
-      <img key={image} src={'/printers/' + image + '.webp'} alt={title + ' 外观示意'} draggable={false} />
-      <span className="pr-gallery-caption" title="选配件及料卷仅用于示意，以实际配置为准">
-        {image === 'generic' ? '通用示意' : '机型示意'}
-      </span>
-    </div>
+    <ModelScreen key={id} title={title} caption="外观、选配件及料卷仅作示意">
+      <div className={'pr-device pr-gallery ' + (image === 'p3c' ? 'pr-gallery-tall' : '')}>
+        <img key={image} src={'/printers/' + image + '.webp'} alt={title + ' 外观示意'} draggable={false} />
+        <span className="pr-gallery-caption" title="选配件及料卷仅用于示意，以实际配置为准">
+          {image === 'generic' ? '通用示意' : '机型示意'}
+        </span>
+      </div>
+    </ModelScreen>
   )
 }
 
@@ -291,80 +581,92 @@ function StudioPortrait({ printer, materials = [] }) {
           ? '恢复初始视角'
           : '旋转查看设备'
   const caption = colors.size && mode === 'ready' ? '按设备上报颜色示意，灰色表示未知' : '料卷配色为示意'
-  return (
-    <div className={'pr-device pr-device-' + mode} data-active={state === 'printing'}>
-      <div
-        className="pr-machine"
-        title={caption + ' · 横向拖动旋转，双击复位'}
-        onPointerDown={(e) => {
-          if (!e.isPrimary || e.button !== 0 || mode === 'fallback') return
-          gesture.current = { id: e.pointerId, x: e.clientX }
-          e.currentTarget.setPointerCapture(e.pointerId)
-        }}
-        onPointerMove={(e) => {
-          const from = gesture.current
-          if (from?.id !== e.pointerId) return
-          const dx = e.clientX - from.x
-          if (Math.abs(dx) >= 1) {
-            rotate((-dx * 5) / e.currentTarget.clientHeight)
-            from.x = e.clientX
-          }
-        }}
-        onLostPointerCapture={(e) => {
-          if (gesture.current?.id === e.pointerId) gesture.current = null
-        }}
-        onDoubleClick={() => {
-          if (rotated) rotate(null)
-        }}
-      >
-        <img src="/h3c-studio.webp" draggable={false} alt={'H3C 与 AMS 3H 外观模型，' + caption} />
-        <canvas ref={canvas} aria-hidden="true" />
-      </div>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="outline"
-              size="icon-lg"
-              className="pr-device-command"
-              aria-label={message}
-              aria-description={
-                mode === 'fallback' ? undefined : '可横向拖动设备或使用左右方向键旋转，按 Home 键复位'
+  const pending = !printer?.connected && import.meta.env?.VITE_PRINTROOM_PENDING?.trim()
+  const controls = (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            size="icon-lg"
+            className="pr-device-command pr-model-turn"
+            aria-label={message}
+            data-mode={mode}
+            data-printing={state === 'printing'}
+            aria-description={
+              mode === 'fallback' ? undefined : '可横向拖动设备或使用左右方向键旋转，按 Home 键复位'
+            }
+            aria-keyshortcuts={mode === 'fallback' ? undefined : 'ArrowLeft ArrowRight Home'}
+            disabled={mode === 'fallback'}
+            aria-busy={mode === 'loading'}
+            onClick={() => rotate(rotated ? null : -0.79)}
+            onKeyDown={(e) => {
+              if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+              if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) {
+                e.preventDefault()
+                e.stopPropagation()
+                rotate(e.key === 'Home' ? null : e.key === 'ArrowRight' ? 0.3 : -0.3)
               }
-              aria-keyshortcuts={mode === 'fallback' ? undefined : 'ArrowLeft ArrowRight Home'}
-              disabled={mode === 'fallback'}
-              aria-busy={mode === 'loading'}
-              onClick={() => rotate(rotated ? null : -0.79)}
-              onKeyDown={(e) => {
-                if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
-                if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  rotate(e.key === 'Home' ? null : e.key === 'ArrowRight' ? 0.3 : -0.3)
-                }
-              }}
-            />
-          }
-        >
-          {mode === 'fallback' ? (
-            '2D'
-          ) : mode === 'loading' ? (
-            <LoaderCircle aria-hidden="true" />
-          ) : (
-            <PrinterViewIcon reset={rotated} />
-          )}
-        </TooltipTrigger>
-        <TooltipPopup sideOffset={7}>
-          {message}
-          {mode === 'ready' || mode === 'still' ? (
-            <div className="pr-device-shortcuts">拖动或按 ← → 旋转 · Home 复位</div>
-          ) : null}
-        </TooltipPopup>
-      </Tooltip>
-      <span className="pr-device-hint" aria-live="polite">
+            }}
+          />
+        }
+      >
+        {mode === 'fallback' ? (
+          '2D'
+        ) : mode === 'loading' ? (
+          <LoaderCircle aria-hidden="true" />
+        ) : (
+          <PrinterViewIcon reset={rotated} />
+        )}
+      </TooltipTrigger>
+      <TooltipPopup sideOffset={7}>
         {message}
-      </span>
-    </div>
+        {mode === 'ready' || mode === 'still' ? (
+          <div className="pr-device-shortcuts">拖动或按 ← → 旋转 · Home 复位</div>
+        ) : null}
+      </TooltipPopup>
+    </Tooltip>
+  )
+  return (
+    <ModelScreen
+      title="H3C + AMS 3H"
+      caption={[pending || (!printer?.connected ? '未连接' : ''), caption].filter(Boolean).join(' · ')}
+      controls={controls}
+      canRotate={mode !== 'fallback'}
+    >
+      <div className={'pr-device pr-device-' + mode} data-active={state === 'printing'}>
+        <div
+          className="pr-machine"
+          title={caption + ' · 横向拖动旋转，双击复位'}
+          onPointerDown={(e) => {
+            if (!e.isPrimary || e.button !== 0 || mode === 'fallback') return
+            gesture.current = { id: e.pointerId, x: e.clientX }
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }}
+          onPointerMove={(e) => {
+            const from = gesture.current
+            if (from?.id !== e.pointerId) return
+            const dx = e.clientX - from.x
+            if (Math.abs(dx) >= 1) {
+              rotate((-dx * 5) / e.currentTarget.clientHeight)
+              from.x = e.clientX
+            }
+          }}
+          onLostPointerCapture={(e) => {
+            if (gesture.current?.id === e.pointerId) gesture.current = null
+          }}
+          onDoubleClick={() => {
+            if (rotated) rotate(null)
+          }}
+        >
+          <img src="/h3c-studio.webp" draggable={false} alt={'H3C 与 AMS 3H 外观模型，' + caption} />
+          <canvas ref={canvas} aria-hidden="true" />
+        </div>
+        <span className="pr-device-hint" aria-live="polite">
+          {message}
+        </span>
+      </div>
+    </ModelScreen>
   )
 }

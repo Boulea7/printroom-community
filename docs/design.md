@@ -4,6 +4,33 @@
 
 以下按源码核对。实际设备、发信与在线推理仍取决于站点配置。共享场景见[产品说明](product.md)，运行流程见[队列与交接](queue.md)，实现建议见文末。
 
+## ChatGPT Web 常见操作对照
+
+下表按操作核对 Printroom 0.4 的网页实现。官方帮助页说明参考产品的行为，不提供其界面源码。Printroom 使用的开源组件、版本及改动见[组件来源](components.md)，本地操作见[对话手册](agent.md)。具体功能随浏览器、站点配置和账号权限变化。
+
+| 参考入口 | Printroom 可以做什么 | 核对边界 |
+| --- | --- | --- |
+| [检索与导航](https://help.openai.com/en/articles/10056348-finding-your-chats-projects-and-files-in-chatgpt) | 侧栏新建、右击菜单、F2 改名、搜索标题和正文，⌘/Ctrl + K 打开搜索。窄屏用抽屉 | 搜索当前浏览器保留的会话，模型文件在模型库单独查 |
+| [置顶与分支](https://help.openai.com/en/articles/6825453-chatgpt-release-notes) · [LibreChat 分支](https://www.librechat.ai/docs/features/fork) | 置顶、重命名、在指定回复处分支，原对话保留 | 独立对话适合比较两套参数。只有本地仍保留的消息可分支。普通会话的未发送草稿仅在当前页面暂存 |
+| [归档与删除](https://help.openai.com/en/articles/8809935-deleting-and-archiving-chats-in-chatgpt) | 搜索结果批量管理，归档可恢复，删除前确认 | 会话、模型文件和打印任务各自管理。清空历史不会撤销任务 |
+| [临时对话](https://help.openai.com/en/articles/8914046-temporary-chat-faq) | 临时对话跳过浏览器历史。普通对话可选择保留 30 天 | 保存设置独立于登录期限。临时模式仍可上传文件，不改变外部服务的数据处理方式 |
+| [文件库](https://help.openai.com/en/articles/20001052-using-library-to-manage-files-in-chatgpt) | `@` 引用个人模型，拖入或粘贴多个文件后逐份上传，选一件追问 | 只收 STL、OBJ、几何 3MF，每个最多 80 MiB。对话一次围绕一个模型 |
+| [代码块](https://help.openai.com/en/articles/20001246-working-with-writing-blocks-and-code-blocks-in-chatgpt) · [assistant-ui 消息流](https://www.assistant-ui.com/docs/primitives/thread) | Markdown、复制代码、引用选文、编辑问题、重新生成回复 | 编辑回填输入框，重试确认后附加回复。代码只展示，不可直接操作设备 |
+| [语音](https://help.openai.com/en/articles/20001274-chatgpt-voice) | 支持的浏览器可选中文听写和本地中文朗读 | 听写可能经浏览器在线识别，需要检查文字再发送。暂不支持双向实时语音或屏幕共享 |
+| [分享](https://help.openai.com/en/articles/7925741-sharing-conversations-and-scheduled-tasks-in-chatgpt) | 选择完整对话或最近回复，编辑后复制或导出文本、Markdown | 不创建公开链接。模型权限、任务可见性和临时对话分别控制 |
+| [项目](https://help.openai.com/en/articles/10169521-projects-in-chatgpt) · [工具](https://help.openai.com/en/articles/20001275-agentic-tools-in-chatgpt) | 模型库、库存、排队和切片参数构成打印上下文。可选助手按站点配置显示 | 未提供跨设备对话同步、通用联网搜索、共享项目空间或任意代码执行。模型修改受几何操作和站点权限限制 |
+
+## 四种对话实现的取舍
+
+用同一件模型比较两种材料时，先决定要保留哪部分记录。下表中只有 assistant-ui 示例用于改编运行时代码。另三套聊天应用用于核对行为。页面另行采用 MIT 发布的 [Lobe UI 组件](components.md#lobe-ui-页面适配)。
+
+| 项目和源码 | 可复核的交互 | Printroom 的处理 |
+| --- | --- | --- |
+| [Open WebUI](https://docs.openwebui.com/features/chat/) · [ResponseMessage.svelte](https://github.com/open-webui/open-webui/blob/8f8ff29b4c6e869049ccc915b2d73ab5ff3f03d4/src/lib/components/chat/Messages/ResponseMessage.svelte) | 在回复级别区分编辑、重新生成与分支，按权限决定能否分支 | [消息操作栏](../src/chat/Thread.jsx)支持引用、重试和分支。编辑问题会回填输入框，换材料前可检查附件 |
+| [LibreChat](https://www.librechat.ai/docs/features/fork) · [Fork.tsx](https://github.com/LibreChat-AI/LibreChat/blob/f445c04b73675af84b80c66b4fa9c62a919620a8/packages/chat/src/components/messages/Fork.tsx) | 由宿主决定能否分支，可控制分支时是否带上文件 | [本地分支](../src/chat-history.mjs)保留截断位置之前的记录及所选消息，沿用模型编号，不复制文件。删除模型也会影响分支里的引用 |
+| [LobeHub 应用](https://lobehub.com/docs/usage/agent/message-actions) · [BranchResolver.ts](https://github.com/lobehub/lobehub/blob/7fe5e4ac83e42010ce5de657ac4c28c0aaeb7762/packages/conversation-flow/src/transformation/BranchResolver.ts) | 以分支索引解析当前路径，工具子消息不参与常规分支选择 | [重新生成](../src/Chat.jsx)需确认，旧答复保留，新结果追加到末尾。要分别保留两套方案时另建分支，无同一消息的多版本切换器 |
+| [assistant-ui](https://www.assistant-ui.com/docs/runtimes/custom/external-store) · [MyRuntimeProvider.tsx](https://github.com/assistant-ui/assistant-ui/blob/051af3400680fbbdf0aa84365359320d0f903ac3/examples/with-external-store/app/MyRuntimeProvider.tsx) | 用 useExternalStoreRuntime 将外部消息、运行状态与发送回调连接到组件 | [会话页](../src/Chat.jsx)接本站历史和请求状态。[参数草稿](../src/chat/draft.mjs)按模型及助手区分，追问只填入文字，提交前另行确认 |
+
 ## 同一个任务在四个入口中的表现
 
 | 入口 | 最适合做什么 | 结果怎么确认 |
@@ -34,6 +61,7 @@ MCP 的[资源](https://modelcontextprotocol.io/specification/2025-06-18/server/
 | [Kaze](https://kaze.build/) | 页面标题、短说明、主动作和产品图之间的留白 | 仅作视觉参考。官网链接至[公开仓库](https://github.com/jackwener/Kaze)，未确认适用于所需网站代码或素材的再分发许可 |
 | [Dribbble](https://dribbble.com/terms) 和 [Mobbin](https://mobbin.com/terms) | 比较桌面与手机的层级。通过 Dribbble 作品发现 Horizon UI 和 Flowbite Icons | 只接入两个作者独立 MIT 仓库中的消息样式和图标路径。见[源码与范围](components.md#授权与分发)，不打包作品截图或设计文件 |
 | [Base UI](https://base-ui.com/react/overview/quick-start) · [MIT](https://github.com/mui/base-ui) | 已在登录按钮和队列对话框使用，与现有主题共用焦点、禁用和加载样式 | 继续用同一套组件基础。弹框按 [WAI-ARIA 模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)验证 Tab 循环、Esc 和关闭后归还焦点 |
+| [shadcn/ui login-02 与 Primer React](../src/upstream/login/README.md) | 双栏登录页、字段上方标签、校验提示和复选框布局 | 只移植布局和字段逻辑。账号、邀请、Google、错误反馈及会话由本站处理 |
 | [coss UI](https://github.com/cosscom/ui/tree/30e2d2bc4fdfa71087dd9d14cb309323023e7fd2/apps/ui/registry/default) | 工作区导航、头像、对话框、菜单、字段和按钮 | [项目副本](../src/upstream/coss)配合 Base UI 使用，主题映射单独维护 |
 | [Beautiful UI](https://www.beautifului.dev/#approval-card) | 参数差异、待确认、过期和执行回执的区分 | 直接适配[MIT 组件](https://www.beautifului.dev/license)，覆盖对话、队列、选材、参数、统计和设置。详见[源码与使用位置](components.md) |
 | [assistant-ui Thread](https://www.assistant-ui.com/docs/primitives/thread) · [MIT](https://github.com/assistant-ui/assistant-ui) | [消息流](../src/chat/Thread.jsx)、Markdown、[输入](../src/chat/Composer.jsx)和操作栏直接使用 React primitives | 打印草稿、附件权限、设备状态和确认入队仍由站点处理 |

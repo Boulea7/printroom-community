@@ -97,10 +97,10 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .pr-device-loading .pr-device-command svg {
+  .pr-model-turn[data-mode='loading'] svg {
     animation: pr-turn 1.2s linear infinite;
   }
-  .pr-device[data-active='true'] .pr-device-command {
+  .pr-model-turn[data-printing='true'] {
     animation: pr-pulse 3s ease-in-out infinite;
   }
   @keyframes pr-turn {
@@ -155,11 +155,11 @@
     bottom: calc((100cqh - 98cqw) / 2);
   }
 }
-.pr-device .pr-device-command {
+:is(.pr-model-screen, .pr-model-viewer) .pr-device-command {
   padding: 0;
   touch-action: manipulation;
 }
-.pr-device .pr-device-command:focus-visible {
+:is(.pr-model-screen, .pr-model-viewer) .pr-device-command:focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 3px;
 }
@@ -169,13 +169,225 @@
   font-size: 11px;
 }
 @media (any-pointer: coarse) {
-  .pr-device .pr-device-command {
+  :is(.pr-model-screen, .pr-model-viewer) .pr-device-command {
     width: 44px;
     height: 44px;
     right: max(2%, calc(50% - 46cqh));
   }
-  .pr-device .pr-device-command > svg {
+  :is(.pr-model-screen, .pr-model-viewer) .pr-device-command > svg {
     width: 21px;
     height: 21px;
+  }
+}
+
+/* Adapted from Beautiful UI AgentScreen's inset media and title bar.
+   The open action sits at the edge, leaving the product unobstructed. */
+.pr-model-screen,
+.pr-model-media {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.pr-model-screen {
+  container-type: size;
+}
+.pr-model-screen .pr-model-open {
+  left: max(2%, calc(50% - 43cqh));
+  right: auto;
+}
+[data-slot='dialog-viewport']:has(> .pr-model-viewer) {
+  grid-template-rows: 0 minmax(0, 1fr) 0;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+.pr-model-window[data-slot='dialog-popup'] {
+  max-width: none;
+  width: min(100%, 1440px);
+  height: 100%;
+}
+.pr-model-window [data-slot='dialog-description'] {
+  color: var(--muted);
+  font-size: 12px;
+  margin: 0;
+}
+.pr-model-window [data-slot='dialog-title'] {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.pr-model-window {
+  height: 100%;
+  width: min(100%, 1440px);
+  min-height: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--text);
+}
+.pr-model-bar,
+.pr-model-foot {
+  min-height: 50px;
+  flex: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 4px 9px;
+  gap: 8px;
+}
+.pr-model-foot {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  padding-bottom: 0;
+}
+.pr-model-foot .pr-device-command {
+  position: static;
+  flex: none;
+}
+.pr-model-tools {
+  font-variant-numeric: tabular-nums;
+}
+.pr-model-tools button {
+  color: var(--text);
+}
+.pr-model-tools button:disabled {
+  opacity: 0.35;
+}
+.pr-model-tools button:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.pr-model-inset {
+  position: relative;
+  flex: 1;
+  background: radial-gradient(ellipse at 50% 34%, var(--surface), var(--inset));
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.pr-model-inset .pr-gallery-caption {
+  display: none;
+}
+.pr-model-inset .pr-device {
+  overflow: hidden;
+}
+.pr-model-stage {
+  position: relative;
+  min-height: 100%;
+}
+@media (max-width: 570px), (max-height: 490px) {
+  [data-slot='dialog-viewport']:has(> .pr-model-viewer) {
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+      env(safe-area-inset-left);
+  }
+  .pr-model-window {
+    border-radius: 0;
+    border: 0;
+  }
+  .pr-model-tools {
+    gap: 2px;
+  }
+  .pr-model-tools button {
+    min-width: 40px;
+    min-height: 42px;
+  }
+  .pr-model-kind {
+    display: none;
+  }
+  .pr-model-bar {
+    padding: 3px;
+    gap: 3px;
+  }
+}
+
+/* Lobe UI src/ActionIconGroup/style.ts (MIT © 2023 LobeHub) */
+.pr-model-actions,
+:is(.pr-model-screen, .pr-model-viewer) .pr-device-command {
+  --edge-soft: color-mix(in srgb, var(--line, #ddd) 48%, transparent);
+  backdrop-filter: saturate(150%) blur(10px);
+  box-shadow:
+    0 1px 0 -1px var(--line),
+    0 1px 2px -0.5px var(--line),
+    0 2px 2px -1px var(--edge-soft),
+    0 3px 6px -4px var(--edge-soft);
+}
+.pr-model-actions {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, var(--inset) 66%, transparent);
+  padding: 2px;
+}
+.pr-model-actions button {
+  border-radius: 9px;
+  touch-action: manipulation;
+  gap: 6px;
+  font-size: 12px;
+}
+.pr-model-actions button span {
+  min-width: 4ch;
+  text-align: end;
+}
+.pr-model-actions button:enabled:hover {
+  background: var(--surface);
+}
+.pr-model-tools > button {
+  border-radius: 10px;
+  margin-left: 4px;
+}
+.pr-model-bar {
+  padding-block: 7px;
+}
+.pr-model-foot [data-slot='dialog-description'] {
+  margin-right: auto;
+}
+.pr-model-foot .pr-model-hand[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--surface);
+}
+.pr-model-inset[data-zoom='true'] {
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 38%, transparent) transparent;
+}
+.pr-model-inset[data-pan='true'] {
+  cursor: grab;
+  user-select: none;
+  scrollbar-width: none;
+}
+.pr-model-inset[data-pan='true']::-webkit-scrollbar {
+  display: none;
+}
+.pr-model-inset[data-pan='true']:active {
+  cursor: grabbing;
+}
+.pr-model-inset[data-pan='true'] .pr-model-media {
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pr-model-tools button {
+    transition:
+      transform 0.14s ease,
+      background-color 0.14s ease;
+  }
+  .pr-model-tools button:enabled:active,
+  .pr-device-command:enabled:active {
+    transform: scale(0.95);
+  }
+}
+@media (any-pointer: coarse) {
+  .pr-model-tools button {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+@media (max-width: 420px) {
+  .pr-model-actions button:has(span) svg {
+    display: none;
+  }
+  .pr-model-foot {
+    padding-inline: 4px;
+  }
+  .pr-model-window [data-slot='dialog-title'] {
+    font-size: 13px;
   }
 }

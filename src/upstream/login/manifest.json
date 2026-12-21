@@ -1,0 +1,62 @@
+{
+  "files": [
+    {
+      "path": "LICENSE.primer",
+      "sha256": "bf4f127cb7d82ed5c00d7095616440211225f4ca3b0195a0ecd0051720df5c18"
+    },
+    {
+      "path": "LICENSE.shadcn",
+      "sha256": "1564074e13439397221ffd522e2e504d56561994a23d371aa5e3ad43e4f5423f"
+    },
+    {
+      "path": "README.md",
+      "sha256": "6325a4dfa9c0c9a7953e1cadc825ee815eb17d8626885592fcec9860389b9e69"
+    }
+  ],
+  "upstream": [
+    {
+      "url": "https://github.com/shadcn-ui/ui/blob/b37b8de86abf8da35698ac8a0249118959330ed6/LICENSE.md",
+      "source": "https://raw.githubusercontent.com/shadcn-ui/ui/b37b8de86abf8da35698ac8a0249118959330ed6/LICENSE.md",
+      "sha256": "1564074e13439397221ffd522e2e504d56561994a23d371aa5e3ad43e4f5423f"
+    },
+    {
+      "url": "https://github.com/shadcn-ui/ui/blob/b37b8de86abf8da35698ac8a0249118959330ed6/apps/v4/registry/bases/base/blocks/login-02/page.tsx",
+      "source": "https://raw.githubusercontent.com/shadcn-ui/ui/b37b8de86abf8da35698ac8a0249118959330ed6/apps/v4/registry/bases/base/blocks/login-02/page.tsx",
+      "sha256": "bd16d2c1a22c0bb74ce46afce694d098f70c1c61df358be4a7547e22863da622"
+    },
+    {
+      "url": "https://github.com/shadcn-ui/ui/blob/b37b8de86abf8da35698ac8a0249118959330ed6/apps/v4/registry/bases/base/blocks/login-02/components/login-form.tsx",
+      "source": "https://raw.githubusercontent.com/shadcn-ui/ui/b37b8de86abf8da35698ac8a0249118959330ed6/apps/v4/registry/bases/base/blocks/login-02/components/login-form.tsx",
+      "sha256": "c757243e16aa9f9fe8883d2eee35fd01856caea9d68aa6a145f76cc3bb1a0da8"
+    },
+    {
+      "url": "https://github.com/primer/react/blob/4dca8fd23d53c4b5686ac9302d999750942f2590/LICENSE",
+      "source": "https://raw.githubusercontent.com/primer/react/4dca8fd23d53c4b5686ac9302d999750942f2590/LICENSE",
+      "sha256": "bf4f127cb7d82ed5c00d7095616440211225f4ca3b0195a0ecd0051720df5c18"
+    },
+    {
+      "url": "https://github.com/primer/react/blob/4dca8fd23d53c4b5686ac9302d999750942f2590/packages/react/src/FormControl/FormControl.tsx",
+      "source": "https://raw.githubusercontent.com/primer/react/4dca8fd23d53c4b5686ac9302d999750942f2590/packages/react/src/FormControl/FormControl.tsx",
+      "sha256": "385d4985ab2ea7780fcb48a7eab87caa6c7033777e0c591c54ce7643a325ddde"
+    },
+    {
+      "url": "https://github.com/primer/react/blob/4dca8fd23d53c4b5686ac9302d999750942f2590/packages/react/src/FormControl/FormControl.module.css",
+      "source": "https://raw.githubusercontent.com/primer/react/4dca8fd23d53c4b5686ac9302d999750942f2590/packages/react/src/FormControl/FormControl.module.css",
+      "sha256": "fa33984d87d011a7653ada305e8b243e02963a531857617c3b5f4be96b25dc07"
+    },
+    {
+      "url": "https://github.com/primer/react/blob/4dca8fd23d53c4b5686ac9302d999750942f2590/packages/react/src/FormControl/FormControlCaption.tsx",
+      "source": "https://raw.githubusercontent.com/primer/react/4dca8fd23d53c4b5686ac9302d999750942f2590/packages/react/src/FormControl/FormControlCaption.tsx",
+      "sha256": "73f9f549f21227e5c6f44eba9894602451cce860e0005bc85f9fe8ec99f9196f"
+    },
+    {
+      "url": "https://github.com/primer/react/blob/4dca8fd23d53c4b5686ac9302d999750942f2590/packages/react/src/FormControl/_FormControlValidation.tsx",
+      "source": "https://raw.githubusercontent.com/primer/react/4dca8fd23d53c4b5686ac9302d999750942f2590/packages/react/src/FormControl/_FormControlValidation.tsx",
+      "sha256": "f94ed3a51a7a80cc397411a00d3f02f1f86c1808a3b30ad4d461f8af97609fd4"
+    }
+  ],
+  "adapted": [
+    "src/Auth.jsx",
+    "src/Auth.css"
+  ]
+}

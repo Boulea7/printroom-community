@@ -4,10 +4,19 @@
  * Changed rail dimensions, data and callbacks, recent groups, account & drawer.
  * Replaced demo actions and Central Icons with coss controls and Lucide.
  */
-import { useRef } from 'react'
+import { cloneElement, memo, useId, useRef, useState } from 'react'
 import {
   Archive,
+  ArrowBigUp,
+  Command,
+  ArrowUp,
+  ArrowDown,
+  CornerDownLeft,
+  Option,
   Box,
+  House,
+  ChevronRight,
+  Keyboard,
   Ellipsis,
   GitBranch,
   LogOut,
@@ -26,10 +35,15 @@ import {
   X,
 } from 'lucide-react'
 import { useStartOfToday } from '../upstream/assistant/useStartOfToday'
+import { threadCommands } from '../upstream/assistant/thread-shortcuts'
 import { Kbd } from '../upstream/affect/kbd'
 import GlideMenu from '../upstream/beautiful/raw/components/primitives/GlideMenu'
 import {
   Button,
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+  MenuShortcut,
   Drawer,
   DrawerPopup,
   DrawerTitle,
@@ -64,6 +78,36 @@ function GlideGroup({ children }) {
   )
 }
 
+// Lobe UI src/Hotkey/Hotkey.tsx · MIT · compact platform key mapping inside Affect's kbd.
+export const Hotkey = memo(function Hotkey({ keys }) {
+  const isAppleDevice = /Mac|iPad|iPhone/.test(globalThis.navigator?.platform || '')
+  const mapping = {
+    alt: isAppleDevice ? <Option /> : 'Alt',
+    mod: isAppleDevice ? <Command /> : 'Ctrl',
+    shift: isAppleDevice ? <ArrowBigUp /> : 'Shift',
+    up: <ArrowUp />,
+    down: <ArrowDown />,
+    enter: isAppleDevice ? <CornerDownLeft /> : 'Enter',
+  }
+  const keysGroup = Array.isArray(keys)
+    ? keys
+    : keys.split(/[ +]/).map((key) => ({ Alt: 'alt', '⇧': 'shift', '↑': 'up', '↓': 'down' })[key] ?? key)
+  return (
+    <Kbd
+      className="chat-hotkey"
+      aria-label={keysGroup
+        .map((k) => (k === 'mod' ? (isAppleDevice ? 'Command' : 'Control') : k))
+        .join(' ')}
+    >
+      {keysGroup.map((key, index) => (
+        <span key={index} aria-hidden="true">
+          {mapping[key] ?? key}
+        </span>
+      ))}
+    </Kbd>
+  )
+})
+
 function RailButton({ icon, label, active = false, count, onClick, disabled, collapsed, shortcut }) {
   const trigger = (
     <Button
@@ -93,8 +137,8 @@ function RailButton({ icon, label, active = false, count, onClick, disabled, col
         {label}
       </span>
       {(count || shortcut) && (
-        <span className="sidebar-copy mr-2 shrink-0 text-[12px] font-medium tabular-nums text-ink-3">
-          {count || <Kbd keys={shortcut} />}
+        <span className="sidebar-copy shrink-0 text-[12px] font-medium tabular-nums text-ink-3">
+          {count || <Hotkey keys={shortcut} />}
         </span>
       )}
     </Button>
@@ -103,7 +147,7 @@ function RailButton({ icon, label, active = false, count, onClick, disabled, col
     <Tooltip>
       <TooltipTrigger render={trigger} />
       <TooltipContent side="right">
-        {label} {shortcut && <Kbd keys={shortcut} />}
+        {label} {shortcut && <Hotkey keys={shortcut} />}
       </TooltipContent>
     </Tooltip>
   ) : (
@@ -134,83 +178,156 @@ function groupRows(rows, today) {
     .filter((group) => group.items.length)
 }
 
-function Recent({ chat, item, dismiss, show }) {
-  const { id, title } = item
-  const active = id === chat.current
-  function update(kind) {
-    if (chat.busy) return
-    const saved = chat.store[kind](id, kind === 'pin' ? !item.pinned : true)
-    chat.syncHistory()
-    if (kind === 'archive' && active) chat.newChat()
-    if (!saved) chat.notify('请检查此浏览器的历史保存设置。', 'error')
+// Lobe UI src/ContextMenu/ContextMenuTrigger.tsx · MIT · delegate to the row's existing coss menu.
+function ContextMenuTrigger({ children, open, showContextMenu }) {
+  const triggerId = useId()
+  const handleContextMenu = (event) => {
+    if (!showContextMenu) return
+    event.preventDefault()
+    showContextMenu(event)
   }
+  return cloneElement(children, {
+    'data-contextmenu-trigger': triggerId,
+    'data-popup-open': open ? '' : undefined,
+    'data-state': open ? 'open' : undefined,
+    onContextMenu: handleContextMenu,
+  })
+}
+
+// Lobe UI src/List/ListRow.tsx · MIT · interactive compact rows with sibling actions and glide.
+const ListRow = memo(function ListRow({ item, active, onSelect, onRename, buttonRef, ...triggerProps }) {
+  const { actions, disabled, label, showAction } = item
+  const handleClick = (event) => {
+    if (disabled) {
+      event.preventDefault()
+      return
+    }
+    onSelect(item, event)
+  }
+  const labelNode = <span className="sidebar-copy truncate">{label}</span>
   return (
     <div
+      {...triggerProps}
       data-row
       data-active={active}
-      className={
-        'sidebar-row chat-recent relative z-10 mx-2 flex h-9 items-center rounded-[8px] text-left transition-[width,background-color,color,transform,translate,scale] duration-150 ' +
-        (active ? 'bg-hover-2 group-hover/glide:bg-transparent' : '')
-      }
+      className="sidebar-row chat-recent relative z-10 mx-2 flex items-center"
     >
       <Button
         variant="ghost"
         type="button"
-        title={title}
-        disabled={!!chat.busy}
+        title={label}
+        ref={buttonRef}
+        disabled={disabled}
         aria-current={active ? 'page' : undefined}
+        aria-keyshortcuts="F2"
         className="chat-pick"
-        onClick={() => {
+        onClick={handleClick}
+        onKeyDown={(event) => {
+          if (event.key === 'F2' && !event.nativeEvent.isComposing) {
+            event.preventDefault()
+            onRename()
+          }
+        }}
+      >
+        <span className="chat-row-body">{labelNode}</span>
+      </Button>
+      {actions != null && (
+        <span className="chat-row-actions" data-show={showAction}>
+          {actions}
+        </span>
+      )}
+    </div>
+  )
+})
+
+function Recent({ chat, item, dismiss, show }) {
+  const shortcut = (command) =>
+    item.id === chat.current &&
+    !chat.mobile && (
+      <MenuShortcut>{threadCommands.find((entry) => entry.id === command)?.shortcut}</MenuShortcut>
+    )
+  const { id, title } = item
+  const active = id === chat.current
+  const buttonRef = useRef(null)
+  const rename = () => show('rename', item, buttonRef)
+  function update(kind) {
+    if (chat.busy) return
+    const saved = chat.store[kind](id, kind === 'pin' ? !item.pinned : true)
+    chat.syncHistory()
+    if (!saved) return chat.notify(chat.store.warning || '未能保存，请检查浏览器的存储设置。', 'error')
+    if (kind === 'archive' && active) chat.newChat()
+    if (kind === 'archive') chat.notify('已移至归档，可从归档对话恢复。')
+  }
+  const [open, setOpen] = useState(false)
+  const [point, setPoint] = useState(null)
+  function showContextMenu(event) {
+    const { clientX: x, clientY: y } = event
+    setPoint(x || y ? { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) } : null)
+    setOpen(true)
+  }
+  const actions = (
+    <Menu
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (!next) setPoint(null)
+      }}
+    >
+      <MenuTrigger
+        render={<Button variant="ghost" size="icon" className="chat-more" />}
+        disabled={!!chat.busy}
+        aria-label={'管理对话 ' + title}
+      >
+        <Ellipsis size={17} />
+      </MenuTrigger>
+      <MenuPopup
+        anchor={point || undefined}
+        className="chat-rail-menu"
+        align="start"
+        side={point || chat.mobile ? 'bottom' : 'right'}
+      >
+        <MenuItem onClick={rename}>
+          <Pencil />
+          重命名{shortcut('rename')}
+        </MenuItem>
+        <MenuItem onClick={() => update('pin')}>
+          {item.pinned ? <PinOff /> : <Pin />}
+          {item.pinned ? '取消置顶' : '置顶'}
+          {shortcut('pin')}
+        </MenuItem>
+        <MenuItem
+          onClick={() => {
+            dismiss()
+            chat.fork(undefined, id)
+          }}
+        >
+          <GitBranch />
+          创建分支
+        </MenuItem>
+        <MenuItem onClick={() => update('archive')}>
+          <Archive />
+          归档{shortcut('archive')}
+        </MenuItem>
+        <MenuItem variant="destructive" onClick={() => show('delete', item)}>
+          <Trash2 />
+          删除
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
+  )
+  return (
+    <ContextMenuTrigger open={open} showContextMenu={chat.busy ? null : showContextMenu}>
+      <ListRow
+        active={active}
+        item={{ label: title, disabled: !!chat.busy, actions, showAction: open || active }}
+        onSelect={() => {
           chat.choose(id)
           dismiss()
         }}
-      >
-        <span
-          className={
-            'sidebar-copy min-w-0 flex-1 truncate text-[14px] font-medium ' +
-            (active ? 'text-ink' : 'text-ink-2')
-          }
-        >
-          {title}
-        </span>
-      </Button>
-      <Menu>
-        <MenuTrigger
-          render={<Button variant="ghost" size="icon" className="chat-more" />}
-          disabled={!!chat.busy}
-          aria-label={'管理对话 ' + title}
-        >
-          <Ellipsis size={17} />
-        </MenuTrigger>
-        <MenuPopup className="chat-rail-menu" align="start" side={chat.mobile ? 'bottom' : 'right'}>
-          <MenuItem onClick={() => show('rename', item)}>
-            <Pencil />
-            重命名
-          </MenuItem>
-          <MenuItem onClick={() => update('pin')}>
-            {item.pinned ? <PinOff /> : <Pin />}
-            {item.pinned ? '取消置顶' : '置顶'}
-          </MenuItem>
-          <MenuItem
-            onClick={() => {
-              dismiss()
-              chat.fork(undefined, id)
-            }}
-          >
-            <GitBranch />
-            创建分支
-          </MenuItem>
-          <MenuItem onClick={() => update('archive')}>
-            <Archive />
-            归档
-          </MenuItem>
-          <MenuItem variant="destructive" onClick={() => show('delete', item)}>
-            <Trash2 />
-            删除
-          </MenuItem>
-        </MenuPopup>
-      </Menu>
-    </div>
+        buttonRef={buttonRef}
+        onRename={rename}
+      />
+    </ContextMenuTrigger>
   )
 }
 
@@ -246,6 +363,12 @@ function Account({ chat, go, show }) {
             <ShieldCheck />
             历史与隐私
           </MenuItem>
+          {!chat.mobile && (
+            <MenuItem onClick={() => show('shortcuts')}>
+              <Keyboard />
+              键盘快捷键
+            </MenuItem>
+          )}
           <MenuItem onClick={chat.toggleTheme}>
             {dark ? <Sun /> : <Moon />}切换到{dark ? '浅色' : '深色'}
           </MenuItem>
@@ -271,9 +394,14 @@ function SidebarNav({ chat }) {
     dismiss()
     chat.navigate(key)
   }
-  const show = (kind, item) => {
+  const show = (kind, item, returnFocus) => {
     dismiss()
-    chat.setAction({ kind, id: item?.id, title: item?.title })
+    chat.setAction({
+      kind,
+      id: item?.id,
+      title: item?.title,
+      returnFocus: mobile ? undefined : returnFocus,
+    })
   }
   const toggle = () => {
     if (mobile) return dismiss()
@@ -320,7 +448,7 @@ function SidebarNav({ chat }) {
             <span className="sidebar-logo flex size-5 shrink-0 items-center justify-center text-ink">
               <img src="/mark.svg" width="20" height="20" alt="" />
             </span>
-            <span className="sidebar-copy ml-1.5 min-w-0 flex-1 truncate text-[14px] font-medium text-ink-2">
+            <span className="sidebar-copy ml-2.5 min-w-0 flex-1 truncate text-[14px] font-medium text-ink-2">
               返回工作台
             </span>
           </Button>
@@ -381,6 +509,14 @@ function SidebarNav({ chat }) {
             label="模型库"
             onClick={() => go('models')}
           />
+          {collapsed && (
+            <RailButton
+              collapsed
+              icon={<House size={18} />}
+              label="返回工作台"
+              onClick={() => go('home')}
+            />
+          )}
           <RailButton
             collapsed={collapsed}
             icon={<Archive size={18} />}
@@ -394,16 +530,18 @@ function SidebarNav({ chat }) {
           inert={collapsed}
         >
           {groups.map(({ label, items }) => (
-            <section key={label}>
-              <h3 className="mx-2 mb-1 flex h-8 items-center gap-1.5 px-2 text-[12.5px] font-medium text-ink-3">
-                {label === '置顶' && <Pin size={13} />} {label}
-              </h3>
-              <GlideGroup>
-                {items.map((item) => (
-                  <Recent key={item.id} chat={chat} item={item} dismiss={dismiss} show={show} />
-                ))}
-              </GlideGroup>
-            </section>
+            <Collapsible key={label} defaultOpen>
+              <CollapsibleTrigger className="chat-group-label">
+                {label === '置顶' && <Pin size={13} />} {label} <ChevronRight />
+              </CollapsibleTrigger>
+              <CollapsiblePanel>
+                <GlideGroup>
+                  {items.map((item) => (
+                    <Recent key={item.id} chat={chat} item={item} dismiss={dismiss} show={show} />
+                  ))}
+                </GlideGroup>
+              </CollapsiblePanel>
+            </Collapsible>
           ))}
           {!groups.length && (
             <div className="sidebar-copy mx-2 px-2 py-2 text-[12.5px] text-ink-3">

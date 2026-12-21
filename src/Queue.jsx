@@ -1,7 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { writeClipboard } from './upstream/arc/use-copy-feedback'
 import { Button } from './upstream/coss/ui/button'
 import { Label } from './upstream/coss/ui/label'
+import {
+  Menu,
+  MenuTrigger,
+  MenuPopup,
+  MenuGroup,
+  MenuGroupLabel,
+  MenuItem,
+  MenuLinkItem,
+  MenuSeparator,
+} from './upstream/coss/ui/menu'
 import { Checkbox } from './upstream/coss/ui/checkbox'
 import { Input } from './upstream/coss/ui/input'
 import { Textarea } from './upstream/coss/ui/textarea'
@@ -30,6 +40,8 @@ import {
   CloudOff,
   Copy,
   Download,
+  Ellipsis,
+  TriangleAlert,
   History,
   Inbox,
   LockKeyhole,
@@ -41,6 +53,7 @@ import {
   RotateCcw,
   ChartNoAxesCombined,
   Search,
+  SearchX,
   ShieldCheck,
   Timer,
   X,
@@ -141,6 +154,66 @@ function when(j, online) {
       : '等待估算'
 }
 
+// Lobe UI src/Statistic/Statistic.tsx · MIT. Keep explicit unknown values separate from zero.
+function Statistic({ title, value, formatter, suffix }) {
+  return (
+    <div className="pq-metric">
+      {title != null && <span>{title}</span>}
+      <div className="pq-stat-value">
+        <span>{formatter ? formatter(value) : value}</span>
+        {suffix != null && <span className="pq-stat-affix">{suffix}</span>}
+      </div>
+    </div>
+  )
+}
+
+function waitStatistic(value) {
+  if (!Number.isFinite(value) || value < 0) return '待估算'
+  const minutes = Math.ceil(value)
+  return (
+    <>
+      {minutes >= 60 && (
+        <>
+          {Math.floor(minutes / 60)}
+          <small>小时</small>
+        </>
+      )}
+      {(minutes < 60 || minutes % 60 !== 0) && (
+        <>
+          {minutes % 60}
+          <small>分钟</small>
+        </>
+      )}
+    </>
+  )
+}
+
+// Lobe UI src/Badge/Badge.tsx · MIT. Standalone count and status branches.
+const statusColor = {
+  default: 'var(--muted)',
+  processing: 'var(--green)',
+  success: 'var(--green)',
+  warning: 'var(--orange)',
+  error: 'var(--red)',
+}
+function QueueBadge({ status = 'default', text, count, overflowCount = 99 }) {
+  if (text != null) {
+    const dotColor = statusColor[status]
+    return (
+      <span className="pq-status" data-status={status}>
+        <span className="pq-status-dot" aria-hidden="true" style={{ '--lobe-badge-color': dotColor }} />
+        <span>{text}</span>
+      </span>
+    )
+  }
+  if (!count) return null
+  return (
+    <span className="pq-count" data-size="small" title={String(count)}>
+      {count > overflowCount ? overflowCount + '+' : count}
+    </span>
+  )
+}
+
 function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) {
   const online = isOnline(printer)
   const linked = online && printer.state === 'printing' && active?.status === 'printing'
@@ -170,7 +243,7 @@ function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) 
         </div>
         <div className="pq-info">
           <div className="pq-sub">
-            {deviceInfo.model || printer.model || '打印机'} ·{' '}
+            {deviceInfo.model || printer.model || '打印机'}
             <StatusDot
               size="sm"
               showLabel
@@ -207,21 +280,26 @@ function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) 
           )}
         </div>
       </div>
-      <div className="pq-metric">
-        <span>
-          <Timer /> 排队中
-        </span>
-        <b>
-          {waiting}
-          <small> 项</small>
-        </b>
-      </div>
-      <div className="pq-metric">
-        <span>
-          <Clock3 /> {online ? '新任务预计等待' : '前方工作量'}
-        </span>
-        <b>{deviceInfo.support === 'display' ? '仅展示' : duration(waitMin)}</b>
-      </div>
+      <Statistic
+        title={
+          <>
+            <Timer aria-hidden />
+            排队中
+          </>
+        }
+        value={waiting}
+        suffix="项"
+      />
+      <Statistic
+        title={
+          <>
+            <Clock3 aria-hidden />
+            {online ? '新任务预计等待' : '前方工作量'}
+          </>
+        }
+        value={waitMin}
+        formatter={deviceInfo.support === 'display' ? () => '仅展示' : waitStatistic}
+      />
       <div className="pq-footnote">
         {deviceInfo.support === 'display' ? (
           '当前设备仅供展示，暂不接受新任务。'
@@ -487,138 +565,296 @@ function FaceFold({ open, children }) {
     </div>
   )
 }
+// Beautiful UI raw/components/primitives/Flowchart.tsx (MIT, upstream/beautiful/LICENSE).
+// Reuse StepBody, tinted tiles, measured SVG connectors and selection. Queue order is read-only:
+// a responsive grid replaces the free dragging canvas so touch scroll and keyboard focus stay native.
+const mix = (hue, pct, base = 'var(--surface)') => `color-mix(in srgb, ${hue} ${pct}%, ${base})`
+
+// Lobe UI src/Steps/Steps.tsx · MIT. Status overrides matter when a failed print still needs clearance.
+function getStatus(index, current, item) {
+  if (item.status) return item.status
+  if (current === undefined) return undefined
+  if (index < current) return 'finish'
+  if (index === current) return 'process'
+  return 'wait'
+}
+
+function renderIndicator(item, index, status) {
+  if (status === 'error') return <Badge tone="red">{XIcon}</Badge>
+  if (status === 'finish') return <Badge tone="green">{CheckIcon}</Badge>
+  if (status === 'process' && item.active) return <SpinnerRing active>{index + 1}</SpinnerRing>
+  return index + 1
+}
+
+function StepBody({ node, index, status }) {
+  return (
+    <span className="pq-step-body">
+      <span
+        className="pq-indicator"
+        aria-hidden="true"
+        data-status={status}
+        style={{ '--tile-color': mix(node.hue, 12), '--tile-shadow': mix(node.hue, 20) }}
+      >
+        {renderIndicator(node, index, status)}
+      </span>
+      <span className="pq-step-text">
+        <span className="pq-step-title" data-status={status}>
+          {node.title}
+        </span>
+        <span className="pq-step-caption">{node.caption}</span>
+      </span>
+    </span>
+  )
+}
+
+function Steps({ items, current, renderButton }) {
+  return (
+    <ol className="pq-steps" aria-label="打印步骤">
+      {items.map((item, index) => {
+        const status = getStatus(index, current, item) ?? 'guide'
+        const isLast = index === items.length - 1
+        return (
+          <li key={item.id} data-status={status} aria-current={index === current ? 'step' : undefined}>
+            {renderButton(item, index, <StepBody node={item} index={index} status={status} />)}
+            {!isLast && <span aria-hidden="true" data-status={status} className="pq-connector" />}
+          </li>
+        )
+      })}
+    </ol>
+  )
+}
+
+function bezier(from, to) {
+  const horizontal = to.left > from.left
+  const start = horizontal
+    ? { x: from.left + from.w, y: from.top + from.h / 2 }
+    : { x: from.left + from.w / 2, y: from.top + from.h }
+  const end = horizontal ? { x: to.left, y: to.top + to.h / 2 } : { x: to.left + to.w / 2, y: to.top }
+  const k = Math.min(Math.abs(horizontal ? end.x - start.x : end.y - start.y) * 0.55, 84)
+  const dx = horizontal ? k : 0,
+    dy = horizontal ? 0 : k
+  return `M ${start.x} ${start.y} C ${start.x + dx} ${start.y + dy}, ${end.x - dx} ${end.y - dy}, ${end.x} ${end.y}`
+}
+
+function Flowchart({ steps, phase }) {
+  const canvasRef = useRef(null)
+  const nodeRefs = useRef(new Map())
+  const [edges, setEdges] = useState([])
+  const [choice, setChoice] = useState(null)
+  const id = useId()
+  const current = steps.find((node) => node.current)
+  const selected = choice?.phase === phase ? choice.id : current?.id
+  const selectedNode = steps.find((node) => node.id === selected)
+  const order = steps.map((n) => n.id).join(',')
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const ids = order.split(',')
+    const measure = () => {
+      const elements = ids.map((key) => nodeRefs.current.get(key))
+      if (elements.some((el) => !el)) return
+      const canvasBounds = canvas.getBoundingClientRect()
+      const boxes = elements.map((el) => {
+        const bounds = el.getBoundingClientRect()
+        return {
+          left: bounds.left - canvasBounds.left,
+          top: bounds.top - canvasBounds.top,
+          w: bounds.width,
+          h: bounds.height,
+        }
+      })
+      setEdges(ids.slice(1).map((to, i) => ({ from: ids[i], to, d: bezier(boxes[i], boxes[i + 1]) })))
+    }
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(canvas)
+    nodeRefs.current.forEach((el) => observer.observe(el))
+    return () => observer.disconnect()
+  }, [order])
+  const isLit = (edge) => selected === edge.from || selected === edge.to
+  function move(event, index) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const next = {
+      Home: 0,
+      End: steps.length - 1,
+      ArrowLeft: index - 1,
+      ArrowUp: index - 1,
+      ArrowRight: index + 1,
+      ArrowDown: index + 1,
+    }[event.key]
+    if (next === undefined) return
+    event.preventDefault()
+    const target = steps[(next + steps.length) % steps.length]
+    nodeRefs.current.get(target.id)?.focus()
+  }
+  return (
+    <div role="group" aria-label="任务进度" className="pq-tasks">
+      <div
+        ref={canvasRef}
+        className="pq-flow relative w-full rounded-card bg-page shadow-hairline"
+        style={{
+          backgroundImage: 'radial-gradient(var(--line-strong) 1px, transparent 1.25px)',
+          backgroundSize: '22px 22px',
+          backgroundPosition: 'center',
+        }}
+      >
+        <svg aria-hidden="true" width="100%" height="100%" className="pointer-events-none absolute inset-0">
+          {edges.map((edge) => (
+            <path
+              key={edge.from + '-' + edge.to}
+              d={edge.d}
+              fill="none"
+              stroke={isLit(edge) ? 'var(--ink-2)' : 'var(--line-strong)'}
+              strokeWidth="1.5"
+              className="transition-[stroke] duration-150"
+            />
+          ))}
+        </svg>
+        <Steps
+          items={steps}
+          current={steps.indexOf(current)}
+          renderButton={(node, index, body) => {
+            const active = selected === node.id
+            return (
+              <Button
+                key={node.id}
+                variant="ghost"
+                ref={(el) => {
+                  if (el) nodeRefs.current.set(node.id, el)
+                  else nodeRefs.current.delete(node.id)
+                }}
+                onClick={() => setChoice({ phase, id: active ? null : node.id })}
+                onKeyDown={(event) => move(event, index)}
+                aria-expanded={active}
+                aria-controls={id}
+                className={`pq-step w-full min-w-0 h-auto sm:h-auto cursor-pointer rounded-[14px] bg-surface text-left whitespace-normal outline-none transition-shadow duration-150
+        ${active ? 'shadow-[0_0_0_1.5px_var(--ink-2),0_2px_10px_rgba(0,0,0,0.045)]' : 'shadow-card hover:shadow-raised'}`}
+              >
+                {body}
+              </Button>
+            )
+          }}
+        />
+      </div>
+      <div id={id} aria-live="polite" aria-atomic="true">
+        <FaceFold open={!!selectedNode}>
+          {selectedNode && (
+            <p key={selectedNode.id} className="pq-flow-detail">
+              <strong>{selectedNode.title}</strong>　{selectedNode.details}
+            </p>
+          )}
+        </FaceFold>
+      </div>
+    </div>
+  )
+}
 function TaskRows({ job, online, turnaroundMin }) {
-  const [manualOpen, setManualOpen] = useState({})
-  if (job.status === 'cancelled') return <p className="pq-sub">任务已取消，已退出排队。</p>
-  const failed = job.status === 'failed' || job.failedPending
-  const waiting = ['queued', 'held', 'ready'].includes(job.status)
-  const printed = job.status === 'completed' || job.status === 'failed'
-  const clearing = job.status === 'awaiting_clear'
+  const { status } = job
+  if (status === 'cancelled') return <p className="pq-sub">任务已取消，已退出排队。</p>
+  const held = status === 'held'
+  const queued = held || status === 'queued'
+  const printing = status === 'printing'
+  const paused = status === 'paused'
+  const clearing = status === 'awaiting_clear'
+  const cleared = status === 'completed' || status === 'failed'
+  const failed = status === 'failed' || job.failedPending
   const sent = job.deliveryStatus === 'delivered'
   const shipping = job.delivery === 'shipping'
-  const rows = [
+  const delivering = !failed && job.delivery && (deliveryPending(job) || sent || !cleared)
+  const steps = [
     {
-      key: 'queue',
-      label: '排队与审核',
-      amount: job.status === 'ready' ? '已审核 · 待开打' : waiting ? when(job, online) : '已通过',
-      done: job.status === 'ready' || !waiting,
-      details:
-        job.status === 'held'
-          ? '机主恢复任务后将从队尾重新排队。'
-          : waiting
-            ? [
-                Number.isFinite(turnaroundMin) ? '每单预留 ' + duration(turnaroundMin) + ' 换台。' : '',
-                job.status === 'ready'
-                  ? '任务已通过审核，机主现场确认后开打。'
-                  : online
-                    ? '实际进度以机主审核和打印板状态为准。'
-                    : '设备离线，前方工作量仅供参考，开打时间待机主确认。',
-              ].join('')
-            : '任务已通过审核，开打和清台由机主登记。',
+      id: 'queue',
+      title: '审核',
+      current: queued,
+      done: !queued,
+      caption: held ? '已暂缓' : queued ? '待审核' : '已通过',
+      details: held
+        ? '暂缓期间不计入等待时间。机主恢复后，任务将在队尾重新排队。'
+        : queued
+          ? [
+              when(job, online) + '。',
+              Number.isFinite(turnaroundMin) ? '每单预留 ' + duration(turnaroundMin) + ' 换台。' : '',
+              online ? '实际进度以机主确认和打印板状态为准。' : '设备离线，开打时间待机主确认。',
+            ].join('')
+          : '任务已通过审核，开打和清台由机主登记。',
     },
     {
-      key: 'print',
-      label: '打印与清台',
-      amount: printed
-        ? failed
-          ? '失败 · 已清台'
-          : '已清台'
-        : clearing
-          ? when(job, online)
-          : waiting
-            ? '预计 ' + duration(job.durationMin)
-            : when(job, online),
-      done: printed && !failed,
+      id: 'print',
+      title: '打印',
+      active: printing,
+      current: !queued && !clearing && !cleared,
       failed,
-      active: job.status === 'printing',
+      done: (cleared || clearing) && !failed,
+      caption: failed
+        ? '打印失败'
+        : cleared || clearing
+          ? '已完成'
+          : paused
+            ? '已暂停'
+            : printing
+              ? '打印中'
+              : status === 'ready'
+                ? '待开打'
+                : '未开始',
       details:
         (job.estimated ? '粗估用时 ' : '计划用时 ') +
         duration(job.durationMin) +
         '。' +
-        (failed ? '此次打印中断，请核对实际消耗。' : '预计用时不含排队和取件，清台后才能交付。'),
+        (failed
+          ? '此次打印中断，请核对实际消耗。'
+          : printing || paused
+            ? when(job, online) + '。'
+            : status === 'ready'
+              ? '请在现场核对模型、材料和打印板。机主在设备上开打后登记。'
+              : '预计用时不含排队、清台和取件。'),
     },
-    ...(!failed && job.delivery
-      ? [
-          {
-            key: 'delivery',
-            label: shipping ? '快递' : '自提',
-            amount: sent ? deliveryName(job) : deliveryPending(job) ? label(job) : '待清台后安排',
-            done: sent,
-            details: sent
-              ? shipping
-                ? '寄出时间以机主登记为准，签收以物流为准。'
-                : '已登记领取。'
-              : shipping
-                ? '与机主私下确认收件方式和运费，不要把地址写进公开标题。'
-                : '待清台后和机主约定取件时间，领取时核对任务编号。',
-          },
-        ]
-      : []),
+    {
+      id: 'clear',
+      title: '清台',
+      current: clearing || (cleared && !delivering),
+      done: cleared,
+      caption: cleared ? '已清台' : clearing ? '待清台' : '待打印结束',
+      details: cleared
+        ? failed
+          ? '已清理打印板。失败任务不进入交付，请记录实际消耗。'
+          : '打印板已清空，可安排下一个任务。'
+        : clearing
+          ? failed
+            ? '打印已中断，等待机主清理打印板。清台后记录为失败。'
+            : '打印完成，等待机主清台。清台后成品会进入待交付列表。'
+          : '机主确认取走成品、支撑和废料并复位打印板后，才可开打下一单。',
+    },
   ]
-  const badgeFor = (row, i) =>
-    row.failed ? (
-      <Badge tone="red">{XIcon}</Badge>
-    ) : row.done ? (
-      <Badge tone="green">{CheckIcon}</Badge>
-    ) : (
-      <SpinnerRing active={row.active}>{i + 1}</SpinnerRing>
-    )
+  if (delivering)
+    steps.push({
+      id: 'delivery',
+      title: shipping ? '快递' : '自提',
+      current: cleared,
+      done: sent,
+      caption: sent ? deliveryName(job) : deliveryPending(job) ? label(job) : '待清台后安排',
+      details: sent
+        ? (job.deliveredAt ? fmt.format(new Date(job.deliveredAt)) + ' · ' : '') +
+          (shipping ? '机主已登记寄出，签收情况以快递信息为准。' : '已登记领取。')
+        : shipping
+          ? '清台后请私下确认收件方式和运费，交给快递后由机主登记寄出。'
+          : '清台后请私下约定取件时间。领取时核对任务编号，由机主登记取件。',
+    })
   return (
-    <div className="pq-tasks flex w-full flex-col" role="group" aria-label="任务进度">
-      {rows.map((row, i) => {
-        const open = manualOpen[row.key] ?? false
-        return (
-          <div
-            key={row.key}
-            className={`self-stretch overflow-hidden transition-[border-radius,background-color] duration-300 hover:bg-inset border-b border-line last:border-0`}
-            style={{
-              borderRadius: 0,
-              animation: `fade-up 450ms cubic-bezier(0.23,1,0.32,1) ${i * 80}ms both`,
-            }}
-          >
-            <button
-              type="button"
-              aria-expanded={open}
-              onClick={() => {
-                setManualOpen((current) => ({ ...current, [row.key]: !open }))
-              }}
-              className="flex min-h-11 w-full items-center gap-2.5 px-2.5 text-left"
-            >
-              <span className="flex size-6 shrink-0 items-center justify-center">{badgeFor(row, i)}</span>
-              <span className="shrink-0 mr-auto text-[13px] font-medium text-ink">{row.label}</span>
-              <span className="text-[12.5px] text-ink-2 tabular-nums">{row.amount}</span>
-
-              <span
-                aria-hidden="true"
-                className="-ml-2 flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3"
-              >
-                <svg
-                  width="15"
-                  height="15"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="transition-transform duration-300"
-                  style={{ transform: open ? 'rotate(180deg)' : 'rotate(0)' }}
-                >
-                  <path d="M6 9l6 6 6-6" />
-                </svg>
-              </span>
-            </button>
-
-            <FaceFold open={open}>
-              <div className="mb-2.5 grid grid-cols-[24px_1fr] gap-2.5 px-2.5">
-                <span aria-hidden className="mx-auto h-full w-px bg-line" />
-                <span className="text-[12px] text-ink-2">{row.details}</span>
-              </div>
-            </FaceFold>
-          </div>
-        )
-      })}
-    </div>
+    <Flowchart
+      phase={[status, job.deliveryStatus, failed].join(':')}
+      steps={steps.map((node) => ({
+        ...node,
+        status: node.failed ? 'error' : node.done ? 'finish' : undefined,
+        hue: node.failed
+          ? 'var(--red)'
+          : node.done
+            ? 'var(--green)'
+            : node.current
+              ? 'var(--ink)'
+              : 'var(--ink-3)',
+      }))}
+    />
   )
 }
 
@@ -665,7 +901,7 @@ function Detail({
     .filter((a) => actionText[a] && (user.role === 'admin' || (j.own && a === 'cancel')))
   return (
     <div className="pq-details">
-      <JobNumber id={j.id} notify={notify} />
+      {permitted && <TaskRows job={j} online={online} turnaroundMin={turnaroundMin} />}
       <div className="pq-tags">
         {s?.materialIds?.map((id) => {
           const m = materials.get(id)
@@ -694,7 +930,7 @@ function Detail({
           ))}
         </dl>
       )}
-      {(j.own || user.role === 'admin') && <TaskRows job={j} online={online} turnaroundMin={turnaroundMin} />}
+      <JobNumber id={j.id} notify={notify} />
       {s?.notes && (j.own || user.role === 'admin') && <p className="pq-notes">{s.notes}</p>}
       {mismatched && <p className="pq-sub">该任务对应其他设备，不能直接在当前机型上开打或重打。</p>}
       {j.handoffId && !unavailable && user.role === 'admin' && (
@@ -722,88 +958,148 @@ function Detail({
         <div className="pq-notes">
           <strong>暂缓原因</strong>
           <p>{j.holdReason || '请联系机主确认原因。'}</p>
-          <p className="pq-sub">暂缓时不占用打印机，恢复后回到队尾重新审核。</p>
         </div>
       )}
-      {permitted && deliveryPending(j) && (
-        <div className="pq-hint">
-          <PackageCheck />
-          {j.delivery === 'shipping'
-            ? '打印板已清空，请私下联系机主确认寄送方式。交给快递后由机主登记寄出。'
-            : '打印板已清空，请私下联系机主约定自提时间。领取后由机主登记取件。'}
-        </div>
+      {!permitted && j.status === 'awaiting_clear' && <p className="pq-sub">等待机主清理打印板。</p>}
+      {permitted && (
+        <JobActions
+          job={j}
+          user={user}
+          actions={actions}
+          request={request}
+          metrics={metrics}
+          onChat={j.own && model && model.id === j.modelId ? () => chat(model) : null}
+          onRepeat={
+            !unavailable && stage(j) === 'archive' && j.own && model && model.id === j.modelId && s
+              ? () => repeat(model, s, j)
+              : null
+          }
+        />
       )}
-      {permitted && j.deliveredAt && (
-        <p className="pq-sub">
-          {label(j)} · {fmt.format(new Date(j.deliveredAt))}
-        </p>
-      )}
-      {permitted && j.deliveryStatus === 'delivered' && j.delivery === 'shipping' && (
-        <p className="pq-sub">机主已登记寄出，签收情况以快递信息为准。</p>
-      )}
-      {j.status === 'awaiting_clear' && (
-        <div className="pq-hint">
-          <PackageCheck />{' '}
-          {j.failedPending
-            ? '打印已中断，等待机主清理打印板。'
-            : '打印完成，等待机主清台。清台后成品会进入待交付列表。'}
-        </div>
-      )}
-      <div className="pq-buttons">
-        {j.own && model && model.id === j.modelId && (
-          <Button size="sm" variant="outline" onClick={() => chat(model)}>
-            <MessagesSquare aria-hidden="true" /> 用模型继续对话
-          </Button>
-        )}
-        {j.modelId && (j.own || user.role === 'admin') && (
-          <Button
-            size="sm"
-            variant="outline"
-            render={<a download />}
-            href={'/api/models/' + encodeURIComponent(j.modelId) + '/download'}
-          >
-            <Download />
-            下载模型
-          </Button>
-        )}
-        {(j.own || user.role === 'admin') && (
-          <Button size="sm" variant="outline" onClick={() => metrics(j.id)}>
-            <ChartNoAxesCombined aria-hidden="true" />
-            {user.role === 'admin' ? '结算与耗时' : '费用与耗时'}
-          </Button>
-        )}
-        {!unavailable && stage(j) === 'archive' && j.own && model && s && (
-          <Button size="sm" variant="outline" onClick={() => repeat(model, s, j)}>
-            <RotateCcw />
-            再次打印
-          </Button>
-        )}
-        {actions.map((a) => (
-          <Button
-            key={a}
-            onClick={() => request(j, a)}
-            size="sm"
-            variant={
-              ['cancel', 'fail'].includes(a)
-                ? 'destructive-outline'
-                : ['approve', 'start', 'finish', 'clear', 'release', 'deliver'].includes(a)
-                  ? 'default'
-                  : 'outline'
-            }
-          >
-            {a === 'up' ? (
-              <ArrowUp />
-            ) : a === 'down' ? (
-              <ArrowDown />
-            ) : a === 'approve' ? (
-              <ShieldCheck />
-            ) : a === 'clear' ? (
-              <Check />
-            ) : null}
-            {a === 'deliver' ? '登记' + deliveryName(j) : actionText[a][0]}
-          </Button>
-        ))}
+    </div>
+  )
+}
+
+// coss Menu keeps secondary choices keyboard-accessible. Both menu and primary actions
+// use ConfirmAction against the latest job; neither button dispatches a printer command.
+const jobIcons = {
+  up: ArrowUp,
+  down: ArrowDown,
+  hold: Pause,
+  pause: Pause,
+  approve: ShieldCheck,
+  clear: Check,
+  start: Printer,
+  finish: Check,
+  deliver: PackageCheck,
+  release: RotateCcw,
+  resume: RotateCcw,
+  handoff: Box,
+  cancel: X,
+  fail: TriangleAlert,
+}
+function JobActions({ job, user, actions, request, metrics, onChat, onRepeat }) {
+  const title = titleOf(job, user)
+  const ready = job.handoffId ? ['start', 'handoff'] : ['handoff', 'start']
+  const primary = ['approve', 'release', ...ready, 'resume', 'finish', 'clear', 'deliver'].find((a) =>
+    actions.includes(a),
+  )
+  const PrimaryIcon = jobIcons[primary]
+  const danger = actions.filter((a) => a === 'cancel' || a === 'fail')
+  const secondary = actions.filter((a) => a !== primary && !danger.includes(a))
+  const caption = (a) => (a === 'deliver' ? '登记' + deliveryName(job) : actionText[a][0])
+  const menuItem = (a) => {
+    const Icon = jobIcons[a]
+    return (
+      <MenuItem
+        key={a}
+        variant={danger.includes(a) ? 'destructive' : 'default'}
+        onClick={() => request(job, a)}
+      >
+        {Icon && <Icon aria-hidden />}
+        {caption(a)}
+      </MenuItem>
+    )
+  }
+  const costs = ['completed', 'failed'].includes(job.status)
+  const stats = costs
+    ? user.role === 'admin'
+      ? '结算与耗时'
+      : '费用与耗时'
+    : job.status === 'cancelled'
+      ? '查看耗时'
+      : user.role === 'admin'
+        ? '成本预估与耗时'
+        : '预估与耗时'
+  return (
+    <div className="pq-actions" role="group" aria-label={title + ' 的任务操作'}>
+      <div className="pq-identity">
+        <strong title={title}>
+          {job.private && <LockKeyhole aria-label="私密" size={13} />}
+          <span>{title}</span>
+        </strong>
+        <code>#{job.id.slice(0, 8)}</code>
       </div>
+      {onChat && (
+        <Button
+          className="pq-continue"
+          size="sm"
+          variant="outline"
+          onClick={onChat}
+          title="用模型继续对话"
+          aria-label="用模型继续对话"
+        >
+          <MessagesSquare aria-hidden />
+          <span>用模型继续对话</span>
+          <span aria-hidden>续聊</span>
+        </Button>
+      )}
+      {primary ? (
+        <Button size="sm" onClick={() => request(job, primary)}>
+          <PrimaryIcon aria-hidden />
+          {caption(primary)}
+        </Button>
+      ) : onRepeat ? (
+        <Button size="sm" onClick={onRepeat}>
+          <RotateCcw aria-hidden />
+          再次打印
+        </Button>
+      ) : null}
+      <Menu>
+        <MenuTrigger
+          render={<Button size="sm" variant="outline" className="pq-more" />}
+          aria-label="更多任务操作"
+          title="更多任务操作"
+        >
+          <Ellipsis aria-hidden />
+          <span>更多</span>
+        </MenuTrigger>
+        <MenuPopup align="end" side="top" sideOffset={6} className="pq-menu" aria-label="更多任务操作">
+          <MenuGroup>
+            <MenuGroupLabel className="truncate">{title}</MenuGroupLabel>
+            {secondary.map(menuItem)}
+            {job.modelId && (
+              <MenuLinkItem download href={'/api/models/' + encodeURIComponent(job.modelId) + '/download'}>
+                <Download aria-hidden />
+                下载模型
+              </MenuLinkItem>
+            )}
+            <MenuItem onClick={() => metrics(job.id)}>
+              <ChartNoAxesCombined aria-hidden />
+              {stats}
+            </MenuItem>
+          </MenuGroup>
+          {danger.length > 0 && (
+            <>
+              <MenuSeparator />
+              <MenuGroup>
+                <MenuGroupLabel>需再次确认</MenuGroupLabel>
+                {danger.map(menuItem)}
+              </MenuGroup>
+            </>
+          )}
+        </MenuPopup>
+      </Menu>
     </div>
   )
 }
@@ -841,6 +1137,12 @@ function FilterTable({ filters, filter, setFilter }) {
       })}
     </div>
   )
+}
+
+// Chat history reads the root flag. Submit restores the nested draft even after a model edit.
+function taskContext(model, job) {
+  const isPrivate = job.private === true
+  return { model, private: isPrivate, draft: { private: isPrivate } }
 }
 
 export default function Queue({ data, user, api, refresh, notify, navigate, initial, setInitial }) {
@@ -911,10 +1213,11 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
     navigate('metrics')
   }
   function repeat(model, settings, job) {
+    const context = taskContext(model, job)
     setInitial({
-      model,
+      ...context,
       settings,
-      draft: { title: job.title, private: job.private, delivery: job.delivery },
+      draft: { ...context.draft, title: job.title, delivery: job.delivery },
     })
     navigate('submit')
   }
@@ -1018,7 +1321,7 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                   <Icon />
                   {name}
                   {['held', 'delivery'].includes(key) && pools[key].length > 0 && (
-                    <span>{pools[key].length}</span>
+                    <QueueBadge count={pools[key].length} />
                   )}
                 </SegmentedControlItem>
               ))}
@@ -1052,7 +1355,19 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
             <EmptyState
               bare
               className="pq-empty"
-              icon={<Inbox />}
+              icon={
+                pool.length ? (
+                  <SearchX />
+                ) : page === 'held' ? (
+                  <Pause />
+                ) : page === 'archive' ? (
+                  <History />
+                ) : page === 'delivery' ? (
+                  <PackageCheck />
+                ) : (
+                  <Inbox />
+                )
+              }
               title={pool.length ? '没有匹配的任务' : emptyCopy[page][0]}
               text={
                 pool.length
@@ -1073,9 +1388,12 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                   >
                     重置筛选
                   </Button>
+                ) : page !== 'queue' ? (
+                  <Button size="sm" variant="outline" onClick={() => changePage('queue')}>
+                    返回当前队列
+                  </Button>
                 ) : (
-                  !displayOnly &&
-                  page === 'queue' && (
+                  !displayOnly && (
                     <div className="pq-buttons">
                       <Button size="sm" onClick={() => navigate('submit')}>
                         上传模型
@@ -1146,20 +1464,20 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                         {j.estimated ? '估计' : '计划'}用时 {duration(j.durationMin)}
                       </span>
                     </div>
-                    <ValuePill
-                      className="pq-badge"
-                      tone={
+                    <QueueBadge
+                      status={
                         j.status === 'failed'
-                          ? 'red'
-                          : occupied(j) && j.status !== 'printing'
-                            ? 'orange'
-                            : ['completed', 'printing'].includes(j.status)
-                              ? 'green'
-                              : 'neutral'
+                          ? 'error'
+                          : j.status === 'printing'
+                            ? 'processing'
+                            : j.status === 'completed'
+                              ? 'success'
+                              : ['held', 'paused', 'awaiting_clear'].includes(j.status)
+                                ? 'warning'
+                                : 'default'
                       }
-                    >
-                      {label(j)}
-                    </ValuePill>
+                      text={label(j)}
+                    />
                     {!hidden && <ChevronDown className="pq-chevron" />}
                   </>
                 )
@@ -1196,7 +1514,7 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                         turnaroundMin={data.turnaroundMin}
                         chat={(model) => {
                           setInitial({
-                            model,
+                            ...taskContext(model, j),
                             chatDraft: {
                               text: '请帮我检查这个模型的尺寸、适用材料和打印参数。',
                             },

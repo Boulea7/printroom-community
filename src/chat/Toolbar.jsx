@@ -1,4 +1,5 @@
-/*! Printroom chat controls. Beautiful UI GlideMenu, ContextCards via ChatParts
+/*! Printroom chat controls. Beautiful UI GlideMenu, ToolLogo (https://www.beautifului.dev/r/tool-logo.json),
+ * SegmentedControl and ContextCards (via ChatParts)
  * (Shane Levine, 2026), coss Toolbar, Menu & Dialog (coss.com and Origin UI, 2025),
  * Arc UI copy-button · lib/use-copy-feedback.ts (Elia Kuratli, 2026),
  * affectUI Badge (Florian Höller, 2026).
@@ -11,6 +12,13 @@ import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
   ArrowLeft,
+  ArrowUpRight,
+  Blocks,
+  Cloud,
+  Terminal,
+  Pencil,
+  Pin,
+  PinOff,
   Check,
   ChevronDown,
   CircleDashed,
@@ -24,12 +32,21 @@ import {
   Share,
   ShieldCheck,
   Trash2,
-  Upload,
+  FileText,
 } from 'lucide-react'
 import { Badge } from '../upstream/affect/badge'
+import { ToolLogo } from '../upstream/beautiful/raw/components/atoms/ToolLogo'
+import { SegmentedControl } from '../upstream/beautiful/raw/components/atoms/SegmentedControl'
 import GlideMenu from '../upstream/beautiful/raw/components/primitives/GlideMenu'
 import { Toolbar as ToolbarRoot, ToolbarButton } from '../upstream/coss/ui/toolbar'
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from '../upstream/coss/ui/menu'
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuTrigger,
+  MenuRadioGroup,
+  MenuRadioItem,
+} from '../upstream/coss/ui/menu'
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '../upstream/coss/ui/dialog'
 import { Tooltip, TooltipTrigger, TooltipContent } from '../upstream/coss/ui/tooltip'
 import { Button } from '../upstream/coss/ui/button'
@@ -43,35 +60,75 @@ function previewText(messages) {
     .flatMap(({ role, content }) => {
       if (!['assistant', 'user'].includes(role) || typeof content !== 'string' || !content.trim()) return []
       const text = content
+        .replace(
+          /-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\n]*PRIVATE KEY-----|$)/gi,
+          '[已隐藏密钥]',
+        )
+        .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')
         .split(/\r?\n/)
         .map((line) => {
           if (
-            /(?:Bearer\s+|\b(?:sk-|gh[pousr]_)[\w-]{12,}|otpauth:|PRIVATE KEY|(?:password|api[_ -]?key|token|secret|cookie|authorization|密码|验证码|邀请码|密钥)\s*["']?\s*[:：=是为\s])/i.test(
+            /(?:Bearer\s+|\b(?:gho|github_pat|AIza)[\w-]{20,}|\b(?:sk-|gh[pousr]_)[\w-]{12,}|otpauth:|PRIVATE KEY|(?:password|api[_ -]?key|token|secret|cookie|authorization|邮箱地址|收件地址|身份证|密码|验证码|邀请码|密钥)\s*["']?\s*[:：=是为\s])/i.test(
               line,
             )
           )
             return '[已隐藏可能敏感的内容]'
           return line
             .replace(
-              /(?:[a-z][\w+.-]*:\/\/|\/api\/|\/Users\/|\/home\/|[a-z]:\\|data:[a-z]+\/)[^\s]+/gi,
+              /(?:[a-z][\w+.-]{0,24}:\/\/|\/api\/|\/Users\/|\/home\/|[a-z]:\\|data:[a-z]+\/)[^\s]+/gi,
               '[已隐藏地址]',
             )
-            .replace(/[\w.+%-]+@[\w.-]+\.[a-z]{2,}/gi, '[已隐藏邮箱]')
+            .replace(/[\w.+%-]{1,128}@[\w.-]{1,253}\.[a-z]{2,}/gi, '[已隐藏邮箱]')
+            .replace(/(?<!\d)(?:\+?86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)/g, '[已隐藏手机]')
+            .replace(/(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?!\d)/g, '[已隐藏地址]')
         })
         .join('\n')
       return [(role === 'user' ? '我' : '助手') + '\n' + text.trim()]
     })
     .join('\n\n')
 }
+// Keep headings readable without letting captured Markdown images, HTML or
+// reference links trigger requests when the downloaded file is opened.
+function markdownText(value) {
+  const lines = value.replace(/\r\n?/g, '\n').split('\n')
+  return (
+    '# Printroom · 打印对话\n\n' +
+    lines
+      .map((line, i) => {
+        if ((i === 0 || lines[i - 1] === '') && ['我', '助手'].includes(line)) return '## ' + line + '\n'
+        return (
+          line
+            .replace(/([\\`*_{}\[\]()#+.!|~=-])/g, '\\$1')
+            .replaceAll('&', '&amp;')
+            .replaceAll('<', '&lt;')
+            .replaceAll('>', '&gt;') + '  '
+        )
+      })
+      .join('\n') +
+    '\n'
+  )
+}
 function SharePreview({ messages, temporary }) {
-  const [value, setValue] = useState(() => previewText(messages))
+  const [drafts, setDrafts] = useState(() => {
+    const reply = messages.findLast(
+      (m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim(),
+    )
+    return { 完整对话: previewText(messages), ...(reply ? { 最近回复: previewText([reply]) } : {}) }
+  })
+  const [scope, setScope] = useState('完整对话')
+  const value = drafts[scope]
   const area = useRef(null)
   const { copy, state, reset } = useCopyFeedback()
-  function save() {
-    const address = URL.createObjectURL(new Blob([value], { type: 'text/plain;charset=utf-8' }))
+  function save(format) {
+    const md = format === 'md'
+    const address = URL.createObjectURL(
+      new Blob([md ? markdownText(value) : value], {
+        type: md ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8',
+      }),
+    )
     const link = document.createElement('a')
     link.href = address
-    link.download = 'printroom-' + new Date().toISOString().slice(0, 10) + '.txt'
+    link.download = 'printroom-' + new Date().toISOString().slice(0, 10) + '.' + format
     link.click()
     setTimeout(() => URL.revokeObjectURL(address), 30000)
   }
@@ -81,8 +138,40 @@ function SharePreview({ messages, temporary }) {
         <DialogTitle>分享对话文字</DialogTitle>
       </DialogHeader>
       <DialogPanel className="ctb-sheet">
-        <p>只处理下方文字，不上传附件或生成分享链接。已尝试隐藏地址和敏感内容，请检查后再复制或下载。</p>
+        <p>
+          可在下方直接删改。已尝试隐藏敏感信息，请再检查一遍。复制和下载仅包含下方文字，不会生成公开链接。
+        </p>
         {temporary && <p>临时对话的副本会保留在你的剪贴板或下载目录中。</p>}
+        {Object.keys(drafts).length > 1 && (
+          <div
+            className="ctb-range bui-theme"
+            role="group"
+            aria-label="分享范围"
+            onKeyDown={(e) => {
+              if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+              const tabs = Array.from(e.currentTarget.querySelectorAll('[role="tab"]'))
+              if (!tabs.length) return
+              e.preventDefault()
+              const i =
+                e.key === 'Home'
+                  ? 0
+                  : e.key === 'End'
+                    ? tabs.length - 1
+                    : (tabs.indexOf(e.target) + (e.key === 'ArrowLeft' ? -1 : 1) + tabs.length) % tabs.length
+              tabs[i].focus()
+              tabs[i].click()
+            }}
+          >
+            <SegmentedControl
+              options={Object.keys(drafts)}
+              value={scope}
+              onChange={(next) => {
+                reset()
+                setScope(next)
+              }}
+            />
+          </div>
+        )}
         <Textarea
           aria-label="分享前编辑对话"
           ref={area}
@@ -91,13 +180,27 @@ function SharePreview({ messages, temporary }) {
           spellCheck={false}
           onChange={(e) => {
             reset()
-            setValue(e.target.value)
+            setDrafts({ ...drafts, [scope]: e.target.value })
           }}
         />
         <div className="ctb-actions">
-          <Button variant="outline" disabled={!value.trim()} onClick={save}>
+          <Button
+            variant="outline"
+            aria-label="下载文本文件"
+            disabled={!value.trim()}
+            onClick={() => save('txt')}
+          >
+            <FileText />
+            TXT
+          </Button>
+          <Button
+            variant="outline"
+            aria-label="下载 Markdown 文件"
+            disabled={!value.trim()}
+            onClick={() => save('md')}
+          >
             <Download />
-            下载文本
+            Markdown
           </Button>
           <Button
             disabled={!value.trim()}
@@ -135,12 +238,22 @@ function SharePreview({ messages, temporary }) {
 
 function assistantDetail(id, codexMode) {
   if (id === 'local') return '按本地规则查询、建模和调整参数'
-  if (id === 'codex') return codexMode === 'cli' ? '通过机主配置的 Codex CLI 处理' : '通过 OpenAI API 处理'
+  if (id === 'codex')
+    return codexMode === 'cli'
+      ? '通过机主配置的 Codex CLI 处理'
+      : codexMode === 'api'
+        ? '通过 OpenAI API 处理'
+        : '通过机主启用的 Codex 处理'
   if (id === 'claude') return '通过 Anthropic API 处理'
   return '使用站点已配置的助手'
 }
+function ProviderSymbol({ id, codexMode }) {
+  const Icon = id === 'local' ? Blocks : id === 'codex' && codexMode === 'cli' ? Terminal : Cloud
+  return <Icon size={18} aria-hidden />
+}
 function Information({ chat }) {
-  const { provider, providers, sources, codexMode } = chat
+  const { provider, sources, codexMode } = chat
+  const providers = chat.providerError ? [] : chat.providers
   return (
     <>
       <DialogHeader>
@@ -149,7 +262,8 @@ function Information({ chat }) {
       <DialogPanel className="ctb-sheet">
         {providers.map((id) => (
           <div className="ctb-fact" key={id}>
-            <strong>
+            <strong className="ctb-source">
+              <ProviderSymbol id={id} codexMode={codexMode} />
               {sources[id]}
               {id === provider && ' · 使用中'}
             </strong>
@@ -162,6 +276,15 @@ function Information({ chat }) {
         </p>
         <p>临时对话不写入本机对话历史。已上传的文件仍在模型库，外部助手的数据处理规则不变。</p>
         <p>草稿需要你确认参数并提交，聊天不会直接开打。</p>
+        <a
+          className="ctb-github"
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerPolicy="no-referrer"
+          href="https://github.com/bambulab/BambuStudio/releases/latest"
+        >
+          <ToolLogo tool="github" size={17} /> Bambu Studio 正式版 · GitHub <ArrowUpRight size={15} />
+        </a>
         <div className="ctb-fact">
           <strong>快捷键</strong>
           <div>
@@ -169,6 +292,9 @@ function Information({ chat }) {
           </div>
           <div>
             分享预览 <kbd>⌘ / Ctrl ⇧ L</kbd>
+          </div>
+          <div>
+            切换临时对话 <kbd>Alt ⇧ T</kbd>
           </div>
         </div>
       </DialogPanel>
@@ -208,7 +334,7 @@ function Rows({ children }) {
     <GlideMenu
       className="ctb-glide"
       highlightClassName="ctb-highlight"
-      rowSelector="[data-slot=menu-item]:not([data-disabled])"
+      rowSelector="[data-slot=menu-item]:not([data-disabled]),[data-slot=menu-radio-item]:not([data-disabled])"
     >
       {children}
     </GlideMenu>
@@ -216,7 +342,15 @@ function Rows({ children }) {
 }
 function AssistantMenu({ chat, open, setOpen, info }) {
   const { provider, providers, sources, setProvider, providerError, retryProvider, busy, codexMode } = chat
-  const label = sources[provider] || (providerError ? '连接失败' : providers.length ? '选择助手' : '连接中')
+  const selected = !providerError && providers.includes(provider) ? provider : ''
+  const label = providerError
+    ? '连接失败'
+    : selected
+      ? sources[selected]
+      : providers.length
+        ? '选择助手'
+        : '连接中'
+  const active = providerError ? [] : providers
   return (
     <Menu open={open} onOpenChange={setOpen}>
       <MenuTrigger
@@ -233,17 +367,39 @@ function AssistantMenu({ chat, open, setOpen, info }) {
       </MenuTrigger>
       <MenuPopup align="start" className="bui-theme ctb-menu ctb-assistants" sideOffset={6}>
         <Rows>
-          <div className="ctb-heading">选择助手</div>
-          {providers.map((id) => (
-            <MenuItem key={id} disabled={!!busy} onClick={() => setProvider(id)}>
-              <span className="ctb-description">
-                <strong>{sources[id]}</strong>
-                <small>{assistantDetail(id, codexMode)}</small>
-              </span>
-              {id === provider && <Check aria-label="当前助手" />}
-            </MenuItem>
-          ))}
-          {(providerError || !providers.length) && (
+          <div className="ctb-heading" role="status">
+            {providerError
+              ? '暂时无法读取助手'
+              : busy
+                ? '当前请求完成后可以切换'
+                : active.length
+                  ? '选择助手'
+                  : '正在获取助手…'}
+          </div>
+          <MenuRadioGroup
+            value={selected}
+            aria-label="可用助手"
+            onValueChange={(id) => {
+              if (!busy && active.includes(id)) {
+                setProvider(id)
+                setOpen(false)
+              }
+            }}
+          >
+            {active.map((id) => (
+              <MenuRadioItem key={id} value={id} disabled={!!busy} label={sources[id]}>
+                <span className="ctb-option">
+                  <ProviderSymbol id={id} codexMode={codexMode} />
+                  <span className="ctb-description">
+                    <strong>{sources[id]}</strong>
+                    <small>{assistantDetail(id, codexMode)}</small>
+                  </span>
+                </span>
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+          {active.length === 1 && <p className="ctb-hint">机主当前仅为此账号启用这一项。</p>}
+          {providerError && (
             <MenuItem onClick={retryProvider} disabled={!!busy}>
               <RefreshCw />
               重新连接助手
@@ -257,6 +413,27 @@ function AssistantMenu({ chat, open, setOpen, info }) {
         </Rows>
       </MenuPopup>
     </Menu>
+  )
+}
+
+// Lobe UI src/Header/Header.tsx · MIT. Keep coss keyboard navigation across the slots.
+function Header({ mobile, logo, nav, actions, children }) {
+  return (
+    <ToolbarRoot aria-label="对话工具" className="ctb-bar">
+      {mobile ? (
+        <>
+          {nav}
+          {logo}
+        </>
+      ) : (
+        <>
+          {logo}
+          {nav}
+        </>
+      )}
+      <div className="ctb-gap">{children}</div>
+      {actions}
+    </ToolbarRoot>
   )
 }
 
@@ -279,6 +456,7 @@ export default function Toolbar({ chat }) {
     fork,
     messages,
   } = chat
+  const pinned = chat.rows?.find((r) => r.id === current)?.pinned
   const [dialog, show] = useState('')
   const [picker, setPicker] = useState(false)
   const [more, setMore] = useState(false)
@@ -294,9 +472,9 @@ export default function Toolbar({ chat }) {
         event.defaultPrevented ||
         event.repeat ||
         event.isComposing ||
-        event.altKey ||
+        (event.altKey && event.code !== 'KeyT') ||
         !event.shiftKey ||
-        !(event.metaKey || event.ctrlKey) ||
+        !(event.metaKey || event.ctrlKey || event.altKey) ||
         dialog ||
         drawer ||
         action ||
@@ -304,7 +482,10 @@ export default function Toolbar({ chat }) {
         document.querySelector('[role="dialog"],dialog[open]')
       )
         return
-      if (event.code === 'KeyM') {
+      if (event.code === 'KeyT' && event.altKey && !event.metaKey && !event.ctrlKey && !busy && !picker) {
+        event.preventDefault()
+        newChat(!temporary)
+      } else if (event.code === 'KeyM') {
         event.preventDefault()
         setPicker((v) => !v)
       } else if (event.code === 'KeyL' && canShare) {
@@ -315,118 +496,163 @@ export default function Toolbar({ chat }) {
     }
     window.addEventListener('keydown', shortcuts)
     return () => window.removeEventListener('keydown', shortcuts)
-  }, [dialog, drawer, action, more, canShare])
+  }, [dialog, drawer, action, more, canShare, newChat, busy, temporary, picker])
   const tempLabel = temporary ? '退出临时对话' : '新建临时对话'
   const goBack = () => navigate('submit')
   const locked = !!busy
   return (
     <>
-      <ToolbarRoot aria-label="对话工具" className="ctb-bar">
-        {mobile && (
-          <Tool label="展开对话侧栏" onClick={() => setDrawer(true)}>
-            <MenuIcon />
-          </Tool>
-        )}
-        {context?.fromSubmit && !mobile && (
-          <Tool label="返回打印参数" onClick={goBack} disabled={locked}>
-            <ArrowLeft />
-          </Tool>
-        )}
-        <AssistantMenu chat={chat} open={picker} setOpen={setPicker} info={() => openSheet('info')} />
-        {temporary && <Badge className="ctb-indicator">临时</Badge>}
-        <div className="ctb-gap" />
-        <div className="ctb-context">
-          <Context data={data} />
-        </div>
-        {empty || temporary ? (
-          <Tool
-            label={tempLabel}
-            aria-pressed={!!temporary}
-            disabled={locked}
-            onClick={() => newChat(!temporary)}
-          >
-            <CircleDashed />
-          </Tool>
-        ) : null}
-        {!empty && (
-          <Tool
-            label="分享对话文字"
-            aria-keyshortcuts="Meta+Shift+L Control+Shift+L"
-            disabled={!canShare}
-            onClick={() => openSheet('share')}
-          >
-            <Upload />
-            <span className="ctb-share-label">分享</span>
-          </Tool>
-        )}
-        <Menu open={more} onOpenChange={setMore}>
-          <MenuTrigger render={<ToolbarButton className="ctb-icon" aria-label="更多对话操作" />}>
-            <Ellipsis />
-          </MenuTrigger>
-          <MenuPopup align="end" className="bui-theme ctb-menu" sideOffset={6}>
-            <Rows>
-              {context?.fromSubmit && mobile && (
-                <MenuItem onClick={goBack} disabled={locked}>
-                  <ArrowLeft />
-                  返回打印参数
-                </MenuItem>
-              )}
-              <MenuItem disabled={locked} onClick={() => newChat(!temporary)}>
+      <Header
+        mobile={mobile}
+        logo={
+          <>
+            {' '}
+            <AssistantMenu chat={chat} open={picker} setOpen={setPicker} info={() => openSheet('info')} />
+            {temporary && <Badge className="ctb-indicator">临时</Badge>}
+          </>
+        }
+        nav={
+          <>
+            {' '}
+            {mobile && (
+              <Tool label="展开对话侧栏" onClick={() => setDrawer(true)}>
+                <MenuIcon />
+              </Tool>
+            )}
+            {context?.fromSubmit && !mobile && (
+              <Tool label="返回打印参数" onClick={goBack} disabled={locked}>
+                <ArrowLeft />
+              </Tool>
+            )}
+          </>
+        }
+        actions={
+          <>
+            {' '}
+            <div className="ctb-context">
+              <Context data={data} />
+            </div>
+            {empty || temporary ? (
+              <Tool
+                label={tempLabel}
+                aria-pressed={!!temporary}
+                aria-keyshortcuts="Alt+Shift+T"
+                disabled={locked}
+                onClick={() => newChat(!temporary)}
+              >
                 <CircleDashed />
-                {tempLabel}
-              </MenuItem>
-              {!empty && (
-                <>
-                  {!temporary && current && (
-                    <MenuItem disabled={locked} onClick={() => fork()}>
-                      <GitBranch />
-                      创建对话分支
+              </Tool>
+            ) : null}
+            {!empty && (
+              <Tool
+                label="分享对话文字"
+                aria-keyshortcuts="Meta+Shift+L Control+Shift+L"
+                disabled={!canShare}
+                onClick={() => openSheet('share')}
+              >
+                <Share />
+                <span className="ctb-share-label">分享</span>
+              </Tool>
+            )}
+            <Menu open={more} onOpenChange={setMore}>
+              <MenuTrigger render={<ToolbarButton className="ctb-icon" aria-label="更多对话操作" />}>
+                <Ellipsis />
+              </MenuTrigger>
+              <MenuPopup align="end" className="bui-theme ctb-menu" sideOffset={6}>
+                <Rows>
+                  {current && !temporary && (
+                    <>
+                      <MenuItem
+                        disabled={locked}
+                        onClick={() => setAction({ kind: 'rename', id: current, title })}
+                      >
+                        <Pencil />
+                        重命名对话
+                      </MenuItem>
+                      <MenuItem
+                        disabled={locked}
+                        onClick={() => {
+                          const saved = chat.store.pin(current, !pinned)
+                          chat.syncHistory()
+                          if (!saved) chat.notify('请检查当前浏览器的历史保存设置。', 'error')
+                        }}
+                      >
+                        {pinned ? <PinOff /> : <Pin />}
+                        {pinned ? '取消置顶' : '置顶对话'}
+                      </MenuItem>
+                      <hr />
+                    </>
+                  )}
+                  {context?.fromSubmit && mobile && (
+                    <MenuItem onClick={goBack} disabled={locked}>
+                      <ArrowLeft />
+                      返回打印参数
                     </MenuItem>
                   )}
-                  <MenuItem disabled={!canShare} onClick={() => openSheet('share')}>
-                    <Share />
-                    复制或导出文字
+                  <MenuItem disabled={locked} onClick={() => newChat(!temporary)}>
+                    <CircleDashed />
+                    {tempLabel}
                   </MenuItem>
-                </>
-              )}
-              <hr />
-              <MenuItem onClick={() => openSheet('info')}>
-                <Info />
-                关于打印助手
-              </MenuItem>
-              <MenuItem onClick={() => setAction({ kind: 'privacy' })}>
-                <ShieldCheck />
-                对话与隐私
-              </MenuItem>
-              {current && !temporary && (
-                <>
+                  {!empty && (
+                    <>
+                      {!temporary && current && (
+                        <MenuItem disabled={locked} onClick={() => fork()}>
+                          <GitBranch />
+                          创建对话分支
+                        </MenuItem>
+                      )}
+                      <MenuItem disabled={!canShare} onClick={() => openSheet('share')}>
+                        <Share />
+                        复制或导出文字
+                      </MenuItem>
+                    </>
+                  )}
                   <hr />
-                  <MenuItem
-                    disabled={locked}
-                    onClick={() => {
-                      const saved = chat.store.archive(current, true)
-                      chat.syncHistory()
-                      if (saved) newChat()
-                      else chat.notify('请检查当前浏览器的历史保存设置。', 'error')
-                    }}
-                  >
-                    <Archive />
-                    归档对话
+                  <MenuItem onClick={() => openSheet('info')}>
+                    <Info />
+                    关于打印助手
                   </MenuItem>
-                  <MenuItem
-                    variant="destructive"
-                    disabled={locked}
-                    onClick={() => setAction({ kind: 'delete', id: current, title })}
-                  >
-                    <Trash2 />
-                    删除对话
+                  <MenuItem onClick={() => setAction({ kind: 'privacy' })}>
+                    <ShieldCheck />
+                    对话与隐私
                   </MenuItem>
-                </>
-              )}
-            </Rows>
-          </MenuPopup>
-        </Menu>
-      </ToolbarRoot>
+                  {current && !temporary && (
+                    <>
+                      <hr />
+                      <MenuItem
+                        disabled={locked}
+                        onClick={() => {
+                          const saved = chat.store.archive(current, true)
+                          chat.syncHistory()
+                          if (saved) newChat()
+                          else chat.notify('请检查当前浏览器的历史保存设置。', 'error')
+                        }}
+                      >
+                        <Archive />
+                        归档对话
+                      </MenuItem>
+                      <MenuItem
+                        variant="destructive"
+                        disabled={locked}
+                        onClick={() => setAction({ kind: 'delete', id: current, title })}
+                      >
+                        <Trash2 />
+                        删除对话
+                      </MenuItem>
+                    </>
+                  )}
+                </Rows>
+              </MenuPopup>
+            </Menu>
+          </>
+        }
+      >
+        {!mobile && !empty && current && !temporary && (
+          <span className="ctb-title" title={title}>
+            <bdi>{title}</bdi>
+          </span>
+        )}
+      </Header>
       {dialog && <Sheet key={dialog} dialog={dialog} dismiss={() => show('')} chat={chat} />}
     </>
   )

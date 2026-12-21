@@ -2,12 +2,19 @@
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--muted);
-  border-radius: 999px;
+  border-radius: 12px;
+  position: relative;
+  max-width: 100%;
+  padding-inline-end: 6px;
+  transition:
+    background 0.16s,
+    border-color 0.16s,
+    box-shadow 0.16s;
   min-width: 0;
 }
 .pr-search-field:focus-within {
-  outline: 2px solid var(--text);
-  outline-offset: 1px;
+  border-color: var(--text);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 8%, transparent);
 }
 .pr-search-field input[data-slot='input'] {
   border: 0;
@@ -28,5 +35,31 @@
   .pr-search-field button {
     min-height: 36px;
     min-width: 32px;
+  }
+}
+
+/* Lobe UI src/SearchBar/style.ts · MIT, see ../upstream/lobe/LICENSE */
+.pr-search-field .pr-search-shortcut {
+  position: absolute;
+  inset-inline-end: 10px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  backdrop-filter: saturate(150%) blur(10px);
+  color: var(--muted);
+  pointer-events: none;
+}
+.pr-search-field:has(.pr-search-shortcut) input[data-slot='input'] {
+  padding-right: 22px;
+}
+.pr-search-field > svg {
+  color: var(--muted);
+  stroke: currentColor;
+}
+@media (pointer: coarse), (max-width: 640px) {
+  .pr-search-field .pr-search-shortcut {
+    display: none;
+  }
+  .pr-search-field:has(.pr-search-shortcut) input[data-slot='input'] {
+    padding-right: 0;
   }
 }

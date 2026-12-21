@@ -1,0 +1,212 @@
+.upl-panel {
+  --upl-accent: #11775d;
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: min(85dvh, 720px);
+  color: var(--text);
+  background: var(--surface);
+}
+.upl-content {
+  display: grid;
+  gap: 10px;
+  padding: 0 22px 16px;
+  min-height: 0;
+  overflow: auto;
+}
+.upl-total,
+.upl-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.upl-total {
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--muted);
+}
+.upl-total span,
+.upl-meta strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.upl-list[data-slot] {
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+  max-height: 40dvh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.upl-row {
+  min-width: 0;
+  padding: 11px 8px 11px 10px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  transition:
+    background-color 0.16s,
+    border-color 0.16s;
+}
+.upl-choice {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  flex: 1;
+  gap: 10px;
+  padding: 2px;
+}
+label.upl-choice {
+  cursor: pointer;
+}
+
+html[data-theme='dark'] .upl-panel,
+.dark .upl-panel {
+  --upl-accent: #64cfaa;
+}
+.upl-panel .upl-picker {
+  display: none;
+}
+.upl-panel [data-slot='progress-track'] {
+  height: 4px;
+  background: var(--soft);
+}
+.upl-panel [data-slot='progress-indicator'] {
+  background-color: var(--upl-accent);
+}
+.upl-row:has([data-checked]) {
+  background: color-mix(in srgb, var(--upl-accent) 5%, transparent);
+  border-color: color-mix(in srgb, var(--upl-accent) 60%, transparent);
+}
+.upl-row:is([data-state='failed'], [data-state='invalid']) .upl-meta :is(.upl-error, .upl-status span) {
+  color: var(--danger);
+}
+.upl-row[data-state='ready'] .upl-status span {
+  color: var(--upl-accent);
+}
+.upl-meta .upl-status {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  line-height: 1.6;
+}
+.upl-status span {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+.upl-status svg {
+  width: 13px;
+  height: 13px;
+}
+.upl-panel .upl-row .lobe-action-icon {
+  --icon-block: 32px;
+}
+.upl-meta .upl-duplicate {
+  font-weight: 500;
+  margin-inline-end: 4px;
+}
+@media (max-width: 420px) {
+  .upl-panel .upl-row {
+    gap: 2px;
+    padding: 9px 5px;
+  }
+  .upl-choice {
+    gap: 5px;
+  }
+  .upl-panel .upl-row .lobe-file-type-icon {
+    width: 28px !important;
+    height: 28px !important;
+  }
+}
+@media (max-width: 350px) {
+  .upl-panel .upl-row .lobe-action-icon-group {
+    flex-direction: column;
+    gap: 5px;
+  }
+}
+.upl-meta {
+  min-width: 0;
+  flex: 1;
+}
+.upl-meta strong {
+  font-weight: 550;
+  font-size: 14px;
+}
+.upl-meta small,
+.upl-hint {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.upl-hint {
+  margin: 0;
+}
+.upl-actions {
+  flex-wrap: wrap;
+}
+.upl-row [data-slot='radio'] {
+  margin: 0 1px;
+  cursor: pointer;
+}
+.upl-row [data-slot='radio']:after {
+  inset: -9px;
+  position: absolute;
+  content: '';
+}
+@media (max-width: 600px) {
+  .upl-content {
+    padding: 0 16px 14px;
+  }
+  .upl-row {
+    gap: 7px;
+  }
+  .upl-panel .upl-actions {
+    padding: 10px 16px max(14px, env(safe-area-inset-bottom));
+    gap: 6px;
+  }
+  .upl-actions button {
+    min-height: 38px;
+    font-size: 14px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .upl-spin {
+    animation: upl-spin 1.2s linear infinite;
+  }
+  @keyframes upl-spin {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+}
+.upl-duplicate {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.upl-preview {
+  min-width: 0;
+  display: grid;
+  grid-template-rows: auto clamp(180px, 24dvh, 250px);
+  grid-template-columns: minmax(0, 1fr);
+}
+.upl-preview > div:first-child {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+.upl-preview > div:first-child > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.upl-content:has(.upl-preview) {
+  grid-template-rows: auto auto minmax(110px, 19dvh) auto auto;
+}
+.upl-content:has(.upl-preview) .upl-list {
+  max-height: 19dvh;
+}

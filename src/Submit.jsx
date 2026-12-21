@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
+  Box,
+  Printer,
+  ClipboardList,
+  Palette,
+  Ruler,
   Library,
   Check,
   ChevronDown,
@@ -23,7 +28,7 @@ import {
 } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
 import { Form } from './upstream/coss/ui/form'
-import { Field, FieldLabel, FieldError } from './upstream/coss/ui/field'
+import { Field, FieldLabel, FieldDescription, FieldError } from './upstream/coss/ui/field'
 import { Input } from './upstream/coss/ui/input'
 import { Textarea } from './upstream/coss/ui/textarea'
 import {
@@ -78,6 +83,86 @@ const size = (n) => (n >= 1048576 ? nfmt(n / 1048576) + ' MiB' : Math.ceil(n / 1
 const mass = (n) => (n >= 1000 ? nfmt(n / 1000) + ' kg' : nfmt(n) + ' g')
 const dimension = (model, scale) => model?.dimensions?.map((n) => (n * scale) / 100)
 const dimensionsText = (v) => v?.map(nfmt).join(' × ') + ' mm'
+
+// Lobe UI src/FormKit/Field.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
+function FormField({ label, required, extra, desc, children }) {
+  const note = extra ?? desc
+  return (
+    <Field className="ps-form-field">
+      <FieldLabel>
+        {label}
+        {required && (
+          <span aria-hidden className="ps-required">
+            *
+          </span>
+        )}
+      </FieldLabel>
+      {children}
+      {note != null && <FieldDescription className="ps-caption">{note}</FieldDescription>}
+      {required && <FieldError match="valueMissing">请填写{label}</FieldError>}
+    </Field>
+  )
+}
+
+// Lobe UI src/FormKit/SubmitFooter.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
+function SubmitFooter({ busy, warning, error, hint, connected, summary }) {
+  const submitting = busy === 'submit'
+  return (
+    <footer className="ps-checkout">
+      {(error || warning) && (
+        <div role="alert" className="ps-warn">
+          <TriangleAlert />
+          {error || warning}
+        </div>
+      )}
+      <div className="ps-footer-actions">
+        {summary}
+        <Button
+          type="submit"
+          size="lg"
+          loading={submitting}
+          disabled={!!busy || !!hint || !connected || !!warning}
+        >
+          加入打印队列
+          <ArrowRight />
+        </Button>
+      </div>
+      {hint && !warning && <p className="ps-caption">{hint}</p>}
+    </footer>
+  )
+}
+
+// Lobe UI src/Descriptions/Descriptions.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
+function Descriptions({ items, column = 1, className = '', valueRender = (item) => item.children }) {
+  const columnCount = Math.max(1, Math.floor(column))
+  let cursor = 0
+  const placements = items.map((item) => {
+    const span = Math.min(Math.max(Math.floor(item.span ?? 1), 1), columnCount)
+    if (cursor + span > columnCount) cursor = 0
+    const start = cursor
+    cursor = (cursor + span) % columnCount
+    return { span, start }
+  })
+  return (
+    <dl
+      className={'ps-descriptions ' + className}
+      style={{ gridTemplateColumns: 'repeat(' + columnCount + ', auto minmax(0, 1fr))' }}
+    >
+      {items.map((item, index) => {
+        const { span, start } = placements[index]
+        return (
+          <div key={item.key ?? item.label}>
+            <dt style={{ gridColumn: start * 2 + 1 }}>{item.label}</dt>
+            <dd style={{ gridColumn: start * 2 + 2 + ' / span ' + (span * 2 - 1) }}>
+              {valueRender(item, index)}
+              {item.hint != null && <div className="ps-caption">{item.hint}</div>}
+            </dd>
+          </div>
+        )
+      })}
+    </dl>
+  )
+}
 
 function InputNumber({ text, unit, value, onChange, step = 1, placeholder, optional = false, ...props }) {
   const decimal = step === 'any' || step < 1
@@ -173,6 +258,7 @@ function Simplify({ model, onReduce, working }) {
 }
 
 function QuickSetup({ settings, change }) {
+  const layers = settings.nozzle === 0.2 ? [0.08, 0.12, 0.16] : [0.12, 0.2, 0.28]
   const [open, setOpen] = useState(false)
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -192,7 +278,9 @@ function QuickSetup({ settings, change }) {
                 {
                   q: '更看重哪个方面？',
                   type: 'radio',
-                  options: ['细节优先 · 层高 0.12 mm', '日常均衡 · 层高 0.20 mm', '快速打样 · 层高 0.28 mm'],
+                  options: ['细节优先', '日常均衡', '快速打样'].map(
+                    (name, index) => name + ' · 层高 ' + layers[index].toFixed(2) + ' mm',
+                  ),
                 },
                 {
                   q: '零件的主要用途是什么？',
@@ -212,7 +300,7 @@ function QuickSetup({ settings, change }) {
                 customPlaceholder: '',
               }}
               onSubmitted={(answers) => {
-                const layer = [0.12, 0.2, 0.28][answers[0]?.[0]]
+                const layer = layers[answers[0]?.[0]]
                 const structure = [
                   { walls: 2, infill: 10 },
                   { walls: 3, infill: 15 },
@@ -286,11 +374,171 @@ function BatchEstimate({ dims, volume, copies }) {
   )
 }
 
+// Lobe UI src/Upload/helpers.ts · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
+const modelAccept = '.stl,.obj,.3mf'
+function matchesAccept(file, accept) {
+  const patterns = accept
+    ?.split(',')
+    .map((pattern) => pattern.trim().toLowerCase())
+    .filter(Boolean)
+  if (!patterns?.length) return true
+  const fileName = file.name.toLowerCase()
+  const fileType = (file.type || '').toLowerCase()
+  return patterns.some((pattern) => {
+    if (pattern.startsWith('.')) return fileName.endsWith(pattern)
+    if (pattern.endsWith('/*')) return fileType.startsWith(pattern.slice(0, -1))
+    return fileType === pattern
+  })
+}
+
+// Lobe UI src/Upload/Upload.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
+function PreviewDropzone({ disabled, onFiles, children }) {
+  const [isDragOver, setIsDragOver] = useState(false)
+  const handleDragEnter = (event) => {
+    if (!event.dataTransfer.types.includes('Files')) return
+    event.preventDefault()
+    if (!disabled) setIsDragOver(true)
+  }
+  const handleDragLeave = (event) => {
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+    setIsDragOver(false)
+  }
+  const handleDrop = (event) => {
+    setIsDragOver(false)
+    if (!event.dataTransfer.types.includes('Files') || disabled) return
+    event.preventDefault()
+    const files = event.dataTransfer.files ? [...event.dataTransfer.files] : []
+    // Validate the complete drop before applying any single-file limit.
+    onFiles(files)
+  }
+  return (
+    <div
+      className="ps-stage"
+      data-drag-over={isDragOver}
+      onDragEnter={handleDragEnter}
+      onDragLeave={handleDragLeave}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) e.preventDefault()
+      }}
+      onDrop={handleDrop}
+    >
+      {children}
+      {isDragOver && (
+        <div className="ps-drop-overlay" role="status">
+          <UploadCloud size={28} />
+          <strong>松开以更换模型</strong>
+          <span>每次 1 个文件，原稿保留在模型库</span>
+        </div>
+      )}
+    </div>
+  )
+}
+
+const maxFileSize = 80 * 1024 * 1024
+function fileIssue(files) {
+  if (!files?.length) return '没有读到文件，请从设备中选择一个模型。'
+  if (files.length !== 1) return '收到 ' + files.length + ' 个文件，一次只能上传一个模型。本次未上传。'
+  const file = files[0]
+  if (!matchesAccept(file, modelAccept)) return '不支持此格式，请选择 STL、OBJ 或纯几何 3MF。'
+  if (!file.size) return '文件为空，请重新导出模型。'
+  if (file.size > maxFileSize)
+    return '文件大小为 ' + size(file.size) + '，超过 80 MiB。请先减面或改用二进制 STL。'
+  return ''
+}
+function UploadStatus({ pending }) {
+  const [elapsed, setElapsed] = useState(0)
+  useEffect(() => {
+    const start = Date.now()
+    const timer = setInterval(() => setElapsed(Math.floor((Date.now() - start) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <div className="ps-loading">
+      <span role="status">
+        <StatusDot status="busy" pulse tone="info" shape="dot" label="正在上传并检查几何结构" showLabel />
+      </span>
+      <strong>{pending.name}</strong>
+      <span className="ps-caption">
+        {size(pending.size)} · 已等待 {elapsed} 秒
+      </span>
+      {elapsed >= 10 && <span className="ps-caption">大文件检查可能需要更久，请保持页面打开。</span>}
+      <Button variant="outline" size="sm" onClick={() => pending.controller.abort()}>
+        停止上传
+      </Button>
+    </div>
+  )
+}
+function ModelInput({ upload }) {
+  const wrap = useRef(null)
+  const [key, reset] = useState(0)
+  // Arc's single-file mode accepts the first valid item before reporting overflow.
+  // Reject the entire batch before Arc filters it, including a mixed-format paste.
+  useEffect(() => {
+    function paste(event) {
+      const node = wrap.current
+      const files = event.clipboardData?.files
+      if (
+        !node ||
+        !files?.length ||
+        files.length === 1 ||
+        (!node.matches(':hover') && !node.contains(document.activeElement))
+      )
+        return
+      if (event.target?.closest?.('input,textarea,[contenteditable=true]')) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      upload(files)
+    }
+    document.addEventListener('paste', paste, true)
+    return () => document.removeEventListener('paste', paste, true)
+  }, [upload])
+  return (
+    <div
+      className="ps-input"
+      ref={wrap}
+      onChangeCapture={(event) => {
+        const input = event.target
+        if (input.type !== 'file' || !input.files.length || !fileIssue(input.files)) return
+        event.stopPropagation()
+        upload(input.files)
+        input.value = ''
+      }}
+      onDropCapture={(event) => {
+        const files = event.dataTransfer.files
+        if (!fileIssue(files)) return
+        event.preventDefault()
+        event.stopPropagation()
+        reset((n) => n + 1)
+        upload(files)
+      }}
+    >
+      <FileDropzone
+        key={key}
+        accept={modelAccept}
+        multiple={false}
+        maxFiles={1}
+        maxSize={maxFileSize}
+        label="选择文件，或拖到这里"
+        description="STL、OBJ 或纯几何 3MF"
+        note="每次 1 个文件 · 最多 80 MiB / 200 万面"
+        dropLabel="松开即可上传"
+        onFilesChange={(files) => {
+          if (files.length) {
+            reset((n) => n + 1)
+            upload(files)
+          }
+        }}
+      />
+    </div>
+  )
+}
+
 function FileArea({
   active,
   model,
   models,
   uploading,
+  pending,
   choose,
   upload,
   selected,
@@ -317,7 +565,10 @@ function FileArea({
   return (
     <div className="ps-file">
       <div className="ps-head ps-filetop">
-        <h2>{replace ? '更换模型' : model ? '模型预览' : '添加模型'}</h2>
+        <h2>
+          <Box />
+          {replace ? '更换模型' : model ? '模型预览' : '添加模型'}
+        </h2>
         {model && (
           <Button size="sm" variant="ghost" disabled={uploading} onClick={() => setReplace((v) => !v)}>
             {replace ? (
@@ -336,48 +587,19 @@ function FileArea({
       </div>
       {!model || replace || uploading ? (
         <div className="ps-uploader" aria-busy={uploading}>
-          {uploading ? (
-            <div role="status" className="ps-loading">
-              <StatusDot
-                status="busy"
-                pulse
-                tone="info"
-                shape="dot"
-                label="正在上传并检查几何结构"
-                showLabel
-              />
-            </div>
-          ) : (
-            <FileDropzone
-              accept=".stl,.obj,.3mf"
-              multiple={false}
-              maxFiles={1}
-              maxSize={80 * 1024 * 1024}
-              label="选择文件，或拖到这里"
-              description="STL、OBJ 或纯几何 3MF"
-              note="单个文件不超过 80 MiB"
-              dropLabel="松开即可上传"
-              onFilesChange={(files) => {
-                if (files.length && files[0].size <= 80 * 1024 * 1024) upload(files)
-              }}
-            />
-          )}
+          {uploading ? <UploadStatus pending={pending} /> : <ModelInput upload={upload} />}
           <p className="ps-caption">只有你和机主可下载模型。请勿上传含设备指令的切片文件。</p>
+          <p className="ps-caption">OBJ 请移除外部材质库，3MF 需未加密，解包后不超过 128 MiB。</p>
         </div>
       ) : (
         <>
-          <div
-            className="ps-stage"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault()
-              upload(e.dataTransfer.files)
-            }}
-          >
+          <PreviewDropzone disabled={working || uploading} onFiles={upload}>
             <ModelViewer model={model} color={swatch?.hex} volume={active.volume} scale={scale} />
-          </div>
+          </PreviewDropzone>
           <div className="ps-info">
-            <FileBox size={18} />
+            <span className="ps-file-icon">
+              <FileBox size={20} />
+            </span>
             <div>
               <strong title={model.name}>{model.name}</strong>
               <span className="ps-caption">
@@ -401,10 +623,23 @@ function FileArea({
             <Simplify key={model.id} model={model} onReduce={onReduce} working={working} />
           </div>
           {dims && (
-            <div className="ps-head ps-size">
-              <span className="ps-caption">单件尺寸 · {scale}%</span>
-              <strong>{dimensionsText(dims)}</strong>
-            </div>
+            <Descriptions
+              className="ps-size"
+              column={2}
+              items={[
+                {
+                  key: 'size',
+                  label: (
+                    <>
+                      <Ruler size={15} />
+                      单件尺寸
+                    </>
+                  ),
+                  children: dimensionsText(dims),
+                },
+                { label: '缩放', children: scale + '%' },
+              ]}
+            />
           )}
           {swatch && (
             <div className="ps-swatches" role="group" aria-label="预览选色">
@@ -442,7 +677,9 @@ function FileArea({
               </Button>
             </div>
           )}
-          <p className="ps-caption">单色预览，旋转只改变视角。摆放、分色和支撑以切片为准。</p>
+          <p className="ps-caption">
+            {!swatch && '橙色仅用于预览。'}旋转只改变视角，实际摆放和分色以切片为准。
+          </p>
         </>
       )}
       {fileError && (
@@ -451,27 +688,29 @@ function FileArea({
           {fileError}
         </p>
       )}
-      {models.length > 0 && (
+      {(models.length > 0 || fileError) && (
         <div className="ps-library">
-          <Select
-            items={entries}
-            value={model?.id || null}
-            onValueChange={(id) => choose(models.find((m) => m.id === id) || null)}
-            disabled={uploading}
-          >
-            <SelectTrigger aria-label="从我的模型中选择">
-              <SelectValue placeholder="选择已上传的模型" />
-            </SelectTrigger>
-            <SelectPopup alignItemWithTrigger={false}>
-              {models.map((m) => (
-                <SelectItem key={m.id} value={m.id}>
-                  <span className="ps-model-option">
-                    {m.name} · {size(m.size)} · {m.id.slice(0, 6)}
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
+          {models.length > 0 && (
+            <Select
+              items={entries}
+              value={model?.id || null}
+              onValueChange={(id) => choose(models.find((m) => m.id === id) || null)}
+              disabled={uploading}
+            >
+              <SelectTrigger aria-label="从我的模型中选择">
+                <SelectValue placeholder="选择已上传的模型" />
+              </SelectTrigger>
+              <SelectPopup alignItemWithTrigger={false}>
+                {models.map((m) => (
+                  <SelectItem key={m.id} value={m.id}>
+                    <span className="ps-model-option">
+                      {m.name} · {size(m.size)} · {m.id.slice(0, 6)}
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          )}
           <Dialog>
             <DialogTrigger render={<Button variant="ghost" disabled={uploading} />}>
               <Library />
@@ -509,8 +748,11 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
   return (
     <div className="ps-materials">
       <div className="ps-head">
-        <h2>材料与配色</h2>
-        <span className="ps-caption">
+        <h2>
+          <Palette />
+          材料与配色
+        </h2>
+        <span className="ps-slot-count">
           已选 {ids.length} / {active.slotDiameters.length}
         </span>
       </div>
@@ -518,7 +760,12 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
         <p className="ps-warn">库存未连接，暂时不能排队。</p>
       ) : !list.length ? (
         <div className="ps-head">
-          <p>暂时没有可用材料。</p>
+          <div className="ps-empty">
+            <span>暂时没有可用材料。</span>
+            <a href="#materials">
+              查看耗材库 <ArrowRight size={14} />
+            </a>
+          </div>
           {!!ids.length && (
             <Button variant="outline" size="sm" onClick={() => choose([])}>
               移除已失效材料
@@ -570,7 +817,11 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
             </div>
           ))}
           <div className="ps-head">
-            <span className="ps-caption">可多选 · 绿点表示实机已上盘</span>
+            <span className="ps-caption">
+              {list.some((m) => m.loaded?.length)
+                ? '可多选 · 绿点表示实机已上盘'
+                : '可多选 · 暂无实机上盘记录'}
+            </span>
             <Button
               variant="ghost"
               size="sm"
@@ -644,7 +895,10 @@ function Parameters({ active, isH3c, model, settings, change }) {
   return (
     <section>
       <div className="ps-head">
-        <h2>打印参数</h2>
+        <h2>
+          <SlidersHorizontal />
+          打印参数
+        </h2>
         <div className="ps-tools">
           <QuickSetup settings={settings} change={change} />
           <Tooltip>
@@ -783,6 +1037,157 @@ function Parameters({ active, isH3c, model, settings, change }) {
     </section>
   )
 }
+
+// Lobe UI src/ReceiptCard/ReceiptCard.tsx · MIT © 2023 LobeHub, CopilotKit credits in src/upstream/lobe/LICENSE.
+function ReceiptCard({ merchant, meta, status, items, rows, totalLabel, total, footer }) {
+  return (
+    <div className="ps-receipt">
+      <div className="ps-receipt-head">
+        <div className="ps-receipt-main">
+          <span className="ps-receipt-icon">
+            <Printer size={19} />
+          </span>
+          <div>
+            <strong>{merchant}</strong>
+            <p className="ps-caption">{meta}</p>
+          </div>
+        </div>
+        {status}
+      </div>
+      <div className="ps-receipt-items">
+        {items.map((item) => (
+          <div key={item.name} className="ps-receipt-main">
+            <span className="ps-receipt-qty">×{item.qty}</span>
+            <div>
+              {item.name}
+              {item.note && <p className="ps-caption">{item.note}</p>}
+            </div>
+          </div>
+        ))}
+        <Descriptions items={rows} />
+      </div>
+      <div className="ps-receipt-total">
+        <span>{totalLabel}</span>
+        <strong>{total}</strong>
+      </div>
+      <div className="ps-receipt-footer">
+        <Clock3 size={15} />
+        {footer}
+      </div>
+    </div>
+  )
+}
+
+function Review({
+  open,
+  onClose,
+  active,
+  model,
+  selected,
+  draft,
+  settings,
+  duration,
+  queueLabel,
+  warning,
+  working,
+  confirm,
+}) {
+  const dims = dimension(model, settings.scale)
+  const rows = [
+    {
+      label: '材料',
+      children: (
+        <div className="ps-review-colors bui-theme">
+          {selected.filter(Boolean).map((m) => (
+            <EntityChip key={m.id} name={label(m)} color={m.hex} monogram="" />
+          ))}
+        </div>
+      ),
+    },
+    { label: '精度', children: '喷嘴 ' + settings.nozzle + ' mm · 层高 ' + settings.layerHeight + ' mm' },
+    {
+      label: '结构',
+      children:
+        '填充 ' +
+        settings.infill +
+        '% · ' +
+        settings.walls +
+        ' 层墙 · ' +
+        (settings.supports ? '加支撑' : '无支撑'),
+    },
+    {
+      label: '交付',
+      children:
+        draft.delivery === 'pickup'
+          ? import.meta.env.VITE_PRINTROOM_PICKUP || '本地自取'
+          : '希望寄送，另行确认地址',
+    },
+    { label: '可见范围', children: draft.private ? '私密，仅你和机主能看详情' : '成员可见任务名和打印参数' },
+    ...(settings.notes?.trim() ? [{ label: '备注', children: settings.notes }] : []),
+  ]
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !working) onClose()
+      }}
+    >
+      <DialogPopup className="ps-review" showCloseButton={!working}>
+        <DialogHeader>
+          <DialogTitle>确认打印任务</DialogTitle>
+          <DialogDescription>加入队列后仍需机主审核和切片，打印机不会立即启动。</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <ReceiptCard
+            merchant={draft.title.trim()}
+            meta={active.model + ' · 打印草稿'}
+            status={
+              <span className="ps-visibility">
+                {draft.private ? (
+                  <>
+                    <LockKeyhole size={14} />
+                    私密
+                  </>
+                ) : (
+                  <>
+                    <Globe size={14} />
+                    成员可见
+                  </>
+                )}
+              </span>
+            }
+            items={[
+              {
+                name: model?.name,
+                qty: settings.copies,
+                note: (dims ? dimensionsText(dims) : '待核对') + ' · 缩放 ' + settings.scale + '%',
+              },
+            ]}
+            rows={rows}
+            totalLabel={draft.durationMin ? '切片预估' : '尺寸粗估'}
+            total={formatTime(duration)}
+            footer={queueLabel}
+          />
+        </DialogPanel>
+        {warning && (
+          <p role="alert" className="ps-warn">
+            <TriangleAlert />
+            {warning}
+          </p>
+        )}
+        <DialogFooter>
+          <DialogClose disabled={working} render={<Button variant="ghost" />}>
+            返回编辑
+          </DialogClose>
+          <Button disabled={!!warning} loading={working} onClick={confirm}>
+            确认加入队列
+          </Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
 export default function Submit({ data, api, refresh, navigate, notify, initial, setInitial }) {
   const active = data.catalog?.active || h3c
   const isH3c = active.id === 'h3c' && active.support === 'h3c'
@@ -800,6 +1205,8 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
   const [fileError, setFileError] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
+  const [reviewing, setReviewing] = useState(null)
+  const [pending, setPending] = useState(null)
   const lock = useRef(false),
     key = useRef({}),
     alive = useRef(true)
@@ -840,7 +1247,9 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
   const wait = uncertain ? null : data.waitMin
   const queueLabel =
     wait === 0
-      ? '前方工作量 0 分 · 开打待确认'
+      ? device === 'offline'
+        ? '设备离线 · 开打待确认'
+        : '预计等待 0 分钟 · 开打待确认'
       : (device === 'offline' ? '设备离线 · ' : '') +
         (Number.isFinite(wait) ? '预计等待 ' + formatTime(wait) : '开打时间待确认')
   const duration =
@@ -910,11 +1319,16 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     }
   }
   async function upload(files) {
-    if (lock.current) return
-    if (files.length !== 1) return setFileError('一次只能上传一个模型。')
+    if (lock.current) return setFileError('上一个操作还未完成，新文件没有上传。')
+    const issue = fileIssue(files)
+    if (issue) {
+      if (model) setReplace(true)
+      return setFileError(issue)
+    }
     const file = files[0]
-    if (!/\.(obj|stl|3mf)$/i.test(file.name) || !file.size || file.size > 80 * 1024 * 1024)
-      return setFileError('请选择有效的 STL、OBJ 或 3MF 文件，大小不超过 80 MiB。')
+    const controller = new AbortController()
+    setPending({ controller, name: file.name, size: file.size })
+    if (model) setReplace(true)
     lock.current = true
     setBusy('upload')
     setFileError('')
@@ -922,20 +1336,40 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     try {
       const body = new FormData()
       body.append('file', file)
-      const { model: m } = await api('/api/models', { method: 'POST', body })
-      if (alive.current) choose(m)
-      await refresh().catch(() => {})
+      const { model: m } = await api('/api/models', { method: 'POST', body, signal: controller.signal })
+      if (alive.current) {
+        choose(m)
+        notify(
+          (list.some((item) => item.id === m.id) ? '已选择模型库中的同一文件' : '已上传模型') +
+            ' · ' +
+            m.name,
+        )
+      } else notify('模型上传成功，可到模型库查看。')
+      refresh().catch(() => {
+        if (alive.current) notify('上传成功，模型库未刷新，请稍后刷新。', 'error')
+      })
     } catch (e) {
-      setFileError(e.message)
+      if (alive.current)
+        setFileError(
+          controller.signal.aborted ? '已停止上传请求。文件可能已送达，请先查看模型库。' : e.message,
+        )
+      else notify('上传未能确认，请先查看模型库。', 'error')
     } finally {
       lock.current = false
-      setBusy('')
+      if (alive.current) {
+        setPending(null)
+        setBusy('')
+      }
     }
   }
-  async function submit(event) {
+  function review(event) {
     event.preventDefault()
-    if (lock.current || hint || !data.connected) return
-    if (warning) return setError(warning)
+    if (lock.current || hint || !data.connected || warning) return
+    setError('')
+    setReviewing(active.id)
+  }
+  async function submit() {
+    if (lock.current || hint || !data.connected || warning || active.id !== reviewing) return
     lock.current = true
     setBusy('submit')
     setError('')
@@ -959,6 +1393,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
       lock.current = false
       setBusy('')
       setError(e.message)
+      setReviewing(null)
       return
     }
     notify('任务已加入队列，等待机主审核。')
@@ -984,7 +1419,9 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
         : !model
           ? '先上传或选择一个模型'
           : !selected.length
-            ? '请选择至少一种材料'
+            ? materials.length
+              ? '请选择至少一种材料'
+              : '等待可用材料'
             : incomplete
               ? '请补全打印参数'
               : !draft.title.trim()
@@ -996,8 +1433,10 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
         <header className="ps-heading">
           <div>
             <h1>提交打印</h1>
-            <p className="ps-caption">
-              {active.model} · 成型空间 {dimensionsText(active.volume)}
+            <p className="ps-machine">
+              <Printer size={15} />
+              {active.model}
+              <span>成型空间 {dimensionsText(active.volume)}</span>
             </p>
           </div>
           <div className="ps-clock">
@@ -1005,17 +1444,32 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
             {queueLabel}
           </div>
         </header>
-        <Form onSubmit={submit}>
+        <Form
+          onSubmit={review}
+          onDragOver={(event) => {
+            if (event.dataTransfer.types.includes('Files')) event.preventDefault()
+          }}
+          onDrop={(event) => {
+            if (event.defaultPrevented || !event.dataTransfer.types.includes('Files')) return
+            event.preventDefault()
+            if (lock.current) notify('上一个操作还未完成，新文件没有上传。', 'error')
+            else notify('请将文件拖到模型区，本次未上传。', 'error')
+          }}
+        >
           <fieldset disabled={busy === 'submit' || busy === 'reduce'} className="ps-columns">
             <div className="ps-left">
               <FileArea
                 active={active}
                 replace={replace}
-                setReplace={setReplace}
+                setReplace={(update) => {
+                  setFileError('')
+                  setReplace(update)
+                }}
                 fileError={fileError}
                 model={model}
                 models={models}
                 uploading={busy === 'upload'}
+                pending={pending}
                 choose={choose}
                 upload={upload}
                 scale={settings.scale}
@@ -1052,7 +1506,10 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
               <Parameters active={active} isH3c={isH3c} model={model} settings={settings} change={change} />
               <section>
                 <div className="ps-head">
-                  <h2>任务信息</h2>
+                  <h2>
+                    <ClipboardList />
+                    任务信息
+                  </h2>
                   <span className="ps-caption">
                     {draft.private ? (
                       <>
@@ -1065,8 +1522,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                     )}
                   </span>
                 </div>
-                <Field>
-                  <FieldLabel>任务名称</FieldLabel>
+                <FormField label="任务名称" required>
                   <Input
                     required
                     maxLength={120}
@@ -1074,8 +1530,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                     value={draft.title}
                     onChange={(e) => edit({ title: e.target.value })}
                   />
-                  <FieldError match="valueMissing">请填写任务名称</FieldError>
-                </Field>
+                </FormField>
                 <Toggle checked={draft.private} onChange={(v) => edit({ private: v })}>
                   私密打印
                 </Toggle>
@@ -1109,8 +1564,10 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                 {draft.delivery === 'shipping' && (
                   <p className="ps-caption">仅登记意向，收件地址和费用另与机主确认。</p>
                 )}
-                <Field>
-                  <FieldLabel>打印备注</FieldLabel>
+                <FormField
+                  label="打印备注"
+                  extra={settings.notes?.length > 1700 ? settings.notes.length + ' / 2000' : undefined}
+                >
                   <Textarea
                     value={settings.notes}
                     maxLength={2000}
@@ -1118,7 +1575,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                     placeholder="例如，主体灰色，顶面文字白色"
                     onChange={(e) => change({ notes: e.target.value })}
                   />
-                </Field>
+                </FormField>
                 <InputNumber
                   text="切片预估时长（选填，含全部份数）"
                   placeholder="有切片结果时填写"
@@ -1140,14 +1597,13 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                         : '机主审核、取件清台会影响开打时间。'}
                 </p>
               </section>
-              <footer className="ps-checkout">
-                {(error || warning) && (
-                  <div role="alert" className="ps-warn">
-                    <TriangleAlert />
-                    {error || warning}
-                  </div>
-                )}
-                <div className="ps-head">
+              <SubmitFooter
+                busy={busy}
+                warning={warning}
+                error={error}
+                hint={hint}
+                connected={data.connected}
+                summary={
                   <div className="ps-summary">
                     <span className="ps-caption">
                       {draft.durationMin ? '切片预估' : '尺寸粗估'}
@@ -1155,21 +1611,31 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                     </span>
                     <strong>{formatTime(duration)}</strong>
                   </div>
-                  <Button
-                    type="submit"
-                    size="lg"
-                    loading={busy === 'submit'}
-                    disabled={!!busy || !!hint || !data.connected || !!warning}
-                  >
-                    加入打印队列
-                    <ArrowRight />
-                  </Button>
-                </div>
-                {hint && !warning && <p className="ps-caption">{hint}</p>}
-              </footer>
+                }
+              />
             </div>
           </fieldset>
         </Form>
+        <Review
+          open={reviewing !== null}
+          onClose={() => setReviewing(null)}
+          active={active}
+          model={model}
+          selected={selected}
+          draft={draft}
+          settings={settings}
+          duration={duration}
+          queueLabel={queueLabel}
+          working={busy === 'submit'}
+          confirm={submit}
+          warning={
+            reviewing !== null && reviewing !== active.id
+              ? '打印机已变更，请返回核对参数。'
+              : !data.connected
+                ? '库存连接中断，请返回刷新。'
+                : warning || hint
+          }
+        />
       </div>
     </TooltipProvider>
   )

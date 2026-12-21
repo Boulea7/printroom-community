@@ -17,6 +17,11 @@ test('only named source files may cross the release boundary', () => {
     'src/ui/LICENSE.unreviewed',
     'src/ui/ChatParts.bak',
     'src/chat-history.json',
+    'src/chat/draft.json',
+    'src/chat/draft.local.mjs',
+    'src/chat/Uploads.json',
+    'src/upstream/login/personal.json',
+    'src/upstream/lobe/unreviewed.tsx',
     'tests/chat-history.local.mjs',
     'docs/family.md',
   ]) {
@@ -28,6 +33,16 @@ test('only named source files may cross the release boundary', () => {
     'src/ui/LICENSE.affect',
     'src/ui/LICENSE.arc',
     'src/chat-history.mjs',
+    'src/guides/FilterMenu.tsx',
+    'src/chat/Uploads.jsx',
+    'src/chat/Uploads.css',
+    'src/chat/AssistantAvatar.jsx',
+    'src/chat/AssistantAvatar.stills.js',
+    'src/chat/AssistantAvatar.css',
+    'src/chat/AttachmentPromptBar.jsx',
+    'src/chat/AttachmentPromptBar.css',
+    'src/chat/draft.mjs',
+    'tests/chat-draft.test.mjs',
     'tests/chat-history.test.mjs',
     'src/ui/ChatParts.jsx',
     'src/ui/ChatParts.css',
@@ -57,12 +72,17 @@ test('only named source files may cross the release boundary', () => {
 })
 
 test('third-party inventories are pinned, complete and cannot admit sibling data', () => {
-  for (const key of ['src/chat/Thread.Horizon.LICENSE', 'src/ui/LICENSE.flowbite-icons']) {
+  for (const key of [
+    'src/chat/Thread.Horizon.LICENSE',
+    'src/ui/LICENSE.flowbite-icons',
+    'src/upstream/lobe/LICENSE',
+    'src/upstream/lobe/README.md',
+  ]) {
     checkFile(key, readFileSync(new URL('../' + key, import.meta.url)))
-    assert.throws(() => checkFile(key, Buffer.from('altered license')), /上游文件/)
+    assert.throws(() => checkFile(key, Buffer.from('altered notice')), /上游文件/)
   }
   checkFile('src/ui/PrinterViewIcons.jsx', Buffer.from('public'))
-  for (const library of ['beautiful', 'coss']) {
+  for (const library of ['beautiful', 'coss', 'login']) {
     const base = 'src/upstream/' + library + '/'
     const read = (path) => readFileSync(new URL('../' + base + path, import.meta.url))
     const bytes = read('manifest.json')
@@ -89,10 +109,57 @@ test('third-party inventories are pinned, complete and cannot admit sibling data
   }
 })
 
+test('Lobe UI maps reviewed files and preserves both upstream notices', () => {
+  const base = new URL('../src/upstream/lobe/', import.meta.url)
+  const notices = readFileSync(new URL('LICENSE', base), 'utf8')
+  assert.match(notices, /Copyright \(c\) 2023 LobeHub/)
+  assert.match(notices, /Copyright \(c\) Atai Barkai/)
+  const map = readFileSync(new URL('README.md', base), 'utf8')
+  assert.match(map, /27afdbfcd35a1537b792718391471e9cd5d545a2/)
+  const rows = map.split('\n').filter((line) => line.startsWith('| `src/'))
+  assert.ok(rows.length)
+  const seen = new Set()
+  for (const row of rows) {
+    const [, target, source, hash] = row.split('|').map((s) => s.trim().replaceAll('`', ''))
+    assert.match(source, /^src\/[\w./-]+\.(?:[jt]sx?|css)$/)
+    assert.match(hash, /^[a-f0-9]{64}$/)
+    assert.ok(!seen.has(target + ':' + source))
+    seen.add(target + ':' + source)
+    assert.ok(existsSync(new URL('../' + target, import.meta.url)), target)
+  }
+})
+
+test('login attribution only references the reviewed public GitHub revisions', () => {
+  const base = new URL('../src/upstream/login/', import.meta.url)
+  const { upstream } = JSON.parse(readFileSync(new URL('manifest.json', base)))
+  assert.equal(upstream.length, 8)
+  for (const ref of upstream) {
+    assert.match(
+      ref.source,
+      /^https:\/\/raw\.githubusercontent\.com\/(?:primer\/react|shadcn-ui\/ui)\/[a-f0-9]{40}\//,
+    )
+    assert.equal(
+      ref.source,
+      ref.url.replace('github.com/', 'raw.githubusercontent.com/').replace('/blob/', '/'),
+    )
+    assert.match(ref.sha256, /^[a-f0-9]{64}$/)
+  }
+  for (const name of ['LICENSE.primer', 'LICENSE.shadcn']) {
+    const bytes = readFileSync(new URL(name, base))
+    assert.match(bytes.toString(), /^MIT License/)
+    assert.throws(
+      () => checkFile('src/upstream/login/' + name, bytes, ['MIT License']),
+      /内容需人工检查/,
+    )
+  }
+})
+
 test('approved gallery names also require a valid WebP header and length', () => {
   const example = readFileSync(new URL('../public/h3c-studio.webp', import.meta.url))
   checkFile('public/printers/a1-mini.webp', example)
   checkFile('docs/preview/chat.webp', example)
+  checkFile('docs/preview/login.webp', example)
+  assert.throws(() => checkFile('docs/preview/login.webp', example.subarray(0, 16)))
   assert.throws(() => checkFile('docs/preview/unknown.webp', example))
   assert.throws(() => checkFile('public/printers/a1-mini.webp', example.subarray(0, 16)))
   assert.throws(() => checkFile('public/printers/uncatalogued.webp', example))

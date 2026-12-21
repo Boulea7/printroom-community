@@ -1,35 +1,51 @@
 /*! Printroom data adapters. See src/upstream/{beautiful,coss,affect}/ for MIT component sources. */
-import { forwardRef, lazy, Suspense, useState } from 'react'
+import { forwardRef, lazy, Suspense, useEffect, useState } from 'react'
 import { ArrowRight, Box, ChevronDown, Download, FileBox, Settings2, X } from 'lucide-react'
 import { ContextCards, EntityChip } from '../upstream/beautiful/Chat'
+import { AssistantAvatar } from '../chat/AssistantAvatar'
 import { Spinner } from '../upstream/affect/spinner'
 import { Button } from '../upstream/coss/ui/button'
 import { Card } from '../upstream/coss/ui/card'
 import { Checkbox } from '../upstream/coss/ui/checkbox'
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '../upstream/coss/ui/table'
-import { Popover, PopoverTrigger, PopoverPopup, PopoverTitle, PopoverClose } from '../upstream/coss/ui/popover'
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverPopup,
+  PopoverTitle,
+  PopoverClose,
+} from '../upstream/coss/ui/popover'
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from '../upstream/coss/ui/tooltip'
 import './ChatParts.css'
 
 // assistant-ui tooltip-icon-button.tsx (MIT, see LICENSE.assistant-ui).
-export const TooltipIconButton = forwardRef(({ children, tooltip, side = 'top', className, ...rest }, ref) => {
-  return (
-    <TooltipProvider>
-      <Tooltip>
-        <TooltipTrigger
-          data-slot={rest['data-slot'] ?? 'button'}
-          render={
-            <Button aria-label={tooltip} variant="ghost" size="icon" {...rest} className={className} ref={ref} />
-          }
-        >
-          {children}
-          <span className="aui-sr-only sr-only">{tooltip}</span>
-        </TooltipTrigger>
-        <TooltipContent side={side}>{tooltip}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  )
-})
+export const TooltipIconButton = forwardRef(
+  ({ children, tooltip, side = 'top', className, ...rest }, ref) => {
+    return (
+      <TooltipProvider>
+        <Tooltip>
+          <TooltipTrigger
+            data-slot={rest['data-slot'] ?? 'button'}
+            render={
+              <Button
+                aria-label={tooltip}
+                variant="ghost"
+                size="icon"
+                {...rest}
+                className={className}
+                ref={ref}
+              />
+            }
+          >
+            {children}
+            <span className="aui-sr-only sr-only">{tooltip}</span>
+          </TooltipTrigger>
+          <TooltipContent side={side}>{tooltip}</TooltipContent>
+        </Tooltip>
+      </TooltipProvider>
+    )
+  },
+)
 
 TooltipIconButton.displayName = 'TooltipIconButton'
 const ModelViewer = lazy(() => import('../ModelViewer'))
@@ -41,6 +57,30 @@ export function Working({ label = '正在生成回复', indicator }) {
     </span>
   )
 }
+export { AssistantAvatar }
+
+// ThinkingState.tsx header only. Mount during an actual pending request,
+// without the registry's synthetic stage sequence or example trace.
+export function ThinkingState({ provider, label }) {
+  const [seconds, setSeconds] = useState(0)
+  useEffect(() => {
+    const start = performance.now()
+    const timer = setInterval(() => setSeconds(Math.floor((performance.now() - start) / 1000)), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <div className="bcp-thinking flex w-fit items-center gap-2 py-1">
+      <AssistantAvatar provider={provider} size={34} state="thinking" />
+      <span role="status" className="bcp-active text-[13px] font-medium">
+        {label}
+      </span>
+      <span role="timer" aria-live="off" aria-label="已等待" className="bcp-seconds tabular-nums">
+        {seconds} 秒
+      </span>
+    </div>
+  )
+}
+
 const printerStates = {
   idle: '空闲',
   printing: '打印中',
@@ -52,7 +92,9 @@ export function Context({ data }) {
   const { printer, materials = [], manualSlots = [], tools = [], jobs = [] } = data
   const device = data.catalog?.active
   const name = device?.model || printer?.model || '打印机'
-  const active = jobs.filter((j) => ['ready', 'queued', 'printing', 'paused', 'awaiting_clear'].includes(j.status))
+  const active = jobs.filter((j) =>
+    ['ready', 'queued', 'printing', 'paused', 'awaiting_clear'].includes(j.status),
+  )
   const state = printer?.connected
     ? printerStates[printer.state] || '状态待核'
     : import.meta.env?.VITE_PRINTROOM_PENDING?.trim() || '离线'
@@ -164,24 +206,72 @@ export function Context({ data }) {
   )
 }
 
-export function Attachment({ model, onRemove, onApply, disabled, download = false }) {
+/*! Beautiful UI ToolChips.tsx, MIT © 2026 Shane Levine (upstream/beautiful/LICENSE).
+ * Adapt the expandable tool-call row to actual preview and parameter panels.
+ * No staged calls, simulated diffs or additional tool results. */
+function ToolChip({ icon: Icon, label, chip, open, onClick, className, ...props }) {
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      aria-expanded={open}
+      onClick={onClick}
+      className={
+        'bcp-tool group/row flex min-w-0 items-center gap-2 rounded-control text-left transition-colors duration-100 hover:bg-hover-2 ' +
+        className
+      }
+      {...props}
+    >
+      <span
+        className="bcp-tool-icon relative flex size-4 shrink-0 items-center justify-center text-ink-3"
+        aria-hidden="true"
+      >
+        <Icon className="transition-opacity duration-100 group-hover/row:opacity-0" />
+        <ChevronDown className="absolute transition-[opacity,transform] duration-150 group-hover/row:opacity-100" />
+      </span>
+      <span className="min-w-0 truncate text-[12.5px] font-medium text-ink">{label}</span>
+      {chip && (
+        <small className="inline-flex min-w-0 cursor-pointer items-center truncate rounded-chip bg-field px-1.5 text-[11.5px] text-ink-2 shadow-hairline transition-colors duration-100 hover:bg-hover-2">
+          {chip}
+        </small>
+      )}
+    </Button>
+  )
+}
+
+export function Attachment({ model, onRemove, onApply, disabled, download = false, previewToggle, opened }) {
   if (!model) return null
   const dims = model.dimensions?.map((v) => Number(Number(v).toFixed(2))).join(' × ')
+  const info = [dims && dims + ' mm', model.triangles != null && model.triangles.toLocaleString() + ' 面']
+    .filter(Boolean)
+    .join(' · ')
   return (
     <div className="bcp-attach flex items-center gap-2">
-      <span className="bcp-file">
-        <FileBox size={20} />
-      </span>
-      <div className="min-w-0 flex-1">
-        <strong className="block truncate" title={model.name}>
-          {model.name}
-        </strong>
-        <div className="bcp-muted text-xs tabular-nums">
-          {[dims && dims + ' mm', model.triangles != null && model.triangles.toLocaleString() + ' 面']
-            .filter(Boolean)
-            .join(' · ')}
-        </div>
-      </div>
+      {previewToggle ? (
+        <ToolChip
+          icon={Box}
+          label={model.name}
+          chip={info}
+          open={opened}
+          onClick={previewToggle}
+          className="bcp-model"
+          aria-label={opened ? '收起预览' : '预览模型'}
+          aria-description={[model.name, info].filter(Boolean).join(' · ')}
+          title={model.name}
+        />
+      ) : (
+        <>
+          <span className="bcp-file">
+            <FileBox size={20} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <strong className="block truncate" title={model.name}>
+              {model.name}
+            </strong>
+            <div className="bcp-muted text-xs tabular-nums">{info}</div>
+          </div>
+        </>
+      )}
       {download && model.id && (
         <TooltipIconButton
           render={<a />}
@@ -237,7 +327,9 @@ export function DraftCard({ entry, materials = [], apply, preview, setPreview, b
             className="bcp-pill"
             key={i}
             color={m.hex}
-            name={m.material + ' ' + m.color + (!m.available ? ' · 暂不可用' : !m.verified ? ' · 待验收' : '')}
+            name={
+              m.material + ' ' + m.color + (!m.available ? ' · 暂不可用' : !m.verified ? ' · 待验收' : '')
+            }
           />
         ) : (
           <span key={i}>材料已变更</span>
@@ -276,14 +368,12 @@ export function DraftCard({ entry, materials = [], apply, preview, setPreview, b
     <Card className="bcp-draft bcp-panel relative overflow-hidden bui-theme">
       {model && (
         <div className="bcp-heading">
-          <Attachment model={model} download />
-          <TooltipIconButton
-            tooltip={opened ? '收起预览' : '预览模型'}
-            onClick={() => setPreview(opened ? null : entry.key)}
-            aria-expanded={opened}
-          >
-            {opened ? <ChevronDown /> : <Box />}
-          </TooltipIconButton>
+          <Attachment
+            model={model}
+            download
+            opened={opened}
+            previewToggle={() => setPreview(opened ? null : entry.key)}
+          />
         </div>
       )}
       {opened && (
@@ -342,20 +432,14 @@ export function DraftCard({ entry, materials = [], apply, preview, setPreview, b
       )}
       <div className="bcp-footer">
         {!!rows.length && (
-          <Button
+          <ToolChip
+            icon={Settings2}
             className="bcp-summary"
-            variant="ghost"
-            size="sm"
-            aria-expanded={details}
+            label={'参数 ' + included.length + '/' + rows.length}
+            chip={summary}
+            open={details}
             onClick={() => setDetails(!details)}
-          >
-            <Settings2 />
-            <span>
-              参数 {included.length}/{rows.length}
-            </span>
-            {summary && <small>{summary}</small>}
-            <ChevronDown />
-          </Button>
+          />
         )}
         <Button
           className="bcp-confirm"

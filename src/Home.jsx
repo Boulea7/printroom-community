@@ -1,6 +1,8 @@
+// Lobe UI and CopilotKit licenses: src/upstream/lobe/LICENSE
 /*! Beautiful UI · MIT © 2026 Shane Levine. Source adaptations below, see
  * src/upstream/beautiful/{LICENSE,manifest.json,raw/components/primitives}. */
-import { useRef, useState } from 'react'
+import { Accordion as BaseUIAccordion } from '@base-ui/react/accordion'
+import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUp,
@@ -8,12 +10,15 @@ import {
   Box,
   Check,
   ChevronDown,
+  Clock3,
   CloudOff,
   FileBox,
   FolderOpen,
   Layers3,
   LockKeyhole,
-  MessageCircle,
+  ListPlus,
+  ListOrdered,
+  Spool,
   Paperclip,
   Plus,
   Tag,
@@ -21,6 +26,8 @@ import {
   X,
 } from 'lucide-react'
 import { ChatComposer } from './upstream/beautiful/Chat'
+import { StreamText } from './upstream/beautiful/raw/components/atoms/StreamText'
+import { AssistantAvatar } from './chat/AssistantAvatar'
 import { SegmentedControl } from './upstream/affect/segmented-control'
 import { StatusDot } from './upstream/arc/status-dot'
 import { AnimatedCounter } from './upstream/arc/animated-counter'
@@ -45,7 +52,7 @@ const deviceLabels = {
   offline: '未连接',
 }
 const jobLabels = {
-  queued: '排队中',
+  queued: '待审核',
   ready: '待打印',
   printing: '打印中',
   paused: '已暂停',
@@ -75,7 +82,73 @@ function deviceProfile(catalog, printer) {
   )
 }
 
-function QuickChat({ open, navigate }) {
+// Beautiful UI StreamText animates the fixed page title only. Keep the full
+// accessible heading in flow for stable measurements and a single announcement.
+const title = '今天想打印什么？'
+let introduced = false
+function Welcome() {
+  const [animate, setAnimate] = useState(
+    () =>
+      !introduced &&
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches,
+  )
+  useEffect(() => {
+    introduced = true
+  }, [])
+  return (
+    <h1 id="ph-question">
+      <span className={animate ? 'opacity-0' : undefined}>{title}</span>
+      {animate && (
+        <span aria-hidden="true" className="absolute inset-0 pointer-events-none">
+          <StreamText
+            text={title}
+            charsPerTick={1}
+            tickMs={34}
+            blurTail={2}
+            caret={false}
+            onDone={() => setAnimate(false)}
+          />
+        </span>
+      )}
+    </h1>
+  )
+}
+
+function fileIssue(file) {
+  return !/\.(stl|obj|3mf)$/i.test(file.name) || !file.size || file.size > 80 * 1024 * 1024
+    ? '请选择不超过 80 MiB 的 STL、OBJ 或 3MF 文件。'
+    : ''
+}
+
+function QuickChat({ open, navigate, api, setInitial }) {
+  const [uploading, setUploading] = useState(false)
+  const [uploadError, setUploadError] = useState('')
+  const uploadControl = useRef(null)
+  const modelPicker = useRef(null)
+  useEffect(() => () => uploadControl.current?.abort(), [])
+  async function uploadModel(modelFile) {
+    if (!modelFile || uploadControl.current) return
+    const problem = fileIssue(modelFile)
+    setUploadError(problem)
+    if (problem) return
+    const request = new AbortController()
+    uploadControl.current = request
+    setUploading(true)
+    try {
+      const body = new FormData()
+      body.append('file', modelFile)
+      const { model } = await api('/api/models', { method: 'POST', body, signal: request.signal })
+      if (request.signal.aborted) return
+      setInitial({ model })
+      navigate('submit')
+    } catch (error) {
+      if (!request.signal.aborted) setUploadError(error.message || '上传未完成，请重试。')
+    } finally {
+      uploadControl.current = null
+      if (!request.signal.aborted) setUploading(false)
+    }
+  }
   const [text, setText] = useState('')
   const [file, setFile] = useState(null)
   const [error, setError] = useState('')
@@ -85,12 +158,10 @@ function QuickChat({ open, navigate }) {
     const upload = event.target.files?.[0]
     event.target.value = ''
     if (!upload) return
-    if (!/\.(stl|obj|3mf)$/i.test(upload.name) || !upload.size || upload.size > 80 * 1024 * 1024) {
-      setError('请选择不超过 80 MiB 的 STL、OBJ 或 3MF 文件。')
-      return
-    }
+    const problem = fileIssue(upload)
+    setError(problem)
+    if (problem) return
     setFile(upload)
-    setError('')
     input.current?.focus()
   }
   function proceed() {
@@ -98,7 +169,7 @@ function QuickChat({ open, navigate }) {
   }
   return (
     <section className="ph-start" aria-labelledby="ph-question">
-      <h1 id="ph-question">今天想打印什么？</h1>
+      <Welcome />
       <input
         type="file"
         ref={picker}
@@ -116,7 +187,7 @@ function QuickChat({ open, navigate }) {
         Input={Textarea}
         Send={Button}
         inputProps={{ unstyled: true, name: 'prompt', autoComplete: 'off', 'aria-label': '描述想打印的物件' }}
-        placeholder="描述想法、询问材料，或添加模型文件…"
+        placeholder="描述想法，或添加模型询问打印建议…"
         maxLength={2000}
         onSubmit={proceed}
         sendProps={{ 'aria-label': '在对话中继续', title: '在对话中继续', size: 'icon-lg', variant: 'ghost' }}
@@ -153,30 +224,71 @@ function QuickChat({ open, navigate }) {
             >
               {file ? <Paperclip /> : <Plus />}
             </Button>
-            <Button variant="ghost" className="rounded-full text-sm" onClick={proceed}>
-              <MessageCircle />
-              打开对话
+            <Button
+              variant="ghost"
+              className="ph-assistant rounded-full text-sm"
+              onClick={proceed}
+              aria-label="打开打印助手对话"
+            >
+              <span aria-hidden="true">
+                <AssistantAvatar provider="local" size={36} />
+              </span>
+              打印助手
             </Button>
           </>
         }
       >
         <ArrowUp />
       </ChatComposer>
+      <input
+        type="file"
+        hidden
+        ref={modelPicker}
+        accept=".stl,.obj,.3mf"
+        aria-label="选择要打印的模型"
+        onChange={(event) => {
+          const next = event.target.files?.[0]
+          event.target.value = ''
+          uploadModel(next)
+        }}
+      />
       <div className="ph-shortcuts">
-        <Button className="rounded-full px-4 text-sm" size="lg" onClick={() => navigate('submit')}>
+        <Button
+          className="rounded-full px-4 text-sm"
+          size="lg"
+          disabled={uploading}
+          onClick={() => (file ? uploadModel(file) : modelPicker.current?.click())}
+          title="上传后进入参数确认页，不会自动排队"
+        >
           <Upload />
-          上传模型
+          {uploading ? '正在上传…' : file ? '用附件新建任务' : '上传模型'}
         </Button>
         <Button
           className="rounded-full px-4 text-sm"
           size="lg"
           variant="outline"
+          disabled={uploading}
+          onClick={() => navigate('submit')}
+        >
+          <ListPlus />
+          新建任务
+        </Button>
+        <Button
+          className="rounded-full px-4 text-sm"
+          size="lg"
+          variant="ghost"
+          disabled={uploading}
           onClick={() => navigate('models')}
         >
           <FolderOpen />
           我的模型
         </Button>
       </div>
+      {uploadError && (
+        <p className="mt-2 text-center text-sm text-destructive-foreground" role="alert">
+          {uploadError}
+        </p>
+      )}
     </section>
   )
 }
@@ -245,7 +357,13 @@ function Device({ profile, printer, materials, active, waitMin, navigate }) {
           </dd>
         </div>
         <div>
-          <dt>{waitingForDevice ? '预计开打' : offline ? '前方队列估时' : '新任务预计等待'}</dt>
+          <dt>
+            {waitingForDevice
+              ? '预计开打'
+              : active.length || printing
+                ? '队列剩余估时（含清台）'
+                : '新任务预计等待'}
+          </dt>
           <dd>{unknown ? '待确认' : formatTime(waitMin)}</dd>
         </div>
         <Button size="icon" variant="ghost" aria-label="进入打印队列" onClick={() => navigate('queue')}>
@@ -280,143 +398,176 @@ const ideas = [
   },
 ]
 
-// RecommendationCard.tsx · alternatives drawer, selector and action. A draft
-// takes the place of the sample's simulated "accepted" state.
-function RecommendationCard({ openChat }) {
-  const [selected, setSelected] = useState(0)
-  const [open, setOpen] = useState(false)
-  const active = ideas[selected]
-  const others = ideas.map((o, i) => ({ o, i })).filter(({ i }) => i !== selected)
+// Lobe UI src/FollowUp/FollowUp.tsx
+// Use the same item protocol for picking a prompt and opening it as a draft.
+function FollowUp({ items, onFollowUp, title, selected }) {
+  if (!items.length) return null
   return (
-    <Card className="ph-tip overflow-hidden">
-      <div className="flex items-center gap-4 p-4">
-        <span className="ph-tip-icon">
-          <active.icon />
-        </span>
-        <div className="min-w-0 flex-1">
-          <strong className="text-sm font-medium">队列为空</strong>
-          <p key={active.key} className="mt-1 text-[13px] leading-relaxed text-ink-2">
-            {active.body}
-          </p>
-        </div>
-        <div className="ph-tip-actions">
-          <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
-            换个想法
-            <ChevronDown />
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => openChat({ text: active.prompt })}>
-            在对话中试试
-            <ArrowRight />
-          </Button>
-        </div>
-      </div>
-      <div
-        className="grid transition-[grid-template-rows,opacity] duration-300"
-        inert={!open}
-        style={{
-          gridTemplateRows: open ? '1fr' : '0fr',
-          opacity: open ? 1 : 0,
-          transitionTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
-        }}
-      >
-        <div className="overflow-hidden">
-          <div className="border-t border-line bg-surface p-2">
-            {others.map(({ o, i }) => (
-              <Button
-                key={o.key}
-                variant="ghost"
-                className="flex w-full items-center justify-start gap-2.5 text-left text-sm"
-                onClick={() => {
-                  setSelected(i)
-                  setOpen(false)
-                }}
-              >
-                <o.icon />
-                {o.short}
-              </Button>
-            ))}
-          </div>
-        </div>
-      </div>
-    </Card>
-  )
-}
-
-// TaskRows.tsx · list variant and expandable details. No scripted ticks,
-// progress transitions or automatic retry. Every status comes from a job.
-function TaskRows({ rows, inspect }) {
-  const [manualOpen, setManualOpen] = useState({})
-  return (
-    <Card className="flex w-full flex-col gap-0 self-start overflow-hidden">
-      {rows.map((row, i) => {
-        const open = manualOpen[row.key] ?? false
-        return (
-          <div
-            key={row.key}
-            className="self-stretch overflow-hidden border-b border-line transition-colors duration-300 last:border-0 hover:bg-inset"
-            style={{ animationDelay: i * 80 + 'ms' }}
-          >
+    <div className="ph-followup">
+      {title != null && <span>{title}</span>}
+      <div className="ph-followup-items">
+        {items.map((raw, index) => {
+          const item = typeof raw === 'string' ? { label: raw, message: raw } : raw
+          const message = item.message ?? (typeof item.label === 'string' ? item.label : String(index))
+          return (
             <Button
-              variant="ghost"
-              aria-expanded={open}
-              onClick={() => setManualOpen((current) => ({ ...current, [row.key]: !open }))}
-              className="flex h-14 w-full items-center gap-2.5 rounded-none px-3 text-left sm:h-14"
-            >
-              <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-field text-xs">
-                {row.step}
-              </span>
-              {row.private && <LockKeyhole />}
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-ink">{row.label}</span>
-              {row.own && <Badge variant="outline">我的</Badge>}
-              <span className="hidden text-[12.5px] tabular-nums text-ink-2 sm:inline">{row.amount}</span>
-              <Badge variant={row.status === 'printing' ? 'success' : 'secondary'}>
-                {jobLabels[row.status]}
-              </Badge>
-              <ChevronDown
-                className="transition-transform duration-300"
-                style={{ transform: open ? 'rotate(180deg)' : 'rotate(0)' }}
-              />
-            </Button>
-            <div
-              className="grid transition-[grid-template-rows,opacity] duration-300"
-              inert={!open}
-              style={{
-                gridTemplateRows: open ? '1fr' : '0fr',
-                opacity: open ? 1 : 0,
-                transitionTimingFunction: 'cubic-bezier(0.23,1,0.32,1)',
+              key={item.key ?? message + '-' + index}
+              type="button"
+              variant="outline"
+              aria-pressed={item.key === selected}
+              onClick={(event) => {
+                event.stopPropagation()
+                onFollowUp?.(message, item, index)
               }}
             >
-              <div className="overflow-hidden">
-                <div className="mb-3 grid grid-cols-[24px_1fr] gap-2.5 px-3">
-                  <span aria-hidden className="mx-auto h-full w-px bg-line" />
-                  <div className="flex flex-col gap-1.5">
-                    {row.details.map((d) => (
-                      <div key={d.label} className="flex items-center justify-between text-[13px]">
-                        <span className="text-ink-2">{d.label}</span>
-                        <span className="tabular-nums">{d.meta}</span>
-                      </div>
-                    ))}
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      className="mt-1 self-start"
-                      onClick={() => inspect(row.key)}
-                    >
-                      查看任务
-                      <ArrowRight />
-                    </Button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        )
-      })}
+              {item.label}
+            </Button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+// Lobe UI src/GuideCard/GuideCard.tsx
+function GuideCard({ cover, onClose, title, desc, children }) {
+  return (
+    <Card className="ph-guide" data-variant="filled">
+      {onClose && (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="ph-guide-close"
+          aria-label="收起打印灵感"
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      )}
+      {cover && (
+        <span className="ph-guide-cover" aria-hidden>
+          {cover}
+        </span>
+      )}
+      <div className="ph-guide-content">
+        {title && <h3>{title}</h3>}
+        {desc && <p>{desc}</p>}
+        {children}
+      </div>
     </Card>
   )
 }
 
-function Jobs({ active, open, go, openChat }) {
+// Beautiful UI RecommendationCard selector and draft action, now inline.
+function RecommendationCard({ openChat }) {
+  const [selected, setSelected] = useState(0)
+  const [show, setShow] = useState(true)
+  const active = ideas[selected]
+  if (!show)
+    return (
+      <div className="ph-empty-row">
+        <span>队列为空</span>
+        <Button size="sm" variant="ghost" onClick={() => setShow(true)}>
+          查看打印灵感
+          <ChevronDown />
+        </Button>
+      </div>
+    )
+  return (
+    <GuideCard
+      cover={<active.icon size={21} />}
+      title="队列为空"
+      desc={active.body}
+      onClose={() => setShow(false)}
+    >
+      <div className="ph-guide-actions">
+        <FollowUp
+          selected={active.key}
+          items={ideas.map((idea) => ({ key: idea.key, label: idea.short, message: idea.prompt }))}
+          onFollowUp={(_, __, index) => setSelected(index)}
+        />
+        <Button variant="ghost" size="sm" onClick={() => openChat({ text: active.prompt })}>
+          在对话中试试
+          <ArrowRight />
+        </Button>
+      </div>
+    </GuideCard>
+  )
+}
+
+// Lobe UI src/Accordion/Accordion.tsx
+// Lobe UI src/Accordion/atoms.tsx
+// Base UI handles keyboard navigation, panel relationships and focus.
+function Accordion({ items, multiple = true, keepMounted = false }) {
+  return (
+    <BaseUIAccordion.Root multiple={multiple} className="ph-accordion">
+      {items.map((item) => (
+        <BaseUIAccordion.Item key={item.key} value={item.key} disabled={item.disabled}>
+          <BaseUIAccordion.Header className="ph-accordion-head">
+            <BaseUIAccordion.Trigger className="ph-accordion-trigger">
+              {item.title}
+              <ChevronDown size={16} className="ph-indicator" />
+            </BaseUIAccordion.Trigger>
+            {item.action && <span className="ph-accordion-action">{item.action}</span>}
+          </BaseUIAccordion.Header>
+          <BaseUIAccordion.Panel className="ph-panel" keepMounted={keepMounted}>
+            <div className="ph-panel-content">{item.children}</div>
+          </BaseUIAccordion.Panel>
+        </BaseUIAccordion.Item>
+      ))}
+    </BaseUIAccordion.Root>
+  )
+}
+
+// Beautiful UI TaskRows list, each job is an independently expandable item.
+function TaskRows({ rows, inspect }) {
+  const items = rows.map((row) => ({
+    key: row.key,
+    title: (
+      <>
+        <span className="ph-position">{row.step}</span>
+        <span className="ph-job">
+          <span className="ph-job-title">
+            {row.private && <LockKeyhole size={14} aria-label="私密任务" />}
+            <span className="truncate" title={row.label}>
+              {row.label}
+            </span>
+            {row.own && <Badge variant="outline">我的</Badge>}
+          </span>
+          <span className="ph-job-time">{row.amount}</span>
+        </span>
+        <Badge variant={row.status === 'printing' ? 'success' : 'secondary'}>{jobLabels[row.status]}</Badge>
+      </>
+    ),
+    action: (
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={'查看任务 ' + row.label}
+        onClick={() => inspect(row.key)}
+      >
+        <ArrowUpRight />
+      </Button>
+    ),
+    children: (
+      <dl>
+        {row.details.map((d) => (
+          <div key={d.label}>
+            <dt>{d.label}</dt>
+            <dd>{d.meta}</dd>
+          </div>
+        ))}
+      </dl>
+    ),
+  }))
+  return (
+    <Card className="ph-jobs">
+      <Accordion items={items} keepMounted />
+    </Card>
+  )
+}
+
+function Jobs({ active, open, go, openChat, turnaroundMin }) {
   const rows = active.slice(0, 3).map((j) => ({
     key: j.id,
     step: j.position,
@@ -434,17 +585,21 @@ function Jobs({ active, open, go, openChat }) {
             : formatTime(j.durationMin),
     details: [
       { label: '预计用时', meta: formatTime(j.durationMin) },
+      ...(turnaroundMin > 0 ? [{ label: '清台预留', meta: formatTime(turnaroundMin) }] : []),
       ...(['printing', 'paused'].includes(j.status)
         ? [{ label: '剩余用时', meta: formatTime(j.remainingMin) }]
         : j.status === 'awaiting_clear'
           ? [{ label: '下一步', meta: '取件并清台' }]
-          : [{ label: '前方队列估时', meta: formatTime(j.waitMin) }]),
+          : [{ label: '前方工作量', meta: j.waitMin === 0 ? '队首 · 前方无任务' : formatTime(j.waitMin) }]),
     ],
   }))
   return (
     <section>
       <div className="ph-rowhead">
-        <h2>打印队列</h2>
+        <h2>
+          <ListOrdered />
+          打印队列
+        </h2>
         <Button variant="ghost" size="sm" onClick={go}>
           全部任务
           <ArrowUpRight />
@@ -456,10 +611,50 @@ function Jobs({ active, open, go, openChat }) {
 }
 
 const shelfModes = [
-  { value: 'stock', label: '在库' },
+  { value: 'stock', label: '库存' },
   { value: 'live', label: '机上' },
   { value: 'manual', label: '手动登记' },
 ]
+
+// Lobe UI src/EntityCard/EntityCard.tsx
+// Horizontal image slot with coss tags and actions. No external links or ratings.
+function EntityCard({ image, subtitle, badge, title, description, actions, onAction }) {
+  const shownActions = (actions ?? []).slice(0, 3)
+  function runAction(action, index, event) {
+    event.stopPropagation()
+    if (action.onClick) action.onClick(event)
+    else onAction?.(action, index)
+  }
+  return (
+    <div data-layout="horizontal" className="ph-entity">
+      {image != null && <div className="ph-entity-image">{image}</div>}
+      <div className="ph-entity-body">
+        {(subtitle != null || badge != null) && (
+          <div className="ph-entity-head">
+            {subtitle != null && <span>{subtitle}</span>}
+            {badge && <Badge variant={badge.color ?? 'secondary'}>{badge.label}</Badge>}
+          </div>
+        )}
+        <strong>{title}</strong>
+        {description != null && <span>{description}</span>}
+        {shownActions.length > 0 && (
+          <div className="ph-entity-actions">
+            {shownActions.map((action, index) => (
+              <Button
+                key={action.key ?? index}
+                size="sm"
+                variant={action.variant ?? 'outline'}
+                onClick={(event) => runAction(action, index, event)}
+              >
+                {action.label}
+              </Button>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
 
 // InsightCards.tsx → AllocationCard. Keep the selected segment, segmented
 // bar, legend and detail area. Use mass rather than price. A minimum hit
@@ -469,56 +664,66 @@ function AllocationCard({ segments, select, bySlot }) {
   const active = segments.find((s) => s.name === selected && s.id) ?? segments.find((s) => s.id)
   return (
     <>
-      <div className="ph-segments mt-4 flex gap-1" role="group" aria-label="选择耗材颜色">
-        {segments.map((s) => (
-          <Button
-            key={s.name}
-            variant="ghost"
-            size="icon"
-            disabled={!s.id}
-            aria-pressed={active === s}
-            aria-label={s.label}
-            title={s.label + (s.id ? ' · ' + s.amount : '')}
-            onClick={() => setSelected(s.name)}
-            className="relative h-full overflow-hidden rounded-full transition-[opacity,transform,box-shadow] duration-300 active:scale-[0.98]"
-            style={{
-              flexGrow: bySlot ? 1 : s.grams,
-              background: s.hex,
-              opacity: active && active !== s ? 0.86 : 1,
-              transitionTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
-            }}
-          >
-            <span
-              className="absolute inset-y-1 left-1 rounded-full bg-white/25 transition-[width,opacity] duration-500"
-              style={{ width: active === s ? 'calc(100% - 8px)' : '0%', opacity: active === s ? 1 : 0 }}
-            />
-            {active === s && <Check className="relative rounded-full bg-white p-0.5 text-black" />}
-          </Button>
-        ))}
-      </div>
-      {active ? (
-        <div className="ph-legend mt-auto flex min-w-0 items-center justify-between gap-2 pt-4">
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 text-sm font-medium text-ink">
+      {(segments.length > 1 || bySlot) && (
+        <div className="ph-segments mt-4 flex gap-1" role="group" aria-label="选择耗材颜色">
+          {segments.map((s) => (
+            <Button
+              key={s.name}
+              variant="ghost"
+              size="icon"
+              disabled={!s.id}
+              aria-pressed={active === s}
+              aria-label={s.label + (s.notice ? ' · ' + s.notice : '')}
+              title={s.label + (s.id ? ' · ' + s.amount + (s.notice ? ' · ' + s.notice : '') : '')}
+              onClick={() => setSelected(s.name)}
+              className="relative h-full overflow-hidden rounded-full transition-[opacity,transform,box-shadow] duration-300 active:scale-[0.98]"
+              style={{
+                flexGrow: bySlot ? 1 : s.grams,
+                background: s.hex,
+                opacity: active && active !== s ? 0.86 : 1,
+                transitionTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
+              }}
+            >
               <span
-                className="size-2.5 shrink-0 rounded-full border border-black/10"
-                style={{ background: active.hex }}
+                className="absolute inset-y-1 left-1 rounded-full bg-white/25 transition-[width,opacity] duration-500"
+                style={{ width: active === s ? 'calc(100% - 8px)' : '0%', opacity: active === s ? 1 : 0 }}
               />
-              <span className="truncate" title={active.label}>
-                {active.label}
-              </span>
-            </div>
-            <span className="mt-1 block text-[13px] tabular-nums text-ink-2">
-              {active.amount} · {active.diameter} mm
-            </span>
-          </div>
-          {active.available && (
-            <Button size="sm" variant="outline" onClick={() => select(active.id)}>
-              用此材料
-              <ArrowRight />
+              {active === s &&
+                (s.verified && s.available ? (
+                  <Check className="relative rounded-full bg-white p-0.5 text-black" />
+                ) : (
+                  <Clock3 className="relative rounded-full bg-white text-black" />
+                ))}
             </Button>
-          )}
+          ))}
         </div>
+      )}
+      {active ? (
+        <EntityCard
+          image={<span className="ph-reel" aria-hidden style={{ '--spool': active.hex }} />}
+          badge={active.notice ? { label: active.notice, color: 'warning' } : null}
+          title={active.label}
+          subtitle={active.amount + ' · ' + active.diameter + ' mm'}
+          description={
+            active.available && !active.verified ? '数量为预估，需机主验收并装料后才能打印。' : null
+          }
+          actions={
+            active.available
+              ? [
+                  {
+                    key: active.id,
+                    label: (
+                      <>
+                        {active.verified ? '用此材料' : '预选材料'}
+                        <ArrowRight />
+                      </>
+                    ),
+                  },
+                ]
+              : []
+          }
+          onAction={(action) => select(action.key)}
+        />
       ) : (
         <p className="mt-2 text-sm text-ink-2">料槽尚未匹配库存。</p>
       )}
@@ -526,7 +731,7 @@ function AllocationCard({ segments, select, bySlot }) {
   )
 }
 
-function Shelf({ data, select, go }) {
+function Shelf({ data, select, go, admin }) {
   const [mode, change] = useState('stock')
   const { materials = [], manualSlots = [], liveSlots = [], connected, printer } = data
   const bySlot = mode !== 'stock'
@@ -538,27 +743,34 @@ function Shelf({ data, select, go }) {
     ...m,
     name: m.slot ?? m.id,
     amount: m.id ? quantity(m) : '',
+    notice: !m.id ? '' : !m.available ? '暂不可选' : !m.verified ? '待验收' : '',
     label: (m.slot ? '槽 ' + m.slot + ' · ' : '') + (m.id ? fullName(m) : '未匹配库存'),
   }))
   const empty = !connected
-    ? '尚未连接库存。'
+    ? '库存未连接，暂时无法确认可用材料。'
     : mode === 'live'
       ? printer?.connected
         ? '设备尚未上报料槽。'
         : '设备未连接，实际装载未知。'
       : mode === 'manual'
         ? '机主暂未登记料槽。'
-        : '暂无可选耗材。'
+        : admin
+          ? '尚无可用耗材，登记后即可供成员选择。'
+          : '暂无可用耗材，仍可上传模型，等机主补料后再排队。'
   return (
     <Card className="ph-shelf" render={<section aria-label="可选耗材" />}>
       <div className="ph-rowhead">
-        <h2>可选耗材</h2>
+        <h2>
+          <Spool />
+          可选耗材
+        </h2>
         <Button variant="ghost" size="sm" onClick={go}>
           材料与工具
           <ArrowUpRight />
         </Button>
       </div>
       <SegmentedControl
+        fullWidth
         size="sm"
         className="mt-2"
         aria-label="耗材来源"
@@ -572,13 +784,19 @@ function Shelf({ data, select, go }) {
         <Empty className="gap-2 px-0 py-4 md:py-4">
           <EmptyMedia>{mode === 'live' ? <CloudOff /> : <Layers3 />}</EmptyMedia>
           <EmptyDescription>{empty}</EmptyDescription>
+          {admin && (
+            <Button variant="outline" size="sm" onClick={go}>
+              {bySlot ? '核对料槽' : '管理库存'}
+              <ArrowRight />
+            </Button>
+          )}
         </Empty>
       )}
     </Card>
   )
 }
 
-export default function Home({ data, navigate, initial, setInitial }) {
+export default function Home({ data, navigate, initial, setInitial, api, user }) {
   const { printer = {}, materials = [], jobs = [], waitMin } = data
   const profile = deviceProfile(data.catalog, printer)
   const active = jobs.filter((j) => j.position != null && Object.hasOwn(jobLabels, j.status))
@@ -599,12 +817,12 @@ export default function Home({ data, navigate, initial, setInitial }) {
   }
   return (
     <div className="ph bui-theme">
-      <QuickChat open={openChat} navigate={navigate} />
+      <QuickChat open={openChat} navigate={navigate} api={api} setInitial={setInitial} />
       <div className="ph-summary">
         <Device {...{ profile, printer, materials, active, waitMin, navigate }} />
-        <Shelf {...{ data, select }} go={() => navigate('materials')} />
+        <Shelf {...{ data, select }} admin={user?.role === 'admin'} go={() => navigate('materials')} />
       </div>
-      <Jobs {...{ active, open, openChat }} go={() => navigate('queue')} />
+      <Jobs {...{ active, open, openChat }} turnaroundMin={data.turnaroundMin} go={() => navigate('queue')} />
     </div>
   )
 }

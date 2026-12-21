@@ -1,49 +1,164 @@
+/* Lobe UI src/ReceiptCard/style.ts */
 .studio-receipt {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  padding: 16px;
-  border-radius: 14px;
+  container: receipt / inline-size;
+  inline-size: 100%;
+  min-inline-size: 0;
   border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-.studio-receipt .studio-top,
-.studio-receipt label,
-.studio-receipt .studio-warning,
-.studio-top > span {
+.studio-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-.studio-top {
-  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 12px;
+  padding: 16px 16px 12px;
 }
-.studio-receipt label {
+.studio-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+}
+.studio-header-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-inline-size: 0;
+}
+.studio-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.studio-title strong {
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: normal;
+}
+.studio-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 36px;
+  block-size: 36px;
+  border-radius: 10px;
+  background: var(--soft);
+  color: var(--muted);
+}
+.studio-meta,
+.studio-items [role='status'] {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.6;
+}
+.studio-rule {
+  block-size: 1px;
+  background: var(--line);
+}
+.studio-items,
+.studio-totals {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.studio-dashed {
+  margin-inline: 16px;
+  border-block-start: 1px dashed var(--control-line);
+}
+.studio-totals {
+  gap: 6px;
+  font-size: 13px;
+}
+.studio-row,
+.studio-total {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.studio-row > span:first-child {
+  color: var(--muted);
+}
+.studio-row > span:last-child,
+.studio-total strong {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.studio-total {
+  border-block-start: 1px solid var(--line);
+  margin-block-start: 6px;
+  padding-block-start: 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.studio-total strong {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.studio-footer {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  background: var(--soft);
+  border-block-start: 1px solid var(--line);
+  border-radius: 0 0 16px 16px;
+}
+.studio-footer label {
   cursor: pointer;
+  line-height: 1.55;
+  font-size: 13px;
+  flex: 1 1 225px;
 }
-.studio-top > span {
-  color: var(--green);
-}
-.studio-receipt [role='status']:empty {
-  display: none;
-}
-.studio-receipt [role='status'],
-.studio-receipt > span,
-.studio-receipt > small {
+.studio-footer small {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  flex-basis: 100%;
   font-size: 12px;
   color: var(--muted);
 }
-.studio-receipt .studio-warning {
-  background: var(--orange-tint);
-  border-radius: 10px;
-  padding: 10px 12px;
-  align-items: flex-start;
+.studio-footer small svg {
+  flex: none;
+  margin-block-start: 2px;
 }
-.studio-warning svg {
-  flex-shrink: 0;
-  margin-top: 2px;
+@container receipt (max-width:430px) {
+  .studio-header button span {
+    display: none;
+  }
+  .studio-header button {
+    min-width: 38px;
+  }
+  .studio-footer [data-slot='button'] {
+    width: 100%;
+  }
+  .studio-footer label {
+    flex-basis: 100%;
+  }
+  .studio-items,
+  .studio-header,
+  .studio-footer,
+  .studio-totals {
+    padding-inline: 12px;
+  }
+}
+@container receipt (max-width:305px) {
+  .studio-icon {
+    display: none;
+  }
+  .studio-row {
+    flex-wrap: wrap;
+    gap: 3px;
+  }
 }
 .studio-receipt table {
   font-size: 12px;
@@ -59,4 +174,26 @@
 .studio-receipt [data-slot='button'] {
   min-height: 34px;
   white-space: normal;
+}
+
+@media (pointer: coarse) {
+  .studio-receipt [data-slot='button'] {
+    min-height: 40px;
+  }
+}
+/* Beautiful UI ApprovalExpired.tsx, scoped to the real receipt's recovery card. */
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes pq-approval-expired-in {
+    from {
+      opacity: 0;
+      transform: translateY(3px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .studio-receipt .p-approval-expired-in {
+    animation: pq-approval-expired-in 220ms cubic-bezier(0.23, 1, 0.32, 1) both;
+  }
 }

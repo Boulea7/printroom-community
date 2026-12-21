@@ -13,17 +13,20 @@
 }
 .ph [data-slot='card'] {
   border-color: var(--line);
+  border-radius: 20px;
+  box-shadow: 0 2px 6px #00000004;
 }
 .ph-start {
   width: min(100%, 750px);
-  margin: clamp(18px, 4vh, 58px) auto 10px;
+  margin: clamp(14px, 3vh, 48px) auto 4px;
 }
 .ph-start h1 {
+  position: relative;
   margin: 0 0 25px;
   font-size: clamp(25px, 3vw, 34px);
   text-align: center;
-  font-weight: 590;
-  letter-spacing: -0.04em;
+  font-weight: 600;
+  letter-spacing: -0.025em;
 }
 .ph .ph-entry {
   padding: 14px 15px 12px;
@@ -76,8 +79,18 @@
   background: var(--soft);
   font-size: 13px;
 }
+.ph-entry .ph-assistant {
+  padding-inline: 2px 10px;
+  height: 40px;
+  gap: 5px;
+}
+.ph-assistant > span {
+  display: inline-flex;
+  align-items: center;
+}
 .ph-shortcuts {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
   margin-top: 17px;
@@ -103,10 +116,11 @@
 }
 .ph-machine h2 {
   overflow-wrap: anywhere;
-  font-size: 23px;
+  font-size: 22px;
+  font-weight: 600;
   line-height: 1.25;
   margin: 12px 0 5px;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.025em;
 }
 .ph-spec {
   display: flex;
@@ -156,7 +170,16 @@
   justify-content: space-between;
   margin-bottom: 10px;
 }
+.ph-rowhead h2 svg {
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+  stroke-width: 1.7;
+}
 .ph-rowhead h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 17px;
   letter-spacing: -0.02em;
   font-weight: 570;
@@ -201,20 +224,258 @@
 .ph-segments button::after {
   display: none;
 }
-.ph-tip-icon {
+/* Lobe UI src/GuideCard/style.ts */
+.ph .ph-guide,
+.ph-empty-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  position: relative;
+  padding-inline: 18px;
+  overflow: hidden;
+  background-image: linear-gradient(transparent, var(--soft));
+}
+.ph-empty-row {
+  justify-content: space-between;
+  padding: 12px 16px;
+  font-size: 14px;
+  border-radius: 16px;
+}
+.ph-guide-cover {
+  align-self: flex-start;
+  margin-top: 16px;
   display: grid;
   place-items: center;
   color: var(--orange);
-  background: var(--soft);
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   flex: none;
-  border-radius: 13px;
+  border-radius: 12px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
-.ph-tip-actions {
+.ph-guide .ph-guide-close {
+  position: absolute;
+  inset-block-start: 8px;
+  inset-inline-end: 8px;
+  color: var(--muted);
+}
+.ph-guide-content,
+.ph-followup {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 8px;
+}
+.ph-guide-content {
+  padding: 16px;
+  flex: 1;
+}
+.ph-guide-content h3 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.ph-guide-content p {
+  font-size: 14px;
+  color: var(--muted);
+}
+/* Lobe UI src/FollowUp/style.ts */
+.ph-guide-actions,
+.ph-followup-items {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 8px;
+}
+.ph-guide-actions {
+  margin-top: 6px;
+  justify-content: space-between;
+}
+.ph-followup-items button {
+  border-radius: 9999px;
+  padding: 4px 12px;
+  font-size: 13px;
+  transition:
+    background-color 150ms,
+    border-color 150ms;
+}
+.ph-followup-items button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--bg);
+  border-color: transparent;
+}
+/* Lobe UI src/EntityCard/style.ts */
+.ph-entity {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  max-width: 100%;
+  padding-top: 16px;
+}
+.ph-entity-image {
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.ph-reel {
+  display: block;
+  width: clamp(52px, 9cqw, 84px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background:
+    radial-gradient(
+      circle,
+      var(--soft) 13%,
+      #8888 14%,
+      #9993 17%,
+      #6665 19%,
+      transparent 20% 61%,
+      #8884 62%,
+      transparent 65%
+    ),
+    repeating-radial-gradient(circle, transparent 0 1.5px, #8882 2px 2.5px),
+    conic-gradient(from 25deg, #1111, #fff4, #1111, #fff3, #1111), var(--spool, var(--soft));
+  box-shadow:
+    inset 0 0 0 1px #8884,
+    inset 0 0 0 3px #8882,
+    0 3px 5px #0001;
+}
+.ph-entity-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+.ph-entity-body strong {
+  font-size: 16px;
+  color: var(--text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.ph-entity-head,
+.ph-entity-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.ph-entity-head {
+  font-variant-numeric: tabular-nums;
+}
+.ph-entity-actions {
+  margin-top: 6px;
+}
+/* Lobe UI src/Accordion/style.ts */
+.ph-jobs {
+  overflow: hidden;
+}
+.ph-accordion > div + div {
+  border-top: 1px solid var(--line);
+}
+.ph-accordion-head,
+.ph-accordion-trigger,
+.ph-job,
+.ph-job-title,
+.ph-panel-content dl div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+.ph-accordion-head {
+  padding: 0 10px;
+  gap: 4px;
+  transition: background-color 150ms;
+}
+.ph-accordion-head:is(:hover, :focus-within) {
+  background: var(--soft);
+}
+.ph-accordion-trigger {
+  flex: 1;
+  cursor: pointer;
+  padding: 14px 6px;
+  font-size: 14px;
+  text-align: start;
+}
+.ph-accordion-trigger:focus-visible {
+  outline: 2px solid var(--orange);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+.ph-accordion-action,
+.ph-indicator {
+  color: var(--muted);
+  flex: none;
+  transition: transform 200ms ease-out;
+}
+.ph-accordion-trigger[data-panel-open] .ph-indicator {
+  transform: rotate(180deg);
+}
+.ph-position {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  font-size: 12px;
+  background: var(--soft);
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.ph-job {
+  flex: 1;
+  justify-content: space-between;
+}
+.ph-job-title {
+  font-weight: 550;
+  gap: 7px;
+}
+.ph-job-title svg {
+  flex: none;
+  color: var(--muted);
+}
+.ph-job-time {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.ph-panel {
+  height: var(--accordion-panel-height);
+  overflow: hidden;
+  transition: height 200ms ease-out;
+}
+.ph-panel:is([data-starting-style], [data-ending-style]) {
+  height: 0;
+}
+.ph-panel-content {
+  padding: 0 16px 14px 52px;
+  transition:
+    opacity 200ms ease-out,
+    translate 200ms ease-out;
+}
+.ph-panel[data-starting-style] .ph-panel-content {
+  opacity: 0;
+  translate: 0 6px;
+}
+.ph-panel[data-ending-style] .ph-panel-content {
+  opacity: 0;
+  translate: 0 -6px;
+}
+.ph-panel-content dl {
+  display: flex;
+  gap: 8px 28px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.ph-panel-content dt {
+  color: var(--muted);
 }
 @container (max-width:760px) {
   .ph-summary {
@@ -224,6 +485,7 @@
     margin-top: 14px;
   }
   .ph-start h1 {
+    position: relative;
     margin-bottom: 18px;
   }
   .ph-summary .ph-device,
@@ -240,31 +502,69 @@
     height: 150px;
     margin-right: -3px;
   }
-  .ph-tip > div:first-child {
-    flex-wrap: wrap;
+}
+@container (max-width:550px) {
+  .ph-job {
+    flex-direction: column;
+    gap: 2px;
+    align-items: stretch;
+  }
+  .ph-panel-content dl {
+    display: grid;
+  }
+  .ph-panel-content dl div {
+    justify-content: space-between;
+  }
+  .ph .ph-guide {
+    padding-inline: 14px;
+  }
+  .ph-guide-cover {
+    display: none;
+  }
+  .ph-guide-content {
+    padding: 14px 0;
+  }
+  .ph-guide-actions {
     gap: 12px;
   }
-  .ph-tip-actions {
-    width: 100%;
-    justify-content: flex-end;
+  .ph-followup-items button {
+    min-height: 36px;
+    padding-inline: 9px;
+  }
+  .ph-guide-actions > button {
+    margin-left: auto;
   }
 }
 @container (max-width:400px) {
+  .ph-shortcuts {
+    gap: 5px;
+  }
+  .ph-shortcuts button {
+    padding-inline: 8px;
+    gap: 5px;
+    min-height: 42px;
+  }
+  .ph-entry .ph-assistant {
+    padding-inline: 0 5px;
+  }
   .ph-entry [data-slot='composer-toolbar'] {
     gap: 4px;
   }
+
   .ph-figures {
-    gap: 20px;
+    gap: 12px;
   }
   .ph-segments button {
     height: 36px;
   }
-  .ph-tip .ph-tip-actions {
-    gap: 0;
-    flex-wrap: wrap;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
+  .ph-start h1 > span:first-child {
+    opacity: 1;
+  }
+  .ph-start h1 > [aria-hidden] {
+    display: none;
+  }
   .ph * {
     animation: none !important;
     transition: none !important;

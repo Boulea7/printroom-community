@@ -1,5 +1,6 @@
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from '../upstream/coss/ui/collapsible'
 import { useState } from 'react'
+import { Badge } from '../upstream/affect/badge'
 import { Button } from '../upstream/beautiful/raw/components/atoms/Button'
 import { ArrowRight, ArrowUpRight, ChevronRight, MessageCircle } from 'lucide-react'
 import { SegmentedControl } from '../ui/SegmentedControl'
@@ -101,18 +102,24 @@ export default function QuickPick({ data, term, go, device }) {
                   </div>
                 </CollapsiblePanel>
               </Collapsible>
-              {stock.length && supported ? (
+              {data?.connected && stock.length && supported ? (
                 <Button
                   className="btn sm"
-                  onClick={() => go(['', 'materials', { materialQuery: stock[0].material }])}
+                  onClick={() =>
+                    go([
+                      '',
+                      'materials',
+                      { materialQuery: '', materialSeries: stock[0].material, materialDiameter: f.diameter },
+                    ])
+                  }
                 >
                   查看 {stock.length} 款{stock.every((m) => m.verified) ? '在库' : ' · 含待核对'}
                   <ArrowRight />
                 </Button>
               ) : (
-                <span className="guide-stock">
+                <Badge className="guide-stock" tone={!supported ? 'warning' : 'neutral'}>
                   {!supported ? '需确认机型' : data?.connected ? '暂无匹配库存' : '库存待确认'}
-                </span>
+                </Badge>
               )}
             </div>
           )

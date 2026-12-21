@@ -1,10 +1,43 @@
 import './SearchField.css'
 // Beautiful UI SearchList · controlled input row · https://www.beautifului.dev/r/search-list.json · MIT, see ../ui/LICENSE.beautiful-ui
-import { useRef } from 'react'
+// Lobe UI src/SearchBar/SearchBar.tsx · MIT, see ../upstream/lobe/LICENSE
+import { Kbd } from '../upstream/affect/kbd'
+import { useEffect, useRef, useState } from 'react'
 import { Input } from '../upstream/coss/ui/input'
-import { Button } from '../upstream/beautiful/raw/components/atoms/Button'
-export function SearchField({ query, setQuery, labels, maxLength = 100, className = '' }) {
-  const ref = useRef(null)
+import { IconButton } from '../upstream/affect/icon-button'
+import { X } from 'lucide-react'
+export function SearchField({ query, setQuery, labels, maxLength = 100, className = '', onSearch }) {
+  const inputReference = useRef(null)
+  const [showTag, setShowTag] = useState(true)
+  const handleFocus = () => setShowTag(false)
+  const handleBlur = () => setShowTag(true)
+  const handleChange = (event) => setQuery(event.target.value)
+  useEffect(() => {
+    function focusSearch(e) {
+      if (
+        e.key !== '/' ||
+        e.metaKey ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.repeat
+      )
+        return
+      if (
+        e.target?.isContentEditable ||
+        e.target?.closest?.('input,textarea,select,[role=combobox],[role=dialog],[role=listbox],[role=menu]')
+      )
+        return
+      if (document.querySelector('[aria-modal=true]') || !inputReference.current?.getClientRects().length)
+        return
+      e.preventDefault()
+      inputReference.current.focus()
+      inputReference.current.select()
+    }
+    document.addEventListener('keydown', focusSearch)
+    return () => document.removeEventListener('keydown', focusSearch)
+  }, [])
   return (
     <div
       className={
@@ -26,48 +59,40 @@ export function SearchField({ query, setQuery, labels, maxLength = 100, classNam
         <path d="M21 21l-4.3-4.3" />
       </svg>
       <Input
-        ref={ref}
+        ref={inputReference}
+        aria-keyshortcuts="/"
+        onBlur={handleBlur}
+        onFocus={handleFocus}
         type="search"
         unstyled
         maxLength={maxLength}
         onKeyDown={(e) => {
-          if (e.key === 'Escape' && query) {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing && onSearch) {
+            e.preventDefault()
+            onSearch(query)
+          }
+          if (e.key === 'Escape' && query && !e.nativeEvent.isComposing) {
             e.preventDefault()
             setQuery('')
           }
         }}
         value={query}
-        onChange={(event) => setQuery(event.target.value)}
+        onChange={handleChange}
         placeholder={labels.placeholder}
         aria-label={labels.ariaLabel}
         className="min-w-0 flex-1 bg-transparent text-[13px] text-ink outline-none placeholder:text-ink-3"
       />
+      {showTag && !query && <Kbd keys="/" aria-hidden className="pr-search-shortcut" />}
       {query && (
-        <Button
-          variant="quiet"
-          size="xs"
-          aria-label="清空搜索"
-          type="button"
+        <IconButton
+          label="清空搜索"
+          icon={<X size={14} />}
+          size="sm"
           onClick={() => {
             setQuery('')
-            ref.current?.focus()
+            inputReference.current?.focus()
           }}
-          className="flex size-6 p-0 items-center justify-center rounded-full text-ink-3
-                transition-colors duration-100 hover:bg-line/70 hover:text-ink"
-          style={{ animation: 'fade-in 150ms ease-out both' }}
-        >
-          <svg
-            width="11"
-            height="11"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-          >
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-        </Button>
+        />
       )}
     </div>
   )

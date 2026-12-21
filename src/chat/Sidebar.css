@@ -129,7 +129,7 @@
 .chat-rail .chat-rail-scroll:hover {
   scrollbar-color: var(--line) transparent;
 }
-.chat-rail .chat-rail-scroll section + section {
+.chat-rail .chat-rail-scroll [data-slot='collapsible'] + [data-slot='collapsible'] {
   margin-top: 14px;
 }
 .chat-rail .chat-rail-scroll h3 {
@@ -143,16 +143,16 @@
   line-height: 1.6;
   margin-top: 10px;
 }
-.chat-rail .chat-recent[data-active='true'] {
-  background: var(--rail-hover);
-}
 .chat-rail .chat-recent .chat-pick {
   min-width: 0;
   flex: 1;
   height: 100%;
   font-weight: 400;
   text-align: left;
-  padding: 0 0 0 9px;
+  min-height: inherit;
+  padding: 0 40px 0 11px;
+  color: var(--text);
+  font-size: 14px;
 }
 .chat-rail .chat-pick span {
   font-weight: 400;
@@ -168,7 +168,7 @@
 .chat-rail .chat-more svg {
   width: 16px;
 }
-.chat-rail .chat-recent:is(:hover, :focus-within, [data-active='true']) .chat-more,
+.chat-rail .chat-recent:is(:hover, :focus-within) .chat-more,
 .chat-rail .chat-more[data-popup-open] {
   opacity: 1;
 }
@@ -234,5 +234,106 @@
   .chat-rail-drawer {
     transition: none !important;
     animation: none !important;
+  }
+}
+
+.chat-rail .chat-group-label {
+  width: calc(100% - 16px);
+  margin: 0 8px 4px;
+  padding: 0 10px;
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.chat-rail .chat-group-label svg {
+  width: 13px;
+  height: 13px;
+  color: inherit;
+}
+.chat-rail .chat-group-label svg:last-child {
+  margin-inline-start: auto;
+  transition: transform 0.18s ease;
+}
+.chat-rail .chat-group-label[aria-expanded='true'] svg:last-child {
+  transform: rotate(90deg);
+}
+.chat-rail-menu [data-slot='menu-shortcut'] {
+  font-size: 11px;
+  color: var(--muted);
+  margin-inline-start: auto;
+}
+@media (hover: hover) {
+  .chat-rail .chat-group-label[aria-expanded='true']:not(:hover, :focus-visible) svg:last-child {
+    opacity: 0;
+  }
+  .chat-rail .chat-group-label:hover {
+    color: var(--text);
+  }
+}
+
+/* Lobe UI src/List/style.ts · MIT · compact list and trailing actions. */
+.chat-rail .chat-row-body {
+  display: flex;
+  flex: 1 1 0%;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
+}
+.chat-rail .chat-row-actions {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  position: absolute;
+  inset-inline-end: 1px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+}
+.chat-rail .chat-row-actions[data-show='true'] .chat-more {
+  opacity: 1;
+}
+.chat-rail .chat-recent[data-active='true'] {
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+.chat-rail .chat-recent[data-active='true'] .chat-row-body span {
+  font-weight: 520;
+}
+.chat-rail button.sidebar-row > .sidebar-copy:nth-child(2),
+.chat-rail button.sidebar-workspace-control .sidebar-copy {
+  color: var(--text);
+  font-weight: 480;
+}
+.chat-rail .sidebar-row .chat-hotkey,
+.chat-hotkey.ui-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.chat-rail .sidebar-row .chat-hotkey {
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding-inline: 1px;
+}
+.chat-hotkey.ui-kbd span {
+  display: inline-flex;
+  align-items: center;
+}
+.chat-hotkey.ui-kbd svg {
+  width: 12px;
+  height: 12px;
+  color: inherit;
+  stroke-width: 1.8;
+}
+@media (pointer: coarse) {
+  .chat-rail .chat-recent .chat-pick {
+    padding-inline-end: 49px;
   }
 }

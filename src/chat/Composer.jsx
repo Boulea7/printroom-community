@@ -11,30 +11,40 @@ import {
   Box,
   Check,
   ChevronRight,
-  FileBox,
+  AtSign,
   Mic,
   Paperclip,
-  Plus,
+  Files,
   Search,
   Slash,
   Square,
   X,
 } from 'lucide-react'
-import { ChatComposer } from '../upstream/beautiful/Chat'
+import { ChatComposer, LiveText } from '../upstream/beautiful/Chat'
 import { Button } from '../upstream/coss/ui/button'
 import { Input } from '../upstream/coss/ui/input'
-import { Spinner } from '../upstream/coss/ui/spinner'
+import {
+  AttachmentChip,
+  ActionIconGroup,
+  FileTypeIcon,
+  UploadInput,
+  AttachmentTrigger,
+  UploadButton,
+  parseToken,
+  summary,
+  useAttachmentPreview,
+} from './AttachmentPromptBar'
 import { TooltipIconButton } from '../ui/ChatParts'
 import './Composer.css'
 
 const MAX_LENGTH = 2000
-const accept = '.stl,.obj,.3mf'
 
 // The assistant-ui trigger registry manages focus, keyboard
 // navigation, listbox aria attributes, trigger replacement and IME composition.
 function matchSlash(text, char, cursor) {
-  return cursor === text.length && /^\/[^/\s]*$/.test(text)
-    ? { query: text.slice(1), offset: 0, endOffset: cursor }
+  const token = parseToken(text)
+  return cursor === text.length && token?.kind === 'slash' && token.start === 0
+    ? { query: token.query, offset: 0, endOffset: cursor }
     : null
 }
 function QuickCommands({ chat }) {
@@ -87,12 +97,12 @@ function QuickCommands({ chat }) {
 // Restrict file lookups to a trailing @query, to avoid treating an e-mail
 // address, a pasted link or a literal mention inside a draft as a model.
 function matchModel(text, char, cursor) {
-  const match = /(?:^|\s)@([^@\s]*)$/.exec(text)
-  return match && cursor === text.length
-    ? { offset: cursor - match[1].length - 1, endOffset: cursor, query: match[1] }
+  const token = parseToken(text)
+  return token?.kind === 'at' && cursor === text.length
+    ? { offset: token.start, endOffset: cursor, query: token.query }
     : null
 }
-function ModelMentions({ chat }) {
+function ModelMentions({ chat, chooseModel }) {
   const aui = useAui()
   const adapter = useMemo(
     () => ({
@@ -102,7 +112,7 @@ function ModelMentions({ chat }) {
         chat.models
           .filter((m) => m.name.toLowerCase().includes(query.toLowerCase()))
           .slice(0, 12)
-          .map((m) => ({ type: 'model', id: m.id, label: m.name, description: m.format.toUpperCase() })),
+          .map((m) => ({ type: 'model', id: m.id, label: m.name, description: summary(m) })),
     }),
     [chat.models],
   )
@@ -118,7 +128,7 @@ function ModelMentions({ chat }) {
         removeOnExecute
         onExecute={(item) => {
           const model = chat.models.find((m) => m.id === item.id)
-          if (model) chat.attach(model)
+          if (model) chooseModel(model)
           chat.setText(aui.composer.getState().text)
           chat.composer.current?.focus()
         }}
@@ -128,13 +138,13 @@ function ModelMentions({ chat }) {
           items.length ? (
             items.map((item, index) => (
               <C.TriggerPopoverItem key={item.id} item={item} index={index} className="pc2-item pc2-mention">
-                <FileBox />
+                <FileTypeIcon name={item.label} size={24} />
                 <span>{item.label}</span>
                 <small>{item.description}</small>
               </C.TriggerPopoverItem>
             ))
           ) : (
-            <p>没有匹配的模型，点击加号上传。</p>
+            <p>没有匹配的模型，请先上传文件。</p>
           )
         }
       </C.TriggerPopoverItems>
@@ -142,7 +152,7 @@ function ModelMentions({ chat }) {
   )
 }
 
-function AttachMenu({ chat, disabled }) {
+function AttachMenu({ chat, disabled, chooseModel }) {
   const upload = useRef(null)
   const [query, setQuery] = useState('')
   const [library, setLibrary] = useState(false)
@@ -150,42 +160,27 @@ function AttachMenu({ chat, disabled }) {
     (item.name + ' ' + item.format).toLowerCase().includes(query.trim().toLowerCase()),
   )
   function choose(model) {
-    chat.attach(model)
+    chooseModel(model)
     setLibrary(false)
     requestAnimationFrame(() => chat.composer.current?.focus())
   }
   return (
     <>
-      <Input
-        unstyled
-        nativeInput
+      <UploadInput
+        inputRef={upload}
         className="pc2-file-picker"
-        type="file"
-        ref={upload}
-        accept={accept}
+        disabled={disabled}
         aria-label="选择模型文件"
-        hidden
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          e.target.value = ''
-          if (file) chat.stage(file)
-        }}
+        onFiles={chat.stageFiles}
       />
       <Menu.Root>
-        <Menu.Trigger
-          type="button"
-          render={<TooltipIconButton tooltip="添加文件或工具" />}
-          className="pc2-btn pc2-plus"
-          disabled={disabled}
-        >
-          {chat.busy === 'upload' ? <Spinner /> : <Plus />}
-        </Menu.Trigger>
+        <AttachmentTrigger disabled={disabled} uploading={chat.busy === 'upload'} />
         <Menu.Portal>
           <Menu.Positioner className="pc2-layer" side="top" align="start" sideOffset={10} collisionPadding={12}>
             <Menu.Popup className="pc2-menu" finalFocus={false}>
               <Menu.Item className="pc2-item" onClick={() => upload.current?.click()}>
                 <Paperclip />
-                上传模型<small>STL · OBJ · 3MF</small>
+                从本机选择<small>STL · OBJ · 3MF</small>
               </Menu.Item>
               <Menu.Item
                 className="pc2-item"
@@ -198,6 +193,12 @@ function AttachMenu({ chat, disabled }) {
                 我的模型<small>@ · {chat.models.length}</small>
                 <ChevronRight />
               </Menu.Item>
+              {chat.uploadCount > 0 && (
+                <Menu.Item className="pc2-item" onClick={chat.openUploads}>
+                  <Files />
+                  继续处理上传<small>{chat.uploadCount} 个文件</small>
+                </Menu.Item>
+              )}
               <Menu.Separator className="pc2-rule" />
               <Menu.Item
                 className="pc2-item"
@@ -210,10 +211,43 @@ function AttachMenu({ chat, disabled }) {
                 <Slash />
                 快捷提示<small> / </small>
               </Menu.Item>
+              <p>可多选、拖放或粘贴，每个文件最多 80 MiB。每次对话只使用一个模型。</p>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
+      <UploadButton disabled={disabled} onClick={() => upload.current?.click()} />
+      <ActionIconGroup
+        disabled={disabled}
+        variant="borderless"
+        role="group"
+        aria-label="对话工具"
+        className="pc2-shortcuts"
+        items={[
+          {
+            key: 'library',
+            icon: AtSign,
+            label: '引用模型（@）',
+            active: library,
+            onClick: () => {
+              setQuery('')
+              setLibrary(true)
+            },
+          },
+          {
+            key: 'commands',
+            icon: Slash,
+            label: '快捷提示（/）',
+            disabled: !!chat.text,
+            onClick: () => chat.pick('/'),
+          },
+        ]}
+      />
+      {chat.uploadCount > 0 && (
+        <Button variant="ghost" className="pc2-resume" disabled={disabled} onClick={chat.openUploads}>
+          文件 ({chat.uploadCount})
+        </Button>
+      )}
       <Popover.Root open={library} onOpenChange={setLibrary}>
         <Popover.Trigger
           type="button"
@@ -246,9 +280,13 @@ function AttachMenu({ chat, disabled }) {
                     aria-pressed={chat.model?.id === item.id}
                     onClick={() => choose(item)}
                   >
-                    <FileBox />
+                    <FileTypeIcon name={item.name} size={28} />
                     <span>{item.name}</span>
-                    {item.id === chat.model?.id ? <Check /> : <small>{item.format?.toUpperCase()}</small>}
+                    {item.id === chat.model?.id ? (
+                      <Check />
+                    ) : (
+                      <small>{summary(item).split(' · ').slice(0, 2).join(' · ')}</small>
+                    )}
                   </Button>
                 ))}
                 {!models.length && <p>{query ? '没有匹配的文件' : '暂无模型。上传的模型会保存在这里。'}</p>}
@@ -264,46 +302,9 @@ function AttachMenu({ chat, disabled }) {
   )
 }
 
-function Model({ chat }) {
-  const { unresolved, model, file, pending, inlineModel, attach, apply } = chat
-  if (pending) return null
-  const selected = file || model
-  if (!selected && !unresolved) return null
-  const isSTL = /\.stl$/i.test(selected?.name || '')
-  return (
-    <div className={'pc2-file' + (inlineModel ? ' pc2-follow' : '')}>
-      <Box />
-      <div>
-        <strong title={selected?.name}>
-          {unresolved ? '找不到原模型，请重新选择' : inlineModel ? '沿用此模型' : selected.name}
-        </strong>
-        {!unresolved && !inlineModel && (
-          <small>
-            {file
-              ? '发送时上传 · ' + (file.size / 1048576).toFixed(2) + ' MB'
-              : model.dimensions?.length
-                ? model.dimensions.join(' × ') + ' mm'
-                : model.format?.toUpperCase()}
-            {!isSTL ? ' · 调整后输出 STL，不保留颜色或装配' : ''}
-          </small>
-        )}
-      </div>
-      {!unresolved && model && !file && !inlineModel && (
-        <Button variant="ghost" className="pc2-setting" onClick={() => apply({ model })}>
-          去设置
-          <ChevronRight />
-        </Button>
-      )}
-      <TooltipIconButton className="pc2-btn" tooltip="移除附件" onClick={() => attach(null)}>
-        <X />
-      </TooltipIconButton>
-    </div>
-  )
-}
-
 // Use the upstream Web Speech adapter. Dictation is always opt-in, text only,
 // never submitted automatically, and never triggered by entering a thread.
-function Voice({ chat, onListening, listening, disabled }) {
+function Voice({ chat, onListening, listening, disabled, setInterim }) {
   const session = useRef(null)
   const [ask, setAsk] = useState(false)
   useEffect(
@@ -319,12 +320,13 @@ function Voice({ chat, onListening, listening, disabled }) {
       const status = session.current?.status
       if (status?.type !== 'ended') return
       session.current = null
+      setInterim('')
       onListening(false)
       if (status.reason === 'error') chat.setError('无法使用语音输入。请检查麦克风权限和浏览器语音服务。')
       else if (status.reason === 'stopped') chat.setNotice('听写已结束，请核对文字后发送。')
     }, 200)
     return () => clearInterval(timer)
-  }, [listening, chat.setError, chat.setNotice, onListening])
+  }, [listening, chat.setError, chat.setNotice, onListening, setInterim])
   if (!globalThis.isSecureContext || !WebSpeechDictationAdapter.isSupported()) return null
   function dictate() {
     setAsk(false)
@@ -342,10 +344,18 @@ function Voice({ chat, onListening, listening, disabled }) {
         if (input.length >= MAX_LENGTH) void active.stop()
       }
       active.onSpeech(({ transcript, isFinal }) => {
-        if (isFinal) final += transcript
-        update(isFinal ? final : final + transcript)
+        if (active !== session.current) return
+        setInterim(isFinal ? '' : transcript)
+        if (isFinal) {
+          final += transcript
+          update(final)
+        }
       })
-      active.onSpeechEnd(({ transcript }) => update(transcript))
+      active.onSpeechEnd(({ transcript }) => {
+        if (active !== session.current) return
+        setInterim('')
+        update(transcript)
+      })
       onListening(true)
       chat.setNotice('')
     } catch {
@@ -394,10 +404,25 @@ function Voice({ chat, onListening, listening, disabled }) {
 
 // The Beautiful UI layout owns the action slots. assistant-ui owns submission,
 // cancellation, autosizing and keyboard behavior, including composition guards.
-function RuntimeInput({ value: _, onKeyDown: __, ...props }) {
+// Lobe UI src/chat/ChatInputArea/components/ChatInputAreaInner.tsx · MIT © 2023 LobeHub.
+// Preserve the IME guard even on keyboards missing KeyboardEvent.isComposing.
+// assistant-ui still owns Enter, Shift+Enter and touch submission policy.
+function RuntimeInput({ value: _, onKeyDown: __, onCompositionStart, onCompositionEnd, ...props }) {
+  const isChineseInput = useRef(false)
   return (
     <C.Input
       {...props}
+      onCompositionStart={(event) => {
+        isChineseInput.current = true
+        onCompositionStart?.(event)
+      }}
+      onCompositionEnd={(event) => {
+        isChineseInput.current = false
+        onCompositionEnd?.(event)
+      }}
+      onKeyDownCapture={(event) => {
+        if (isChineseInput.current && event.key === 'Enter') event.stopPropagation()
+      }}
       addAttachmentOnPaste={false}
       cancelOnEscape={false}
       unstable_insertNewlineOnTouchEnter
@@ -408,7 +433,20 @@ function RuntimeInput({ value: _, onKeyDown: __, ...props }) {
     />
   )
 }
-function RuntimeSend({ onClick: _, style: __, children: ___, fileOnly, running, ...props }) {
+function RuntimeSend({ onClick: _, style: __, children: ___, fileOnly, running, cancelUpload, ...props }) {
+  if (cancelUpload)
+    return (
+      <TooltipIconButton
+        {...props}
+        type="button"
+        disabled={false}
+        aria-label="取消上传"
+        tooltip="取消上传"
+        onClick={cancelUpload}
+      >
+        <Square fill="currentColor" />
+      </TooltipIconButton>
+    )
   if (running)
     return (
       <C.Cancel {...props} type="button" disabled={false} render={<TooltipIconButton tooltip="停止生成" />}>
@@ -428,12 +466,32 @@ function RuntimeSend({ onClick: _, style: __, children: ___, fileOnly, running, 
   )
 }
 
+// Lobe UI src/chat/ChatInputArea/components/ChatInputActionBar.tsx · MIT © 2023 LobeHub.
+// Use the chat shell's mobile breakpoint and ChatComposer's dedicated send slot.
+function ChatInputActionBar({ mobile, leftAddons, rightAddons }) {
+  return (
+    <div className="lobe-chat-input-action-bar" data-mobile={mobile || undefined}>
+      <div className="lobe-chat-input-action-bar-left">{leftAddons}</div>
+      <div className="lobe-chat-input-action-bar-right">{rightAddons}</div>
+    </div>
+  )
+}
+
 export default function Composer({ chat }) {
   const aui = useAui()
   const { file, model, providers, provider, busy, unresolved, composer, text, setText } = chat
   const [listening, setListening] = useState(false)
-  const fileOnly = Boolean(file && !text.trim())
-  const disabled = !!busy || listening || !!unresolved || !providers.includes(provider) || (!text.trim() && !file)
+  const [interim, setInterim] = useState('')
+  const { preview, dialog, chooseModel } = useAttachmentPreview(chat)
+  const chip = <AttachmentChip chat={chat} disabled={!!busy || listening} preview={preview} />
+  const fileOnly = Boolean((file || (model && !chat.inlineModel)) && !text.trim())
+  const disabled =
+    !!busy ||
+    listening ||
+    !!unresolved ||
+    !!chat.uploadBlocking ||
+    !providers.includes(provider) ||
+    (!text.trim() && !fileOnly)
   useLayoutEffect(() => {
     if (aui.composer.getState().text !== text) aui.composer.setText(text)
   }, [aui, text])
@@ -444,8 +502,7 @@ export default function Composer({ chat }) {
       const files = e.clipboardData.files
       if (!files?.length) return
       e.preventDefault()
-      if (files.length !== 1) chat.setError('请一次粘贴一个模型。')
-      else chat.stage(files[0])
+      chat.stageFiles(Array.from(files))
     },
     onChange(e) {
       setText(e.target.value)
@@ -454,30 +511,28 @@ export default function Composer({ chat }) {
     maxLength: MAX_LENGTH,
   }
   const actions = (
-    <>
-      <AttachMenu chat={chat} disabled={!!busy || listening} />
-      {chat.inlineModel && <Model chat={chat} />}
-      {listening ? (
-        <span role="status" className="pc2-recording">
-          正在听写
-        </span>
-      ) : text.length > 1800 ? (
-        <small className="pc2-length">
-          {text.length}/{MAX_LENGTH}
-        </small>
-      ) : null}
-      <Voice
-        chat={chat}
-        onListening={setListening}
-        listening={listening}
-        disabled={!!busy || text.length >= MAX_LENGTH}
-      />
-    </>
+    <ChatInputActionBar
+      mobile={chat.mobile}
+      leftAddons={
+        <>
+          <AttachMenu chat={chat} chooseModel={chooseModel} disabled={!!busy || listening} />
+          {chat.inlineModel && chip}
+        </>
+      }
+      rightAddons={
+        <Voice
+          chat={chat}
+          setInterim={setInterim}
+          onListening={setListening}
+          listening={listening}
+          disabled={!!busy || text.length >= MAX_LENGTH}
+        />
+      }
+    />
   )
   return (
     <section className="pc2" aria-label="消息输入">
       <C.Root
-        compact
         className="pc2-form"
         onSubmit={(e) => {
           if (disabled || fileOnly) e.preventDefault()
@@ -486,7 +541,7 @@ export default function Composer({ chat }) {
       >
         <C.TriggerPopoverRoot>
           <QuickCommands chat={chat} />
-          <ModelMentions chat={chat} />
+          <ModelMentions chat={chat} chooseModel={chooseModel} />
           <ChatComposer
             className="pc2-composer"
             value={text}
@@ -495,17 +550,48 @@ export default function Composer({ chat }) {
             onStop={chat.stop}
             disabled={disabled}
             busy={!!busy}
-            placeholder={listening ? '正在听写…' : model || file ? '想怎样调整这个模型？' : '有问题，尽管问'}
-            attachment={chat.inlineModel ? null : <Model chat={chat} />}
+            placeholder={
+              listening
+                ? ''
+                : fileOnly
+                  ? '直接发送以检查尺寸，或描述调整需求'
+                  : model || file
+                    ? '想怎样调整这个模型？'
+                    : chat.mobile
+                      ? '描述需求，或上传模型…'
+                      : '描述打印需求，输入 @ 引用模型，/ 查看快捷提示'
+            }
+            attachment={
+              <>
+                {!chat.inlineModel && chip}
+                {text.length > 1800 && !listening && (
+                  <small className="pc2-length">
+                    {text.length}/{MAX_LENGTH}
+                  </small>
+                )}
+
+                {listening && (
+                  <span role="status" className="pc2-recording">
+                    {interim ? <LiveText text={interim} streaming /> : '正在听写'}
+                  </span>
+                )}
+              </>
+            }
             actions={actions}
             inputRef={composer}
             inputProps={inputProps}
             Input={RuntimeInput}
             Send={RuntimeSend}
-            sendProps={{ fileOnly, running: !!busy, disabled: !busy && disabled }}
+            sendProps={{
+              fileOnly,
+              cancelUpload: busy === 'upload' ? chat.stop : undefined,
+              running: !!busy,
+              disabled: !busy && disabled,
+            }}
           />
         </C.TriggerPopoverRoot>
       </C.Root>
+      {dialog}
       {chat.empty && !busy && (
         <div className="pc2-choices" aria-label="快捷提示">
           {chat.choices.map(([Icon, label, prompt]) => (

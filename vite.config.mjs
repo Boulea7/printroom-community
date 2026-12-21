@@ -1,5 +1,5 @@
-import { readFileSync, writeFileSync } from 'node:fs'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { constants, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { basename, dirname, isAbsolute, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, normalizePath } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -18,6 +18,9 @@ const componentLicenses = {
       'assistant-ui': 'ui/LICENSE.assistant-ui',
       'flowbite-icons': 'ui/LICENSE.flowbite-icons',
       'horizon-ui': 'chat/Thread.Horizon.LICENSE',
+      shadcn: 'upstream/login/LICENSE.shadcn',
+      primer: 'upstream/login/LICENSE.primer',
+      lobe: 'upstream/lobe/LICENSE',
     }
     for (const [name, path] of Object.entries(licenses)) {
       const source = readFileSync(new URL(`./src/${path}`, import.meta.url))
@@ -74,13 +77,20 @@ function missingUi(modules, dependencies) {
 
 // Validation always runs. Only the optional diagnostic report touches disk.
 function uiAudit(file) {
-  if (file && (!isAbsolute(file) || !normalizePath(relative(root, file)).startsWith('../'))) {
+  // Resolve parent symlinks and reject a symlink at the final write.
+  const outside = (dir, path) => normalizePath(relative(dir, path)).startsWith('../')
+  const target = file && resolve(realpathSync(dirname(file)), basename(file))
+  if (file && (!isAbsolute(file) || !outside(root, file) || !outside(root, target))) {
     throw new Error('PRINTROOM_UI_AUDIT_FILE 需是项目外部的绝对路径')
   }
   return {
     name: 'printroom-ui-audit',
     apply: 'build',
-    generateBundle(_, bundle) {
+    generateBundle(options, bundle) {
+      const output = options.dir && resolve(options.dir)
+      if (file && output && (!outside(output, file) || !outside(output, target))) {
+        this.error('PRINTROOM_UI_AUDIT_FILE 不可写入构建产物目录')
+      }
       const modules = []
       const dependencies = new Map()
       const local = (id) => normalizePath(relative(root, id.split('?')[0]))
@@ -106,8 +116,9 @@ function uiAudit(file) {
               exports: mod.renderedExports,
               importers,
             })
-          } else if (id.includes('/node_modules/') && /\.[cm]?[jt]sx?$/.test(path)) {
-            const [name, sub] = id.split('/node_modules/').at(-1).split('/')
+          } else if (path.includes('/node_modules/') || path.startsWith('node_modules/')) {
+            if (!/\.[cm]?[jt]sx?$/.test(path)) continue
+            const [name, sub] = normalizePath(id).split('/node_modules/').at(-1).split('/')
             const key = name.startsWith('@') ? name + '/' + sub : name
             dependencies.set(key, (dependencies.get(key) || 0) + mod.renderedLength)
           }
@@ -116,7 +127,10 @@ function uiAudit(file) {
       if (file) {
         modules.sort((a, b) => a.path.localeCompare(b.path))
         const report = { modules, packages: Object.fromEntries([...dependencies].sort()) }
-        writeFileSync(file, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 })
+        writeFileSync(file, JSON.stringify(report, null, 2) + '\n', {
+          mode: 0o600,
+          flag: constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW,
+        })
       }
       const missing = missingUi(modules, dependencies)
       if (missing.length) {

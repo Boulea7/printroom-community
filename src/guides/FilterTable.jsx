@@ -1,6 +1,8 @@
 // Beautiful UI FilterTable · live tool counts and verification states · https://www.beautifului.dev/r/filter-table.json · MIT, see ../ui/LICENSE.beautiful-ui
 import { useState } from 'react'
 import { Button } from '../upstream/beautiful/raw/components/atoms/Button'
+import { Table, TableBody, TableRow, TableCell, TableHead, TableHeader } from '../upstream/coss/ui/table'
+import { EmptyState } from '../upstream/affect/empty-state'
 import { Badge } from '../upstream/affect/badge'
 const labels = { columns: { task: '工具', date: '数量', status: '状态', owner: '用途或类别' } }
 const PILLS = {
@@ -18,10 +20,13 @@ export default function FilterTable({ rows }) {
       count: rows.filter((row) => row.status === key).length,
     })),
   ]
+  const visible = rows.filter((row) => filter === 'all' || row.status === filter)
   return (
     <div className="mat-tools-table w-full">
       {/* filter chips */}
       <div
+        role="group"
+        aria-label="按工具登记状态筛选"
         className="-mx-1 mb-1 flex items-center gap-1 overflow-x-auto px-1 py-1"
         style={{ scrollbarWidth: 'none' }}
       >
@@ -51,62 +56,45 @@ export default function FilterTable({ rows }) {
         })}
       </div>
 
-      {/* table */}
-      <div
-        aria-label="工具登记及补充建议"
-        className="overflow-x-auto rounded-card bg-surface shadow-card"
-        role="region"
-        tabIndex={0}
-        style={{ scrollbarWidth: 'none' }}
-      >
-        <div className="mat-tools-data min-w-[420px]">
-          <div className="mat-tools-row grid grid-cols-[1.1fr_0.6fr_0.9fr_2fr] border-b border-[var(--grid-line)] text-[12.5px] font-medium text-ink-2">
-            <span className="border-r border-[var(--grid-line)] px-3 py-2">{labels.columns.task}</span>
-            <span className="border-r border-[var(--grid-line)] px-3 py-2">{labels.columns.date}</span>
-            <span className="border-r border-[var(--grid-line)] px-3 py-2">{labels.columns.status}</span>
-            <span className="px-3 py-2">{labels.columns.owner}</span>
-          </div>
-          {!FILTERS.find((f) => f.key === filter).count && (
-            <p className="py-4 text-center muted">此状态下暂无工具</p>
-          )}
-          {rows.map((row) => {
-            const shown = filter === 'all' || row.status === filter
-            const pill = PILLS[row.status]
-            return (
-              <div
-                key={row.id}
-                aria-hidden={!shown}
-                className="grid transition-[grid-template-rows,opacity] duration-300"
-                style={{
-                  gridTemplateRows: shown ? '1fr' : '0fr',
-                  opacity: shown ? 1 : 0,
-                  transitionTimingFunction: 'cubic-bezier(0.23, 1, 0.32, 1)',
-                }}
-              >
-                <div className="overflow-hidden">
-                  <div
-                    className="mat-tools-row grid grid-cols-[1.1fr_0.6fr_0.9fr_2fr] border-b
-                      border-[var(--grid-line)] text-[13px] transition-colors duration-100 hover:bg-hover"
-                  >
-                    <span className="flex min-w-0 items-center border-r border-[var(--grid-line)] px-3 py-2">
-                      <span className="break-words font-medium text-ink">{row.task}</span>
-                    </span>
-                    <span className="flex items-center whitespace-nowrap border-r border-[var(--grid-line)] px-3 py-2 text-ink-2 tabular-nums">
-                      {row.date}
-                    </span>
-                    <span className="flex items-center border-r border-[var(--grid-line)] px-3 py-2">
-                      <Badge tone={pill.tone}>{pill.label}</Badge>
-                    </span>
-                    <span className="flex min-w-0 items-center px-3 py-2 text-ink-2">
-                      <span className="break-words">{row.owner}</span>
-                    </span>
-                  </div>
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      </div>
+      <span className="sr-only" role="status">
+        显示 {visible.length} 项
+      </span>
+      {visible.length ? (
+        <Table className="mat-tools-data" aria-label="工具登记及补充建议">
+          <TableHeader>
+            <TableRow>
+              {Object.entries(labels.columns).map(([key, title]) => (
+                <TableHead scope="col" key={key}>
+                  {title}
+                </TableHead>
+              ))}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {visible.map((row) => (
+              <TableRow className="mat-tools-row" key={row.id}>
+                <TableHead scope="row">{row.task}</TableHead>
+                <TableCell>{row.date}</TableCell>
+                <TableCell>
+                  <Badge tone={PILLS[row.status].tone}>{PILLS[row.status].label}</Badge>
+                </TableCell>
+                <TableCell>{row.owner}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : (
+        <EmptyState
+          bare
+          title={filter === 'todo' ? '建议工具均已登记' : '此状态下暂无工具'}
+          icon={null}
+          action={
+            <Button size="sm" onClick={() => setFilter('all')}>
+              查看全部工具
+            </Button>
+          }
+        />
+      )}
     </div>
   )
 }

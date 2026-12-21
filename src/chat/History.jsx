@@ -1,6 +1,13 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
+  Search,
+  RotateCcw,
+  X,
+  Check,
+  Ellipsis,
+  SquarePen,
+  ArrowLeft,
   ArchiveRestore,
   ChevronRight,
   GitBranch,
@@ -11,11 +18,15 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react'
-import { Button, Input, Switch, Dialog, DialogPopup, DialogTitle } from '../ui/coss'
+import { threadCommands } from '../upstream/assistant/thread-shortcuts'
+import { Hotkey } from './Sidebar'
+import { Kbd } from '../upstream/affect/kbd'
+import { Button, Checkbox, Input, Switch, Dialog, DialogPopup, DialogTitle } from '../ui/coss'
 import GlideMenu from '../upstream/beautiful/raw/components/primitives/GlideMenu'
 import './History.css'
 
 const labels = {
+  shortcuts: '键盘快捷键',
   search: '搜索对话',
   archive: '已归档的对话',
   privacy: '对话记录与隐私',
@@ -26,20 +37,270 @@ const labels = {
 }
 const formatDate = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' })
 
+// The same command descriptors drive the assistant-ui keyboard dispatcher in Chat.jsx.
+const commandLabels = {
+  new: '新对话',
+  previous: '上一条对话',
+  next: '下一条对话',
+  rename: '重命名当前对话',
+  pin: '置顶或取消置顶',
+  archive: '归档当前对话',
+  sidebar: '切换侧栏',
+  composer: '聚焦输入框',
+}
+function Shortcuts() {
+  return (
+    <div className="ph-body">
+      <dl className="ph-shortcuts">
+        {[
+          ['搜索对话', ['mod', 'K']],
+          ['新对话', ['mod', 'shift', 'O']],
+          ['切换侧栏', ['mod', 'shift', 'S']],
+        ].map(([name, keys]) => (
+          <div key={name}>
+            <dt>{name}</dt>
+            <dd>
+              <Hotkey keys={keys} />
+            </dd>
+          </div>
+        ))}
+        {threadCommands
+          .filter((c) => commandLabels[c.id])
+          .map((c) => (
+            <div key={c.id}>
+              <dt>{commandLabels[c.id]}</dt>
+              <dd>
+                <Hotkey keys={c.shortcut} />
+              </dd>
+            </div>
+          ))}
+      </dl>
+      <p className="ph-note">
+        使用方向键切换对话前，请先离开输入框。搜索时可用 ↑ ↓ 选择，回车打开，Esc 清空或关闭。
+      </p>
+    </div>
+  )
+}
+
+const fold = (value) => value.normalize('NFKC').toLowerCase()
+function Match({ text, query }) {
+  const term = fold(query.trim())
+  if (!term) return text
+  const normalized = text.normalize('NFKC')
+  const target = normalized.toLowerCase()
+  let offset = 0,
+    hit = target.indexOf(term)
+  if (hit < 0 || target.length !== normalized.length) return text
+  const out = []
+  while (hit >= 0) {
+    out.push(
+      normalized.slice(offset, hit),
+      <mark key={hit}>{normalized.slice(hit, hit + term.length)}</mark>,
+    )
+    offset = hit + term.length
+    hit = target.indexOf(term, offset)
+  }
+  out.push(normalized.slice(offset))
+  return out
+}
+const composing = (e) => e?.nativeEvent?.isComposing || e?.isComposing || e?.keyCode === 229
+
+// Lobe UI src/SearchBar/SearchBar.tsx · MIT · controlled query, clear and focus tag with coss input.
+function SearchBar({ inputReference, value, onInputChange, disabled, labels, mobile }) {
+  const [showTag, setShowTag] = useState(true)
+  const handleBlur = (event) => {
+    if (event.target.value !== value) onInputChange(event.target.value)
+    setShowTag(true)
+  }
+  const handleChange = (event) => onInputChange(event.target.value)
+  const handleFocus = () => setShowTag(false)
+  return (
+    <div className="ph-field">
+      <Search size={18} aria-hidden />
+      <Input
+        nativeInput
+        unstyled
+        type="search"
+        ref={inputReference}
+        disabled={disabled}
+        maxLength={160}
+        spellCheck={false}
+        autoComplete="off"
+        value={value}
+        onBlur={handleBlur}
+        onFocus={handleFocus}
+        onChange={handleChange}
+        placeholder={labels.placeholder}
+        aria-label={labels.ariaLabel}
+      />
+      {!disabled && value && (
+        <Button
+          aria-label="清空搜索"
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="ph-clear"
+          onClick={() => {
+            onInputChange('')
+            inputReference.current?.focus()
+          }}
+        >
+          <X size={15} />
+        </Button>
+      )}
+      {!mobile && !disabled && showTag && !value && <Hotkey keys="mod+K" />}
+    </div>
+  )
+}
+
+// Lobe UI src/EditableText/ControlInput.tsx · MIT · reset a dirty title, submit via the parent form.
+function ControlInput({ value, input, setInput, isChineseInput, busy }) {
+  const ref = useRef(null)
+  const handleReset = () => {
+    setInput(value)
+    ref.current?.focus()
+  }
+  const dirty = value !== input
+  return (
+    <div className="ph-editor">
+      <label htmlFor="ph-thread-title">对话标题</label>
+      <div className="ph-edit-field">
+        <Input
+          id="ph-thread-title"
+          ref={ref}
+          nativeInput
+          autoFocus
+          autoComplete="off"
+          disabled={busy}
+          onFocus={(event) => event.currentTarget.select()}
+          value={input}
+          maxLength={80}
+          onChange={(event) => setInput(event.target.value)}
+          onCompositionStart={() => {
+            isChineseInput.current = true
+          }}
+          onCompositionEnd={() => {
+            isChineseInput.current = false
+          }}
+          onKeyDownCapture={(event) => {
+            if (
+              (isChineseInput.current || composing(event)) &&
+              ['Enter', 'Escape'].includes(event.key)
+            ) {
+              event.stopPropagation()
+              return
+            }
+            if (event.key === 'Enter' && event.shiftKey) event.preventDefault()
+          }}
+        />
+        {dirty && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="还原标题"
+            title="还原标题"
+            disabled={busy}
+            onClick={handleReset}
+          >
+            <RotateCcw />
+          </Button>
+        )}
+        <small>{input.length}/80</small>
+      </div>
+    </div>
+  )
+}
+
 /*! Adapted from Beautiful UI SearchList · https://www.beautifului.dev/r/search.json
  * Copyright (c) 2026 Shane Levine. MIT license, reproduced in src/ui/LICENSE.beautiful-ui.
  * Keep the input / clear / empty / GlideMenu structure. Search real messages by stable
  * thread ID, support Chinese IME, and provide a keyboard path for every menu action.
  */
 function SearchList({ chat, archive, close, update }) {
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(chat.action.query || '')
+  const [batch, setBatch] = useState(false)
+  const [selection, setSelection] = useState([])
+  const [confirm, setConfirm] = useState(false)
   const input = useRef(null)
   const items = useRef(null)
   const { store, rows, busy, setAction } = chat
   const results = useMemo(
-    () => store.list(query).filter((item) => !archive || item.archived),
+    () => store.list(query).filter((item) => (archive ? item.archived : query.trim() || !item.archived)),
     [query, store, rows, archive],
   )
+  const selected = results.filter((row) => selection.includes(row.id))
+  const allSelected = selected.length === results.length && selected.length > 0
+  const anchor = useRef(null)
+  function toggle(id, extend = false) {
+    const origin = anchor.current
+    const start = results.findIndex((row) => row.id === origin)
+    const end = results.findIndex((row) => row.id === id)
+    if (extend && start >= 0 && end >= 0) {
+      const range = results.slice(Math.min(start, end), Math.max(start, end) + 1).map((row) => row.id)
+      setSelection((prev) =>
+        prev.includes(origin)
+          ? [...new Set([...prev, ...range])]
+          : prev.filter((value) => !range.includes(value)),
+      )
+    } else {
+      anchor.current = id
+      setSelection((prev) => (prev.includes(id) ? prev.filter((value) => value !== id) : [...prev, id]))
+    }
+  }
+  function reset(value = '') {
+    anchor.current = null
+    setQuery(value)
+    setSelection([])
+    setConfirm(false)
+    items.current?.scrollTo({ top: 0 })
+  }
+  function apply(operation) {
+    if (busy || !selected.length || (operation === 'delete' && !confirm)) return
+    const changed = []
+    let ok = true
+    for (const item of selected) {
+      if (operation === 'delete') {
+        ok = store.remove(item.id)
+        if (ok) chat.discard(item.id)
+      } else {
+        const archiving = operation === 'archive'
+        if (item.archived === archiving) continue
+        ok = store.archive(item.id, archiving)
+      }
+      if (!ok) break
+      changed.push(item.id)
+    }
+    const saved = update(ok)
+    setConfirm(false)
+    setSelection([])
+    setBatch(false)
+    if (changed.includes(chat.current)) chat.newChat()
+    if (!saved) {
+      chat.notify('已完成 ' + changed.length + ' 条，后续操作已停止。请核对浏览器存储状态。', 'error')
+      return
+    }
+    chat.notify(
+      '已' +
+        { archive: '归档', restore: '恢复', delete: '删除' }[operation] +
+        ' ' +
+        changed.length +
+        ' 条对话',
+    )
+  }
+  const activeCount = selected.filter((r) => !r.archived).length
+  const archivedCount = selected.length - activeCount
+  const returnTo = { kind: archive ? 'archive' : 'search', query }
+  const focusId = chat.action.focusId
+  useEffect(() => {
+    const restored =
+      focusId &&
+      Array.from(items.current?.querySelectorAll('[data-thread-id]') || []).find(
+        (button) => button.dataset.threadId === focusId,
+      )
+    if (restored && !restored.disabled) restored.focus()
+    else input.current?.focus()
+  }, [archive, focusId])
   const empty = results.length === 0
   const labels = {
     placeholder: archive ? '搜索归档…' : '搜索标题或对话内容…',
@@ -52,22 +313,68 @@ function SearchList({ chat, archive, close, update }) {
         : '开始对话后，可以在这里找到记录。',
   }
 
-  function open(row) {
+  function open(row, extend) {
     if (busy) return
+    if (batch) {
+      toggle(row.id, extend)
+      return
+    }
     if (row.archived && !update(store.archive(row.id, false))) return
     close()
     chat.setDrawer(false)
     chat.choose(row.id)
   }
   function move(event) {
-    if (event.nativeEvent.isComposing || event.keyCode === 229 || busy) return
+    if (composing(event)) {
+      if (event.key === 'Escape') event.stopPropagation()
+      return
+    }
+    if (event.key === 'Escape' && (batch || query)) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (confirm) {
+        setConfirm(false)
+        requestAnimationFrame(() => input.current?.focus())
+        return
+      } else if (batch) {
+        setBatch(false)
+        setSelection([])
+      } else reset()
+      input.current?.focus()
+      return
+    }
+    if (!confirm && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault()
+      input.current?.focus()
+      input.current?.select()
+      return
+    }
+    if (busy || confirm) return
     const fromInput = event.target === input.current
+    if (event.key === 'Backspace' && !fromInput && event.target.closest('[data-thread-id]')) {
+      event.preventDefault()
+      input.current?.focus()
+      return
+    }
     if (event.key === 'Enter' && fromInput && results.length) {
       event.preventDefault()
       open(results[0])
       return
     }
-    if (!['ArrowDown', 'ArrowUp'].includes(event.key) || empty) return
+    if (empty) return
+    if (batch && !fromInput && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+      event.preventDefault()
+      anchor.current = null
+      setSelection(results.map((row) => row.id))
+      return
+    }
+    if (!fromInput && ['Home', 'End'].includes(event.key)) {
+      event.preventDefault()
+      const choices = items.current.querySelectorAll('[data-thread-id]')
+      choices[event.key === 'Home' ? 0 : choices.length - 1]?.focus()
+      return
+    }
+    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return
     const options = [...items.current.querySelectorAll('[data-thread-id]')]
     const index = options.indexOf(event.target.closest('[data-thread-id]'))
     const next = event.key === 'ArrowDown' ? index + 1 : fromInput ? options.length - 1 : index - 1
@@ -75,106 +382,208 @@ function SearchList({ chat, archive, close, update }) {
     ;(options[next] || input.current)?.focus()
   }
   return (
-    <div className="ph-search" onKeyDown={move}>
-      <div className="ph-field">
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          aria-hidden="true"
-        >
-          <circle cx="11" cy="11" r="7" />
-          <path d="M21 21l-4.3-4.3" />
-        </svg>
-        <input
-          ref={input}
-          autoFocus
-          autoComplete="off"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={labels.placeholder}
-          aria-label={labels.ariaLabel}
-        />
-        {query && (
-          <button
-            aria-label="清空搜索"
-            type="button"
-            onClick={() => {
-              setQuery('')
-              input.current?.focus()
-            }}
-            className="ph-clear"
-          >
-            <svg
-              width="13"
-              height="13"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2.2"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
-          </button>
-        )}
-      </div>
-      <div className="ph-caption" role="status">
-        {query ? '搜索结果' : archive ? '归档' : '最近对话'} · {results.length}
-      </div>
-      <div className="ph-scroll" ref={items}>
-        {empty ? (
-          <div className="ph-empty">
-            <span>
-              <svg
-                width="18"
-                height="18"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinecap="round"
-                aria-hidden="true"
+    <div className="ph-search" onKeyDownCapture={move}>
+      <SearchBar
+        inputReference={input}
+        value={query}
+        onInputChange={reset}
+        disabled={confirm}
+        labels={labels}
+        mobile={chat.mobile}
+      />
+      <div className="ph-caption">
+        <span role="status">
+          {batch
+            ? '已选 ' + selected.length + ' / ' + results.length
+            : (query.trim() ? '搜索结果' : archive ? '归档' : '最近对话') + ' · ' + results.length}
+        </span>
+        {!confirm && (
+          <>
+            {batch ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={empty}
+                onClick={() => {
+                  anchor.current = null
+                  setSelection(allSelected ? [] : results.map((r) => r.id))
+                }}
               >
-                <circle cx="11" cy="11" r="7" />
-                <path d="M21 21l-4.3-4.3" />
-              </svg>
-            </span>
-            <strong>{labels.emptyTitle}</strong>
-            <span>{labels.emptyHint}</span>
-          </div>
-        ) : (
-          <GlideMenu className="ph-menu" highlightClassName="ph-highlight">
-            {results.map((item) => (
-              <div data-menu-row key={item.id} className="ph-result">
-                <button type="button" data-thread-id={item.id} disabled={!!busy} onClick={() => open(item)}>
-                  {item.archived ? <ArchiveRestore /> : item.pinned ? <Pin /> : <MessageCircle />}
-                  <span className="ph-match">
-                    <span>{item.title}</span>
-                    {item.snippet && <small>{item.snippet}</small>}
-                  </span>
-                  <small>{item.archived ? '恢复并打开' : formatDate.format(item.updatedAt)}</small>
-                </button>
-                {archive && (
-                  <Button
-                    className="icon-btn"
-                    aria-label={'删除对话 ' + item.title}
-                    disabled={!!busy}
-                    onClick={() => setAction({ ...item, kind: 'delete' })}
-                  >
-                    <Trash2 />
-                  </Button>
-                )}
-              </div>
-            ))}
-          </GlideMenu>
+                {allSelected ? '取消全选' : '全选结果'}
+              </Button>
+            ) : (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setAction({ kind: archive ? 'search' : 'archive', query })}
+              >
+                {archive ? '全部对话' : '仅归档'}
+              </Button>
+            )}
+            {(!empty || batch) && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={!!busy}
+                onClick={() => {
+                  anchor.current = null
+                  setSelection([])
+                  setBatch(!batch)
+                }}
+              >
+                {batch && <Check />}
+                {batch ? '完成' : '批量管理'}
+              </Button>
+            )}
+          </>
         )}
       </div>
+      {confirm ? (
+        <div className="ph-body" role="alert">
+          <strong>永久删除已选的 {selected.length} 条对话？</strong>
+          <p>此操作无法撤销。不会删除已保存的模型或打印任务。</p>
+          <ul className="ph-selected">
+            {selected.map((r) => (
+              <li key={r.id}>{r.title}</li>
+            ))}
+          </ul>
+          <footer className="ph-footer">
+            <Button autoFocus variant="outline" onClick={() => setConfirm(false)}>
+              取消
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={!!busy || !selected.length}
+              onClick={() => apply('delete')}
+            >
+              确认删除
+            </Button>
+          </footer>
+        </div>
+      ) : (
+        <>
+          {!archive && !batch && !query.trim() && (
+            <Button
+              variant="ghost"
+              className="ph-new"
+              disabled={!!busy}
+              onClick={() => {
+                close()
+                chat.setDrawer(false)
+                chat.newChat()
+              }}
+            >
+              <SquarePen />
+              新对话
+            </Button>
+          )}
+          <div className="ph-scroll" ref={items}>
+            {empty ? (
+              <div className="ph-empty">
+                <span>
+                  <Search size={18} aria-hidden />
+                </span>
+                <strong>{labels.emptyTitle}</strong>
+                <span>{labels.emptyHint}</span>
+              </div>
+            ) : (
+              <GlideMenu className="ph-menu" highlightClassName="ph-highlight">
+                {results.map((item) => (
+                  <div
+                    data-menu-row
+                    key={item.id}
+                    className="ph-result"
+                    data-selected={batch ? selection.includes(item.id) : chat.current === item.id}
+                  >
+                    {batch && (
+                      <Checkbox
+                        aria-label={'选择 ' + item.title}
+                        checked={selection.includes(item.id)}
+                        disabled={!!busy}
+                        onCheckedChange={(_, details) => toggle(item.id, details?.event?.shiftKey)}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      aria-pressed={batch ? selection.includes(item.id) : undefined}
+                      aria-current={!batch && chat.current === item.id ? 'page' : undefined}
+                      data-thread-id={item.id}
+                      disabled={!!busy}
+                      onClick={(event) => open(item, event.shiftKey)}
+                    >
+                      {item.archived ? <ArchiveRestore /> : item.pinned ? <Pin /> : <MessageCircle />}
+                      <span className="ph-match">
+                        <span>
+                          <Match text={item.title} query={query} />
+                        </span>
+                        {item.snippet && (
+                          <small>
+                            <Match text={item.snippet} query={query} />
+                          </small>
+                        )}
+                      </span>
+                      <small>
+                        {item.archived
+                          ? batch
+                            ? '已归档'
+                            : '恢复并打开'
+                          : formatDate.format(item.updatedAt)}
+                      </small>
+                    </button>
+                    {!batch && (
+                      <Button
+                        className="icon-btn"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={'管理对话 ' + item.title}
+                        disabled={!!busy}
+                        onClick={() =>
+                          setAction({
+                            id: item.id,
+                            title: item.title,
+                            kind: 'manage',
+                            returnTo: { ...returnTo, focusId: item.id },
+                          })
+                        }
+                      >
+                        <Ellipsis />
+                      </Button>
+                    )}
+                  </div>
+                ))}
+              </GlideMenu>
+            )}
+          </div>
+          {batch ? (
+            <footer className="ph-footer ph-batch">
+              {!chat.mobile && !selected.length && <small>按住 Shift 点选可连续选择</small>}
+              {!!activeCount && (
+                <Button variant="outline" disabled={!!busy} onClick={() => apply('archive')}>
+                  归档 {activeCount} 条
+                </Button>
+              )}
+              {!!archivedCount && (
+                <Button variant="outline" disabled={!!busy} onClick={() => apply('restore')}>
+                  恢复 {archivedCount} 条
+                </Button>
+              )}
+              <Button
+                variant="destructive-outline"
+                disabled={!!busy || !selected.length}
+                onClick={() => setConfirm(true)}
+              >
+                删除所选
+              </Button>
+            </footer>
+          ) : (
+            !chat.mobile && (
+              <p className="ph-keys">
+                <Hotkey keys="up+down" /> 选择 <Hotkey keys="enter" /> 打开 <Kbd keys="esc" /> 返回
+              </p>
+            )
+          )}
+        </>
+      )}
     </div>
   )
 }
@@ -182,8 +591,10 @@ function SearchList({ chat, archive, close, update }) {
 function HistoryBody({ chat, close }) {
   const { action, store, current, busy, setAction, temporary, syncHistory, newChat } = chat
   const { kind, id } = action
-  const items = store.list()
+  const items = useMemo(() => store.list(), [store, chat.rows])
+  const back = () => (action.returnTo ? setAction(action.returnTo) : close())
   const row = items.find((r) => r.id === id)
+  const composingTitle = useRef(false)
   const [label, setLabel] = useState(row?.title || '')
   const [error, setError] = useState('')
   function update(ok) {
@@ -196,21 +607,23 @@ function HistoryBody({ chat, close }) {
     return true
   }
   function remove() {
+    if (busy) return
     const all = kind === 'clear'
     const saved = all ? store.clear() : store.remove(id)
+    if (!update(saved)) return
     chat.discard(all ? null : id)
     if (all ? current : current === id) newChat()
-    if (update(saved)) close()
+    else back()
   }
   function rename(e) {
     e.preventDefault()
-    if (label.trim() && update(store.rename(id, label))) close()
+    if (!composingTitle.current && !busy && label.trim() && update(store.rename(id, label))) back()
   }
   const destructive = kind === 'clear' || kind === 'delete'
   const manage = kind === 'manage' || kind === 'rename'
   const buttons = (caption) => (
     <footer className="ph-footer">
-      <Button type="button" className="btn" onClick={close}>
+      <Button type="button" className="btn" onClick={back}>
         取消
       </Button>
       {destructive ? (
@@ -226,7 +639,15 @@ function HistoryBody({ chat, close }) {
   )
   return (
     <>
-      <DialogTitle className="ph-title">{labels[kind] || '对话'}</DialogTitle>
+      <DialogTitle className="ph-title">
+        {action.returnTo && (
+          <Button variant="ghost" size="icon" aria-label="返回搜索结果" onClick={back}>
+            <ArrowLeft />
+          </Button>
+        )}
+        {labels[kind] || '对话'}
+      </DialogTitle>
+      {kind === 'shortcuts' && <Shortcuts />}
       {(kind === 'search' || kind === 'archive') && (
         <SearchList {...{ chat, close, update }} archive={kind === 'archive'} />
       )}
@@ -249,8 +670,10 @@ function HistoryBody({ chat, close }) {
             />
           </div>
           <p className="ph-note">
-            {store.persistent ? '关闭后，本机记录移到当前标签页。' : '默认仅当前标签页保留，退出时清除。'}最多
-            32 条对话，每条保留最近 80 条消息。
+            {store.persistent
+              ? '关闭后，本机记录移到当前标签页。'
+              : '默认仅当前标签页保留，退出时清除。'}
+            最多 32 条对话，每条保留最近 80 条消息。
           </p>
           <div className="ph-tools">
             <Button
@@ -287,17 +710,13 @@ function HistoryBody({ chat, close }) {
       )}
       {manage && row && (
         <form onSubmit={rename} className="ph-body">
-          <label className="ph-editor">
-            对话标题
-            <Input
-              nativeInput
-              autoFocus
-              onFocus={(e) => e.currentTarget.select()}
-              value={label}
-              maxLength={80}
-              onChange={(e) => setLabel(e.target.value)}
-            />
-          </label>
+          <ControlInput
+            value={row.title}
+            input={label}
+            setInput={setLabel}
+            isChineseInput={composingTitle}
+            busy={!!busy}
+          />
           {kind === 'manage' && (
             <div className="ph-tools">
               <Button
@@ -305,7 +724,7 @@ function HistoryBody({ chat, close }) {
                 className="ph-line"
                 disabled={!!busy}
                 onClick={() => {
-                  if (update(store.pin(id, !row.pinned))) close()
+                  if (update(store.pin(id, !row.pinned))) back()
                 }}
               >
                 {row.pinned ? <PinOff /> : <Pin />}
@@ -330,7 +749,7 @@ function HistoryBody({ chat, close }) {
                 onClick={() => {
                   if (update(store.archive(id, !row.archived))) {
                     if (current === id && !row.archived) newChat()
-                    close()
+                    else back()
                   }
                 }}
               >
@@ -380,12 +799,22 @@ export default function History({ chat }) {
   return (
     <Dialog
       open
-      onOpenChange={(open) => {
-        if (!open) close()
+      onOpenChange={(open, details) => {
+        if (open) return
+        if (details.reason === 'escape-key') {
+          if (composing(details.event) || details.event?.defaultPrevented) return details.cancel()
+          if (chat.action.returnTo) {
+            details.cancel()
+            chat.setAction(chat.action.returnTo)
+            return
+          }
+        }
+        close()
       }}
     >
       <DialogPopup
         className="ph-dialog"
+        finalFocus={chat.action.returnFocus}
         closeProps={{ 'aria-label': '关闭对话管理' }}
         bottomStickOnMobile={false}
       >

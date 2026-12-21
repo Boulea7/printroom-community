@@ -1,0 +1,66 @@
+/* Beautiful UI AgentAvatar.tsx. Keep parent and canvas geometry intact
+   even when a host omits the primitives from Tailwind's source list. */
+.bcp-avatar {
+  display: inline-block;
+  position: relative;
+  flex-shrink: 0;
+  vertical-align: middle;
+  line-height: 0;
+}
+.bcp-avatar .p-fa {
+  position: relative;
+  display: block;
+}
+.bcp-avatar .p-fa > span:first-child,
+.bcp-avatar .p-fa canvas {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.bcp-avatar .p-fa > span:first-child > span:nth-child(2) {
+  position: absolute;
+  inset: 3%;
+  border-radius: 50%;
+}
+/*! Lobe UI src/AgentAvatar/style.ts, MIT © 2023 LobeHub. */
+.lobe-agent-avatar {
+  --lobe-agent-avatar-color: #189478;
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+.lobe-agent-avatar[data-shape='hex'] {
+  --lobe-agent-avatar-color: #5776e7;
+}
+.lobe-agent-avatar[data-shape='sprout'] {
+  --lobe-agent-avatar-color: #d87851;
+}
+.lobe-agent-avatar-body,
+.lobe-agent-avatar-thought {
+  fill: var(--lobe-agent-avatar-color);
+}
+.lobe-agent-avatar-thought circle {
+  stroke: var(--surface, #fff);
+  stroke-width: 2.5;
+  paint-order: stroke;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .lobe-agent-avatar-thought circle {
+    animation: lobe-thought-rise 1.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+}
+@keyframes lobe-thought-rise {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: translate(0, 1.2px) scale(0.82);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(0, -0.8px) scale(1);
+  }
+}

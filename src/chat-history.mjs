@@ -98,6 +98,8 @@ function thread(raw) {
     updatedAt: raw.updatedAt,
     pinned: raw.pinned === true,
     archived: raw.archived === true,
+    // Retain only the privacy preference. No order draft, address or delivery data.
+    ...(raw.private === true && { private: true }),
     messages,
     modelId: reference(raw.model?.id ?? raw.modelId),
   }
@@ -266,6 +268,8 @@ export function createChatHistory(userId, options = {}) {
         id,
         pinned: prev?.pinned,
         archived: prev?.archived,
+        // A later turn without an order draft must not silently make a private job public.
+        private: prev?.private === true || data?.private === true,
         title: data?.title || prev?.title,
         updatedAt: now(),
       })
@@ -304,6 +308,7 @@ export function createChatHistory(userId, options = {}) {
       const branch = thread({
         id: newId(),
         title: '分支 · ' + row.title,
+        private: row.private,
         messages,
         modelId,
         updatedAt: now(),
