@@ -399,3 +399,59 @@ test('Every filament has an individually queryable local reference with a risk n
     }
   }
 })
+
+test('Chinese exclusion, comparison and family questions distinguish summaries from the catalog', async (t) => {
+  const { post } = await setup(t)
+  for (const message of [
+    '常见的非 PLA 材料有哪些？',
+    '非PLA有哪些？',
+    '除了 PLA 还有哪些材料',
+    'PLA 以外常用什么材料？',
+    '常用非 PLA 选哪一款',
+  ]) {
+    const { reply, settings } = (await post(message)).json()
+    assert.match(reply, /常用优先/)
+    assert.match(reply, /PETG HF（常用/)
+    assert.match(reply, /TPU 95A（按需/)
+    assert.doesNotMatch(reply, /PLA|专项|已登记的 TPU 75A/)
+    if (message.includes('选哪')) assert.match(reply, /先看 PETG HF/)
+    assert.equal(settings, undefined)
+  }
+  const both = (await post('PLA 和非 PLA 各有什么常见选择')).json().reply
+  assert.match(both, /PLA 系列\nPLA Basic.*\nPLA（.*\n非 PLA 系列\nPETG HF/)
+  for (const name of ['PLA', 'PETG', 'TPU']) {
+    const { reply } = (await post(name + ' 有哪些类型')).json()
+    for (const f of filaments)
+      assert.equal(reply.includes(f.material + '（'), name === f.family, name + ' ' + f.material)
+  }
+  const all = (await post('所有非 PLA 材料模板')).json().reply
+  for (const f of filaments) assert.equal(all.includes(f.material + '（'), f.family !== 'PLA', f.material)
+  const triple = (await post('常见PLA、PETG、TPU该怎么选？')).json().reply
+  assert.match(triple, /PLA Basic.*[\s\S]*PETG HF.*[\s\S]*TPU 95A/)
+  assert.doesNotMatch(triple, /TPU 75A|ASA（|8 号/)
+  const common = (await post('常用材料有哪些')).json().reply
+  assert.doesNotMatch(common, /专项|PVA/)
+  assert.match(common, /PLA Basic.*\nPLA（.*\nPETG HF/)
+})
+test('Inventory exclusions never suggest unavailable guide entries, combined cost and wait stay local', async (t) => {
+  let calls = 0
+  const { post } = await setup(t, {
+    agentEnv: { PRINTROOM_OPENAI_API_KEY: 'test-only' },
+    agentFetch: () => {
+      calls++
+    },
+  })
+  const stock = (await post('家里的非 PLA 库存有哪些？')).json().reply
+  assert.match(stock, /TPU 75A 黑/)
+  assert.doesNotMatch(stock, /PETG|PLA|参考/)
+  assert.match((await post('有黑色 TPU 95A 库存吗')).json().reply, /缺货/)
+  assert.doesNotMatch((await post('PETG 有哪些现货')).json().reply, /材料参考|PETG HF/)
+  const combined = (await post('有哪些颜色可以选，等多久？')).json().reply
+  assert.match(combined, /白.*黑/)
+  assert.match(combined, /前方工作量约 45 分钟/)
+  const mixed = (await post('现在要排队等多久？还要花多少钱？', { provider: 'codex' })).json()
+  assert.equal(mixed.provider, 'local')
+  assert.equal(calls, 0)
+  assert.match(mixed.reply, /前方工作量约 45 分钟/)
+  assert.match(mixed.reply, /#metrics/)
+})

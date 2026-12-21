@@ -188,37 +188,72 @@ const norm = (s) =>
     .normalize('NFKC')
     .toLowerCase()
     .replace(/[\s_-]/g, '')
-function matchReferences(text, c) {
-  const target = norm(text)
-  const listAll =
-    /材料参考|耗材参考|材料库|耗材库|常用材料|常用耗材|材料目录|耗材目录|25\s*(?:项|种|款)|全部材料|全部耗材/.test(
+// Separate exclusions from positive mentions before matching material names.
+const familyOf = (material) =>
+  filaments.find((f) => norm(f.material) === norm(material))?.family ??
+  material.match(/^(PLA|PETG|TPU|ABS|ASA|PC|PA|Support)/i)?.[1].toUpperCase()
+function queryScope(text) {
+  const excluded = new Set()
+  const positive = text.replace(
+    /(?:非|除了?|排除|不要|不含|不用|不包括|不是|非属|non[- ]*)\s*(PLA|PETG|TPU|ABS|ASA|PC|PA)(?:\s*以外)?|(PLA|PETG|TPU|ABS|ASA|PC|PA)\s*(?:之外|以外)/gi,
+    (_, a, b) => {
+      excluded.add((a || b).toUpperCase())
+      return ' '
+    },
+  )
+  const families = [
+    ...new Set((positive.match(/PLA|PETG|TPU|ABS|ASA|PC\b|PA\b/gi) || []).map((v) => v.toUpperCase())),
+  ]
+  const both = families.some((f) => excluded.has(f))
+  const inventory =
+    /现货|在库|库存|已购|有货|缺货|验收|到货|剩余|余量|还有几卷|家里|我们有|现在有|上盘|已装|配色|颜色/.test(
       text,
     )
+  const full = /全部|全量|完整|所有|目录|模板|材料库|耗材库|\d+\s*(?:项|种|款)/.test(text)
+  const popular = !full && /常用|常见|高频|主流|日常|优先|最常|选哪|选一|新手/.test(text)
+  const one = !full && /选哪一|选一款|选一种|只选|只买一/.test(text)
+  const filter = (f) => both || (!excluded.has(f) && (!families.length || families.includes(f)))
+  return { excluded, families, both, inventory, full, popular, one, filter, positive }
+}
+function matchReferences(text, c, scope = queryScope(text)) {
+  const { excluded, families, inventory, full, popular, filter, positive } = scope
+  const target = norm(positive)
+  const listAll = full || /材料参考|耗材参考/.test(text)
   const ask =
-    /选料|选材|选什么|什么料|用什么|怎么选|怎么用|适合|用途|能用|适配|注意|风险|区别|推荐|补货|参考|采购|选购|备料|耐热|耐候|对比|材料|耗材|有哪些/.test(
+    /选料|选材|选什么|什么料|用什么|怎么选|怎么用|适合|用途|能用|适配|注意|风险|区别|推荐|补货|参考|采购|选购|备料|耐热|耐候|对比|材料|耗材|有哪些|类型|种类|系列|哪几|常用|常见|选哪/.test(
       text,
     )
   const exact = filaments.filter((f) => target.includes(norm(f.material)))
   const specific = exact.filter(
     (f) => !exact.some((other) => other !== f && norm(other.material).includes(norm(f.material))),
   )
-  const family = filaments.find((f) => norm(f.family) === target || target.includes(norm(f.family)))?.family
   const keyHits = filaments.filter((f) =>
     [...f.keywords.split(' '), ...f.use.split('、')].some(
       (k) => k.length >= 2 && k !== 'H3C' && k !== '2.85' && target.includes(norm(k)),
     ),
   )
   const tier = filamentTiers.find((t) => t !== '常用' && text.includes(t))
-  const subset = filaments.filter((f) => !tier || f.tier === tier)
+  const subset = filaments.filter((f) => filter(f.family) && (!tier || f.tier === tier))
   let rows = []
-  if (listAll && !family) rows = subset
-  else if (specific.length && target === norm(specific[0].material)) rows = specific
-  else if (specific.length && (!family || norm(specific[0].material) !== norm(family))) rows = specific
-  else if (ask && keyHits.length) rows = keyHits.filter((f) => !family || f.family === family)
-  else if (ask && family) rows = filaments.filter((f) => f.family === family)
+  const detailed = specific.filter((f) => norm(f.material) !== norm(f.family))
+  if (inventory && !/参考|推荐|用途|选料|选材|对比/.test(text)) return []
+  if (specific.length && target === norm(specific[0].material)) rows = specific
+  else if (detailed.length && !excluded.size) rows = detailed
+  else if (full) rows = subset
+  else if (ask && keyHits.length && families.length < 2 && !excluded.size)
+    rows = keyHits.filter((f) => filter(f.family))
+  else if (excluded.size || popular || families.length > 1) {
+    const general = excluded.size > 0 || !families.length || families.length > 1
+    rows = general || popular ? subset.filter((f) => f.tier !== '专项') : subset
+    if (general) rows = rows.filter((f) => f.tier === '常用' || ['tpu-95a', 'abs', 'asa'].includes(f.id))
+    if (!rows.length) rows = subset
+  } else if (ask && families.length) rows = subset
+  else if (listAll || (ask && tier)) rows = subset
   else if (ask && /补货|备料|推荐|选材|选料|选什么/.test(text))
     rows = filaments.filter((f) => f.tier === '常用')
-  else if (ask && tier) rows = subset
+  else if (ask && specific.length) rows = specific
+  else if (ask && /有哪些材料|有哪些耗材/.test(text)) rows = filaments.filter((f) => f.tier === '常用')
+  rows = rows.filter((f) => !excluded.has(f.family) || scope.both)
   return rows.map((f) => {
     const { material, diameter, use, tier, advice, risk } = f
     const compatibility =
@@ -242,11 +277,21 @@ function matchReferences(text, c) {
                   .map((m) => m.color)
                   .join('、')
               : '待验收 ' + matches.map((m) => m.color).join('、')
-    return { material, tier, diameter, use, advice, risk, compatibility, state }
+    return { family: f.family, material, tier, diameter, use, advice, risk, compatibility, state }
   })
 }
-function guide(rows) {
-  const intro = '材料参考共 ' + filaments.length + ' 项。下列用途与建议不代表在库、实机支持或已上盘。'
+function guide(rows, scope) {
+  const { full, one, popular, excluded, both } = scope
+  const concise = one || popular || (!full && (excluded.size > 0 || scope.families.length > 1))
+  const label =
+    rows.length === filaments.length ? '全部材料参考' : concise ? '常用优先，其他按需' : '相关材料参考'
+  const intro = label + '（' + rows.length + ' 项）。下列用途与建议不代表在库、实机支持或已上盘。'
+  const hint = one
+    ? '通用需求先看 ' + rows[0].material + '，适合' + rows[0].use + '。' + rows[0].advice + '。'
+    : both
+      ? '分开看两类，按用途选择。'
+      : ''
+  const compact = rows.length > 6 || (concise && rows.length > 1)
   const lines = rows.map(
     (f) =>
       f.material +
@@ -258,11 +303,24 @@ function guide(rows) {
       f.state +
       '）' +
       f.use +
-      (rows.length > 6 ? '' : '。' + f.advice + '。' + f.compatibility + '。' + f.risk + '。'),
+      (compact ? '' : '。' + f.advice + '。' + f.compatibility + '。' + f.risk + '。'),
   )
-  return [intro, ...lines, ...(rows.length > 6 ? ['输入具体系列名查看兼容性、风险和补货建议。'] : [])].join(
-    '\n',
-  )
+  if (both) {
+    for (const name of excluded) {
+      const idx = rows.findIndex((f) => f.family !== name)
+      if (idx >= 0) {
+        const first = lines.filter((_, i) => rows[i].family === name)
+        const rest = lines.filter((_, i) => rows[i].family !== name)
+        lines.splice(0, lines.length, name + ' 系列', ...first, '非 ' + name + ' 系列', ...rest)
+      }
+    }
+  }
+  return [
+    intro,
+    ...(hint ? [hint] : []),
+    ...lines,
+    ...(compact ? ['输入具体系列名查看兼容性、风险和补货建议。'] : []),
+  ].join('\n')
 }
 
 function local(text, c) {
@@ -270,9 +328,10 @@ function local(text, c) {
   const settings = {},
     parts = []
   const spec = parseShape(text)
-  const refs = matchReferences(text, c)
+  const scope = queryScope(text)
+  const refs = matchReferences(text, c, scope)
   if (refs.length) {
-    parts.push(guide(refs))
+    parts.push(guide(refs, scope))
     const matching = refs
       .filter((f) => f.state.startsWith('已验收') || f.state.startsWith('待验收'))
       .sort((a, b) => Number(b.state.startsWith('已验收')) - Number(a.state.startsWith('已验收')))
@@ -284,7 +343,7 @@ function local(text, c) {
       )
     else if (c.inventory) parts.push('这组材料目前没有能匹配当前料位的库存。请先与机主确认再备料，暂不替换。')
   }
-  const isSoft = /TPU|软料|柔性/i.test(text)
+  const isSoft = /TPU|软料|柔性/i.test(scope.positive) && !scope.both && scope.families.length < 2
   const isPalette = !isSoft && /调色盘|Palette|CMYKW|品红|半透黑|青色/i.test(text)
   const normalized = isPalette
     ? text
@@ -292,20 +351,26 @@ function local(text, c) {
         .replace(/粉色/g, '品红')
         .replace(/蓝色/g, '青')
     : text
-  const family = isSoft
-    ? 'TPU'
-    : isPalette
-      ? 'Palette'
-      : text.match(/PLA Basic|Basic|PETG|ABS|ASA|PC\b|PLA\b/i)?.[0]
+  const family =
+    scope.excluded.size || scope.families.length > 1
+      ? null
+      : isSoft
+        ? 'TPU'
+        : isPalette
+          ? 'Palette'
+          : text.match(/PLA Basic|Basic|PETG|ABS|ASA|PC\b|PLA\b/i)?.[0]
   const verifiedOnly = /已验收|只看现货|已到货/.test(text)
-  const requestedSeries = refs.filter(
-    (f) => norm(text).includes(norm(f.material)) && norm(f.material) !== norm(family || ''),
-  )
+  const requestedSeries = filaments
+    .filter((f) => norm(scope.positive).includes(norm(f.material)) && norm(f.material) !== norm(f.family))
+    .filter(
+      (f, _, items) => !items.some((other) => other !== f && norm(other.material).includes(norm(f.material))),
+    )
   const materialList = materials.filter(
     (m) =>
       c.inventory &&
       m.available &&
       m.grams > 0 &&
+      scope.filter(familyOf(m.material)) &&
       (!family || m.material.toLowerCase().includes(family.toLowerCase())) &&
       (!requestedSeries.length ||
         requestedSeries.some((f) => norm(m.material) === norm(f.material) && m.diameter === f.diameter)) &&
@@ -342,7 +407,11 @@ function local(text, c) {
     if (!missing.length && unique.every((items) => items.length === 1))
       settings.materialIds = matches.map((m) => m.id)
     else if (!missing.length) parts.push('同色有多个系列，请指定系列后再选择。')
-  } else if (!requested.length && (family || colorQuery) && !refs.length) {
+  } else if (
+    !requested.length &&
+    (family || colorQuery || scope.inventory || scope.excluded.size) &&
+    !refs.length
+  ) {
     parts.push(
       !c.inventory
         ? '库存未连接。'
@@ -354,12 +423,16 @@ function local(text, c) {
     )
   }
   const soft75 =
-    isSoft && isH3(p) && (!requestedSeries.length || requestedSeries.some((f) => f.id === 'tpu-75a'))
+    isSoft &&
+    isH3(p) &&
+    (!refs.length || refs.some((f) => f.material === 'TPU 75A')) &&
+    (!requestedSeries.length || requestedSeries.some((f) => f.id === 'tpu-75a'))
   if (soft75 && /喷嘴(?:直径)?\s*0\.2\b/.test(text)) fail(400, '2.85 mm TPU 75A 不能配 0.2 mm 喷嘴。')
   if (
     (matches.length ? matches : materialList).some((m) => !m.verified) &&
     (colorQuery || family || requested.length) &&
-    !missing.length
+    !missing.length &&
+    !refs.length
   )
     parts.push('待验收数量仅供预排，需机主确认收货与上盘后才能开打。')
   if (timing.test(text)) {
@@ -612,9 +685,13 @@ export default async function register(app, ctx) {
     const user = req.user
     if (privateStats.test(message)) {
       consume('user:' + user.id, 12)
+      const queueAnswer = /排队|排期|队列|等多久|等几|等待|开打|何时能打|多久能打|前方工作量/.test(message)
+        ? local('排队', context(ctx, user, null)).reply + '\n\n'
+        : ''
       return {
         provider: 'local',
         reply:
+          queueAnswer +
           '请打开「打印统计」(#metrics)，按日期和任务查看本人权限内的等待、净打印、暂停、待清盘时长和已记录的成本。未登记的费用不能按零计。费用与费率仅在站内查看，本次问题没有发送给外部模型。',
       }
     }
