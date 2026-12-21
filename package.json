@@ -1,0 +1,42 @@
+{
+  "name": "printroom",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "node server/start.mjs",
+    "test": "node --test --test-concurrency=2 tests/*.test.mjs",
+    "build": "vite build && node scripts/bundle.mjs"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.10.0",
+    "@fastify/cookie": "^11.1.6",
+    "@fastify/helmet": "^13.2.1",
+    "@fastify/multipart": "^10.1.10",
+    "@fastify/rate-limit": "^11.3.1",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.10",
+    "fflate": "^0.8.4",
+    "google-auth-library": "^11.4.1",
+    "lucide-react": "^1.94.0",
+    "nodemailer": "^10.6.10",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "saxes": "^6.0.0",
+    "three": "^0.188.0",
+    "use-stick-to-bottom": "^1.1.6",
+    "yauzl": "^3.4.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@vitejs/plugin-react": "^5.2.0",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4.3.5",
+    "vite": "^7.3.8"
+  }
+}

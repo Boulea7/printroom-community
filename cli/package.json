@@ -1,0 +1,32 @@
+{
+  "name": "@printroom/cli",
+  "version": "0.1.0",
+  "description": "Shared 3D print service CLI and companion agent skill",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "bin": {
+    "printroom": "./printroom.mjs"
+  },
+  "files": [
+    "printroom.mjs",
+    "client.mjs",
+    "SKILL.md",
+    "LICENSE",
+    "estimate.mjs"
+  ],
+  "scripts": {
+    "prepack": "node pack-skill.mjs"
+  },
+  "keywords": [
+    "3d-printing",
+    "printroom",
+    "printing",
+    "cli",
+    "codex",
+    "claude-code"
+  ]
+}

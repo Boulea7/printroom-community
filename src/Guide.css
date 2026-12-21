@@ -1,0 +1,446 @@
+.pr-guide {
+  padding-bottom: 40px;
+  scroll-margin-top: calc(var(--shell-height) + 20px);
+}
+.pr-guide .page-heading {
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.pr-guide .guide-search {
+  display: flex;
+  align-items: center;
+  position: relative;
+  width: min(320px, 100%);
+}
+.pr-guide .guide-search input {
+  width: 100%;
+  padding-inline: 38px;
+}
+.pr-guide .guide-search input::-webkit-search-cancel-button {
+  display: none;
+}
+.pr-guide .guide-search > svg {
+  position: absolute;
+  left: 12px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.guide-search .icon-btn {
+  position: absolute;
+  right: 3px;
+}
+.guide-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: clamp(32px, 6vw, 88px);
+  margin-top: 30px;
+  align-items: start;
+}
+.guide-layout nav {
+  display: grid;
+  gap: 4px;
+  position: sticky;
+  top: 94px;
+  max-height: calc(100dvh - 110px);
+  overflow: auto;
+}
+.guide-index {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 12px 10px;
+}
+.guide-layout nav button {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  border-radius: 10px;
+  min-height: 42px;
+  padding: 8px 12px;
+  color: var(--muted);
+  font-size: 14px;
+  transition:
+    background 0.18s,
+    color 0.18s;
+}
+.guide-layout nav button svg:nth-child(2) {
+  opacity: 0;
+  margin-left: auto;
+  width: 15px;
+}
+.guide-layout nav button:is([aria-current], :hover) {
+  color: var(--text);
+  background: var(--soft);
+}
+.guide-layout nav button[aria-current] {
+  font-weight: 600;
+}
+.guide-layout nav button[aria-current] svg:first-child {
+  color: var(--accent);
+}
+.guide-layout nav button:is([aria-current], :hover) svg:nth-child(2),
+.guide-layout nav button svg.lucide-check {
+  opacity: 1;
+}
+.guide-layout article {
+  max-width: 770px;
+  min-width: 0;
+  line-height: 1.75;
+  animation: guide-arrive 0.23s ease-out;
+}
+.guide-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.guide-label span {
+  width: 26px;
+  height: 2px;
+  background: var(--accent);
+}
+.guide-layout h2 {
+  font-size: clamp(23px, 2.2vw, 32px);
+  margin: 8px 0;
+  letter-spacing: -0.035em;
+  line-height: 1.4;
+}
+.guide-layout h3 {
+  font-size: 16px;
+  line-height: 1.55;
+  font-weight: 600;
+}
+.guide-layout article p {
+  font-size: 15px;
+  color: color-mix(in srgb, var(--text) 62%, var(--muted));
+  margin: 6px 0;
+  line-height: 1.85;
+}
+.guide-layout article p.guide-intro {
+  color: var(--muted);
+  margin-bottom: 24px;
+}
+.guide-layout .guide-section {
+  margin: 22px 0;
+}
+.guide-steps,
+.guide-commands,
+.guide-prompt {
+  border-radius: var(--radius);
+  background: var(--soft);
+  padding: 18px 24px;
+  margin: 18px 0 26px;
+}
+.guide-heading,
+.guide-commands > div {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.guide-heading span,
+.guide-commands .icon-btn {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.guide-heading span {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+}
+.guide-heading .icon-btn svg,
+.guide-commands .icon-btn svg {
+  width: 16px;
+}
+.guide-progress {
+  background: var(--line);
+  height: 3px;
+  border-radius: 6px;
+  margin: 12px 0;
+}
+.guide-progress div {
+  height: 100%;
+  background: var(--accent);
+  border-radius: inherit;
+  transition: width 0.25s ease;
+}
+.guide-steps label {
+  display: flex;
+  align-items: flex-start;
+  position: relative;
+  cursor: pointer;
+  gap: 12px;
+  padding: 10px 0;
+  font-size: 14px;
+  line-height: 1.7;
+}
+.pr-guide .guide-steps label input {
+  position: absolute;
+  opacity: 0;
+  width: 20px;
+  height: 20px;
+  top: 12px;
+  left: 0;
+  cursor: pointer;
+}
+.guide-check {
+  width: 19px;
+  height: 19px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--line), var(--muted));
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-top: 2px;
+  background: var(--surface);
+  transition: background 0.2s;
+}
+.guide-check svg {
+  opacity: 0;
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+}
+.guide-steps input:checked + span {
+  background: var(--text);
+  color: var(--bg);
+  border-color: var(--text);
+}
+.guide-steps input:checked + span svg {
+  opacity: 1;
+}
+.guide-steps input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.guide-steps small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 10px;
+}
+.guide-links,
+.guide-layout footer {
+  display: flex;
+  gap: 10px 20px;
+  flex-wrap: wrap;
+  margin-top: 24px;
+}
+.guide-layout footer {
+  gap: 12px;
+}
+.guide-links {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.guide-links a,
+.guide-prompt strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.guide-links a svg {
+  width: 15px;
+}
+.guide-links a:hover,
+.guide-prompt:hover strong {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.guide-layout .guide-empty {
+  text-align: center;
+  padding: 60px 0;
+}
+.guide-empty > svg {
+  width: 34px;
+  height: 34px;
+  margin: 14px auto;
+  color: var(--muted);
+}
+.guide-empty button {
+  margin-top: 20px;
+}
+.guide-prompt {
+  display: grid;
+  text-align: left;
+  gap: 10px;
+  font-size: 15px;
+}
+.guide-commands code {
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+@keyframes guide-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (max-width: 760px) {
+  .guide-layout {
+    display: block;
+    margin-top: 16px;
+  }
+  .pr-guide .guide-search {
+    width: 100%;
+  }
+  .guide-layout nav {
+    display: flex;
+    overflow: auto;
+    position: static;
+    padding: 4px 1px 10px;
+    margin-bottom: 16px;
+    scrollbar-width: thin;
+  }
+  .guide-layout nav button {
+    flex: none;
+    padding: 8px 10px;
+    gap: 7px;
+    min-height: 40px;
+  }
+  .guide-layout nav button svg:nth-child(2),
+  .guide-index {
+    display: none;
+  }
+  .guide-layout nav button svg:first-child {
+    width: 16px;
+  }
+  .guide-layout .guide-reset {
+    order: -1;
+  }
+  .guide-steps,
+  .guide-commands,
+  .guide-prompt {
+    padding: 14px 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .guide-layout article {
+    animation: none;
+  }
+  .guide-layout * {
+    transition: none !important;
+  }
+}
+.guide-pick {
+  padding: 20px 22px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.guide-pick small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  margin-top: 4px;
+}
+.guide-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 15px 0 12px;
+}
+.guide-tabs button {
+  border-radius: 20px;
+  color: var(--muted);
+  background: var(--soft);
+  font-size: 13px;
+  padding: 5px 15px;
+}
+.guide-tabs button[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--surface);
+}
+.guide-match {
+  margin: 18px 0 8px;
+  font-size: 13px;
+}
+.guide-picks {
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.guide-option {
+  display: flex;
+  align-items: start;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding: 12px 0;
+}
+.guide-option details {
+  flex: 1;
+  min-width: 0;
+}
+.guide-option summary {
+  display: flex;
+  cursor: pointer;
+  gap: 8px;
+  font-size: 13px;
+  list-style: none;
+  align-items: baseline;
+}
+.guide-option summary::-webkit-details-marker {
+  display: none;
+}
+.guide-option summary svg {
+  position: relative;
+  top: 3px;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  color: var(--muted);
+}
+.guide-option details[open] summary svg {
+  transform: rotate(90deg);
+}
+.guide-option summary strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.guide-option .guide-info {
+  padding-left: 24px;
+}
+.guide-option .guide-info p {
+  font-size: 14px;
+}
+.guide-info a {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.guide-info svg {
+  height: 14px;
+  width: 14px;
+}
+.guide-option .btn.sm {
+  font-size: 12px;
+}
+.guide-stock {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+}
+@media (max-width: 560px) {
+  .guide-pick {
+    padding: 14px;
+  }
+  .guide-option {
+    display: block;
+  }
+  .guide-option .btn.sm,
+  .guide-stock {
+    display: inline-flex;
+    margin: 8px 0 0 24px;
+  }
+  .guide-tabs button {
+    min-height: 38px;
+  }
+}

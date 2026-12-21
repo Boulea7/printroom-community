@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.env*
+!.env.example
+.tmp/
+.data/
+*.db*
+*.sqlite*
+*.log
+*.bak
+*.tgz
+.DS_Store
+.plan.md
+private/
+.venv/
+**/__pycache__/

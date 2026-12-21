@@ -1,0 +1,48 @@
+# Printroom MCP
+
+把自己的 Printroom 登录态提供给桌面 Agent，通过标准输入输出传输 JSON-RPC。需要 Node.js 22.18+。安装前先确认站点可信，尽量使用普通成员账号。
+
+## 安装
+
+在已登录网站的设置中下载 CLI 和 MCP 包。在终端替换示例域名与用户名后执行以下命令，密码在交互提示中输入。不要把密码、登录令牌或验证码粘到聊天中。
+
+```sh
+npm install -g ./printroom.tgz ./printroom-mcp.tgz
+printroom login 我的用户名 --site https://print.example.org
+codex mcp add printroom -- printroom-mcp --site https://print.example.org
+claude mcp add --transport stdio printroom -- printroom-mcp --site https://print.example.org
+```
+
+最后两行按实际使用的客户端选择。也可手动配置 stdio，命令为 `printroom-mcp`，参数数组为 `["--site", "https://print.example.org"]`。若桌面应用找不到命令，使用 `command -v printroom-mcp` 返回的绝对路径。重启客户端后用 `codex mcp list` 或 Claude 的 `/mcp` 检查。
+
+- 建议固定 `--site`。省略时沿用 CLI 的 PRINTROOM_SITE 或当前站点。站点在启动时确定，变更后重启 MCP。凭据从 CLI 的本地用户目录读取，登录过期时在终端重新登录。只接受 HTTPS，回环地址可用 HTTP。
+- 仅查看或试算时追加 `--read-only`。默认不开放本地文件。上传需要另加 `--workspace /绝对路径/专用模型目录`，只允许目录顶层、单链接、普通 STL / OBJ / 3MF 文件，每个最多 80 MiB。将确实要共享的模型放进独立目录，不要使用主目录。
+- 请勿在同一进程里切换账号。退出时先关闭 Agent 进程，执行 `printroom logout --site https://print.example.org`。移除注册用 `codex mcp remove printroom` 或 `claude mcp remove printroom`。
+
+## 从查询到入队
+
+对 Agent 说「查一下当前打印进度、等待时间和可用的蓝色 PLA，用我的线夹模型试算两份。先列出材料、喷嘴、层高、支撑、取件方式和可见性，等我确认。」
+
+| 工具 | 用途 |
+| --- | --- |
+| catalog | 查接单机型、喷嘴、工作尺寸和料槽。其他机型仅展示，不接单 |
+| filaments | 查材料用途、风险、兼容提示及来源。可传 keyword，如「柔性 2.85」。这份资料不能证明有库存，选料前再查 inventory 和 catalog |
+| printer_status / inventory | 查看机器与实机料槽，区分手工登记和现有库存 |
+| queue / models | 等待估计、任务状态及本人模型。设备离线时等待 0 分只表示前方无预计工作量，开打时间待机主确认。支持 offset 和 limit 分页 |
+| metrics | 只查本人的时间与成本，可选 jobId。offset / limit 只对明细分页，汇总覆盖全部匹配任务 |
+| upload / chat | 上传指定文件或咨询站点助手。默认使用 local，在线 provider 可能将内容传给外部模型。生成模型只保存为草稿 |
+| preview_job | 选择本人模型和材料 ID，建议传入 printerId 锁定活动机型。检查料槽、喷嘴和单件转向能否放得下，核对库存，用包围盒估算耗时。复制份数与百分比缩放不会改变原文件。预览只在本进程保留五分钟，最多 32 份 |
+| submit_job | 提交一次性草稿，默认私密。其他成员不显示私密任务的详情，机主仍可处理模型。只进队列，需机主复核切片和清台 |
+| cancel_job | 仅撤回自己的可取消待打印任务 |
+
+写入和对话都需要客户端提供 MCP 表单确认，用户必须明确选中批准。没有表单交互功能时只能查询和预览，请到网页或 CLI 完成操作。请求结果不明时先查询队列或模型，避免重复提交。无管理员控制、开打、任意路径读取、直接发送机器指令或任意 URL 工具。
+
+### 怎样读统计
+
+可以问「统计我上次打印的预计和实际成本，分别等了多久、打印多久、暂停多久、清台多久」。先用 queue 查自己的编号，再用 metrics 按 jobId 查。durationMin 是计划时长，waitMin、printMin、pauseMin、clearMin 是截至查询时的分段记录。estimate 和 actual 的金额单位为人民币元，known 统计有数值的任务数量，partial 表示有任务或费用分项缺失。null 表示没记录或无权查看，不能当作零元。普通成员只能看到机主允许分享的预估金额。管理员使用 MCP 也只统计本人任务，不传递原始账本、费率或备注。
+
+## 自建与验证
+
+在仓库的 mcp 目录执行 `npm ci && npm test && npm pack`。打包时从同一仓库复制 CLI 站点客户端及网页试算逻辑。安装 tgz 时 npm 会解析 SDK 和 Zod 依赖。测试使用实际 SDK 客户端和独立临时站点。
+
+参考 [MCP TypeScript SDK](https://github.com/modelcontextprotocol/typescript-sdk)、[表单确认协议](https://modelcontextprotocol.io/specification/2025-11-25/client/elicitation)、[Codex MCP](https://developers.openai.com/codex/mcp/) 和 [Claude Code MCP](https://code.claude.com/docs/en/mcp)。

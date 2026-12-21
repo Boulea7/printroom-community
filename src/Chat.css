@@ -1,0 +1,778 @@
+.prc-chat {
+  --prc-edge: color-mix(in srgb, var(--text) 14%, transparent);
+  --prc-width: 754px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  min-height: max(480px, calc(100dvh - 184px));
+  color: var(--text);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.prc-chat.prc-active {
+  height: calc(100dvh - 162px);
+}
+.prc-chat :is(button, select) {
+  cursor: pointer;
+}
+.prc-chat button:disabled {
+  cursor: default;
+}
+.prc-chat button {
+  transition:
+    color 0.18s,
+    background 0.18s,
+    opacity 0.18s,
+    transform 0.18s;
+}
+.prc-chat button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.prc-chat svg:not(.prc-layers) {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.prc-top,
+.prc-context button,
+.prc-context span,
+.prc-swatches,
+.prc-swatches span,
+.prc-by,
+.prc-actions,
+.prc-examples,
+.prc-examples button,
+.prc-file,
+.prc-picker,
+.prc-thinking,
+.prc-thinking span,
+.prc-link,
+.prc-user > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.prc-top {
+  justify-content: space-between;
+  padding-bottom: 12px;
+}
+.prc-top h1 {
+  font-size: 21px;
+  letter-spacing: -0.04em;
+  margin: 0;
+}
+.prc-chat .prc-context {
+  width: 100%;
+  max-width: var(--prc-width);
+  align-self: center;
+  color: var(--muted);
+}
+.prc-context button {
+  background: none;
+  border: none;
+  margin: 0 auto;
+  padding: 6px;
+  min-height: 34px;
+  font-size: 13px;
+  gap: 12px;
+}
+.prc-context button:hover {
+  color: var(--text);
+}
+.prc-context button span + span {
+  border-left: 1px solid var(--line);
+  padding-left: 12px;
+  line-height: 1.12;
+}
+.prc-context button svg:last-child {
+  transition: transform 0.22s;
+}
+.prc-up {
+  transform: rotate(180deg);
+}
+.prc-context-data {
+  margin: 10px auto;
+  max-height: min(24dvh, 200px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--soft);
+  padding: 15px 20px;
+  border-radius: 16px;
+  font-size: 13px;
+  line-height: 1.75;
+  animation: prc-in 0.25s ease-out;
+}
+.prc-context-data b {
+  color: var(--text);
+  font-weight: 550;
+  margin-right: 10px;
+}
+.prc-context-data p {
+  margin: 0 0 4px;
+}
+.prc-context-data p:last-child {
+  margin: 0;
+}
+.prc-hero {
+  text-align: center;
+  margin: auto 0 30px;
+  padding-top: 32px;
+  animation: prc-in 0.45s ease-out;
+}
+.prc-chat .prc-layers {
+  width: 72px;
+  height: auto;
+  display: block;
+  margin: 0 auto 16px;
+  overflow: visible;
+}
+.prc-layers g {
+  animation: prc-float 5s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -260ms);
+}
+.prc-layers g:last-child {
+  color: var(--accent);
+}
+.prc-hero h2 {
+  font-weight: 610;
+  font-size: clamp(30px, 3.3vw, 45px);
+  letter-spacing: -0.06em;
+  line-height: 1.25;
+  margin: 0;
+}
+.prc-hero p {
+  color: var(--muted);
+  font-size: 15px;
+  margin: 12px 0 0;
+  line-height: 1.6;
+}
+.prc-empty .prc-dock {
+  margin-bottom: auto;
+  padding-bottom: clamp(25px, 9dvh, 120px);
+  animation: prc-in 0.4s ease-out 0.07s backwards;
+}
+.prc-dock,
+.prc-thread {
+  width: 100%;
+  max-width: var(--prc-width);
+  align-self: center;
+  margin-inline: auto;
+}
+.prc-dock {
+  padding: 5px 0;
+  z-index: 1;
+}
+.prc-chat .prc-composer {
+  background: var(--surface);
+  border: 1px solid var(--prc-edge);
+  border-radius: 25px;
+  padding: 14px;
+  box-shadow:
+    0 6px 30px #00000007,
+    0 1px 3px #00000008;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s;
+}
+.prc-composer:focus-within {
+  border-color: color-mix(in srgb, var(--text) 32%, transparent);
+  box-shadow:
+    0 8px 30px #0000000c,
+    0 1px 3px #0000000a;
+}
+.prc-chat .prc-composer textarea,
+.prc-chat .prc-composer textarea:focus {
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+  background: none;
+  display: block;
+  width: 100%;
+  border: 0;
+  padding: 4px 7px;
+  min-height: 45px;
+  line-height: 1.6;
+  margin: 0 0 8px;
+}
+.prc-chat .prc-composer textarea::placeholder {
+  color: var(--muted);
+}
+.prc-chat .prc-composer input[type='file'] {
+  display: none;
+}
+.prc-spacer {
+  flex: 1;
+}
+.prc-picker {
+  position: relative;
+  min-height: 36px;
+  gap: 4px;
+  padding: 0 9px;
+  border-radius: 12px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.prc-picker:hover,
+.prc-picker:focus-within {
+  background: var(--soft);
+  color: var(--text);
+}
+.prc-picker:focus-within {
+  outline: 2px solid var(--accent);
+}
+.prc-chat .prc-picker select {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  font-size: 16px;
+}
+.prc-chat .prc-picker svg:last-of-type {
+  width: 14px;
+}
+.prc-chat .prc-send {
+  display: grid;
+  place-items: center;
+  background: var(--text);
+  color: var(--bg);
+  height: 38px;
+  width: 38px;
+  flex: none;
+  border: none;
+  border-radius: 50%;
+  padding: 0;
+}
+.prc-chat .prc-send svg {
+  width: 21px;
+  height: 21px;
+}
+.prc-chat .prc-send:disabled {
+  opacity: 0.25;
+}
+.prc-chat .prc-send:not(:disabled):hover {
+  transform: translateY(-2px);
+}
+.prc-chat .prc-examples {
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 20px 0 0;
+}
+.prc-examples button {
+  justify-content: center;
+  font-size: 13px;
+  padding: 10px 15px;
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.prc-examples button:hover {
+  background: var(--soft);
+  transform: translateY(-2px);
+}
+.prc-examples button:hover svg {
+  color: var(--accent);
+}
+.prc-examples button svg {
+  color: var(--muted);
+}
+.prc-note {
+  text-align: center;
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.prc-empty .prc-note {
+  margin-top: 20px;
+}
+.prc-warning {
+  color: var(--text);
+  border-left: 2px solid var(--accent);
+  background: var(--soft);
+  padding: 8px 12px;
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.prc-file {
+  border: 1px solid var(--line);
+  background: var(--soft);
+  border-radius: 14px;
+  max-width: 100%;
+  width: fit-content;
+  gap: 12px;
+  padding: 8px 10px 8px 14px;
+  margin: 0 0 10px;
+}
+.prc-chat .prc-file > svg {
+  color: var(--accent);
+  width: 22px;
+  height: 22px;
+}
+.prc-file > div {
+  min-width: 0;
+  flex: 1;
+}
+.prc-file strong {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 550;
+}
+.prc-file small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 1px;
+}
+.prc-scroll {
+  flex: 1;
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  padding: 16px 6px;
+  margin: 4px -6px;
+  overscroll-behavior: contain;
+  outline-offset: -2px;
+}
+.prc-thread {
+  display: grid;
+  gap: 24px;
+  padding: 0 0 12px;
+}
+.prc-thread article {
+  min-width: 0;
+  animation: prc-in 0.28s ease-out;
+}
+.prc-text {
+  font-size: 15.5px;
+  line-height: 1.85;
+  white-space: pre-wrap;
+  margin: 0;
+}
+.prc-user {
+  background: var(--soft);
+  border-radius: 20px;
+  max-width: 85%;
+  justify-self: end;
+  padding: 11px 18px;
+}
+.prc-user > span {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 5px;
+}
+.prc-by {
+  font-weight: 620;
+  font-size: 14px;
+  letter-spacing: -0.03em;
+  margin: 0 0 10px;
+}
+.prc-by img {
+  width: 21px;
+  height: 21px;
+}
+.prc-by span {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.prc-result {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 16px;
+  margin-top: 15px;
+  background: var(--surface);
+}
+.prc-result .prc-file {
+  width: 100%;
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.prc-swatches {
+  flex-wrap: wrap;
+  margin: 10px 0 16px;
+  gap: 6px;
+}
+.prc-swatches span {
+  background: var(--soft);
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.55;
+  padding: 4px 9px;
+  color: var(--text);
+}
+.prc-context-data .prc-swatches span {
+  background: var(--surface);
+}
+.prc-swatches i {
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--prc-edge);
+  border-radius: 50%;
+  flex: none;
+}
+.prc-link {
+  display: flex;
+  font-size: 13px;
+  color: var(--muted);
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  margin-bottom: 10px;
+}
+.prc-link:hover {
+  color: var(--text);
+}
+.prc-chat .prc-copy {
+  margin: 6px 0 0;
+  font-size: 12px;
+}
+.prc-chat .prc-copy svg {
+  width: 14px;
+}
+.prc-preview {
+  height: clamp(215px, 30dvh, 340px);
+  overflow: hidden;
+  margin: 0 0 14px;
+  position: relative;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.prc-drop {
+  position: absolute;
+  inset: 0;
+  border: 1px dashed var(--accent);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  pointer-events: none;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  backdrop-filter: blur(8px);
+  z-index: 3;
+  border-radius: 20px;
+}
+.prc-thinking {
+  color: var(--muted);
+  font-size: 13px;
+  gap: 12px;
+}
+.prc-thinking span {
+  gap: 3px;
+  height: 25px;
+}
+.prc-thinking i {
+  background: var(--accent);
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  animation: prc-wait 0.85s alternate infinite;
+  animation-delay: calc(var(--i) * -120ms);
+}
+.prc-spin {
+  animation: prc-spin 0.8s linear infinite;
+}
+@keyframes prc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes prc-wait {
+  from {
+    transform: scaleY(0.25);
+    opacity: 0.4;
+  }
+  to {
+    transform: scaleY(1.15);
+    opacity: 1;
+  }
+}
+@keyframes prc-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes prc-float {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+}
+@media (max-width: 650px) {
+  .prc-chat {
+    min-height: max(440px, calc(100dvh - 190px));
+  }
+  .prc-chat.prc-active {
+    height: calc(100dvh - 177px);
+  }
+  .prc-chat .prc-top {
+    padding-bottom: 7px;
+  }
+  .prc-chat .prc-top h1 {
+    font-size: 19px;
+  }
+  .prc-hero {
+    padding-top: 20px;
+    margin-bottom: 21px;
+  }
+  .prc-hero p {
+    font-size: 13px;
+  }
+  .prc-chat .prc-layers {
+    width: 57px;
+    margin-bottom: 12px;
+  }
+  .prc-empty .prc-dock {
+    padding-bottom: 24px;
+  }
+  .prc-actions {
+    gap: 2px;
+  }
+  .prc-actions small {
+    display: none;
+  }
+  .prc-chat .prc-composer {
+    padding: 10px;
+    border-radius: 20px;
+  }
+  .prc-chat .prc-composer textarea {
+    min-height: 54px;
+  }
+  .prc-chat .prc-send {
+    width: 36px;
+    height: 36px;
+  }
+  .prc-chat .prc-examples {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 14px auto 0;
+    max-width: 340px;
+  }
+  .prc-chat .prc-examples button {
+    padding: 11px 5px;
+  }
+  .prc-note {
+    font-size: 11px;
+  }
+  .prc-empty .prc-note {
+    margin-top: 15px;
+  }
+  .prc-context button {
+    font-size: 12px;
+    gap: 7px;
+    justify-content: center;
+    flex-wrap: wrap;
+    padding: 3px 0;
+  }
+  .prc-context button span + span {
+    padding-left: 7px;
+  }
+  .prc-context-data {
+    padding: 12px;
+    margin: 4px auto;
+    max-height: 145px;
+  }
+  .prc-picker {
+    padding: 0 6px;
+    font-size: 12px;
+  }
+  .prc-thread {
+    gap: 16px;
+  }
+  .prc-user {
+    max-width: 92%;
+    padding: 10px 14px;
+  }
+  .prc-text {
+    font-size: 15px;
+  }
+  .prc-result {
+    padding: 13px;
+  }
+}
+@media (max-width: 370px) {
+  .prc-picker {
+    padding: 0 3px;
+  }
+  .prc-picker svg:first-child {
+    display: none;
+  }
+  .prc-chat .prc-context button span svg {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prc-chat * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+.prc-chat .prc-dock {
+  position: relative;
+}
+.prc-jump {
+  position: absolute;
+  top: -38px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 24px;
+  box-shadow: 0 2px 12px #0001;
+  padding: 7px 13px;
+  font-size: 12px;
+}
+.prc-convert {
+  font-size: 12px;
+  color: var(--muted);
+  margin: 2px 5px 8px;
+}
+.prc-chat .prc-use {
+  flex-shrink: 0;
+  margin: 0;
+  gap: 3px;
+}
+.prc-chat .prc-use svg {
+  width: 14px;
+}
+/* Conversation and composer reserve separate, non-overlapping regions. */
+.shell-main:has(.prc-active) {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+.prc-chat.prc-active {
+  height: calc(100dvh - var(--shell-height, 72px) - 52px);
+  min-height: 440px;
+}
+.prc-active .prc-dock,
+.prc-active .prc-top,
+.prc-active .prc-context {
+  flex: none;
+}
+.prc-active .prc-dock {
+  padding-block: 4px 0;
+}
+.prc-active .prc-scroll {
+  overflow-anchor: none;
+  scroll-padding-bottom: 12px;
+}
+.prc-thread {
+  grid-template-columns: minmax(0, 1fr);
+  padding-bottom: 10px;
+}
+.prc-section {
+  animation: prc-in 0.4s cubic-bezier(0.23, 1, 0.32, 1) both;
+  transform-origin: top left;
+}
+.prc-section .prc-by {
+  margin: 0;
+}
+.prc-chat .prc-section .prc-copy {
+  margin: 0 0 0 auto;
+  padding: 7px;
+  min-height: 32px;
+  font-weight: 400;
+}
+.prc-result-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.prc-result-actions .prc-link {
+  margin: 0;
+  min-height: 36px;
+}
+.prc-result-actions .btn {
+  margin-left: auto;
+}
+.prc-result-note {
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--muted);
+  margin: 8px 0 12px;
+}
+.prc-result .prc-swatches {
+  margin-bottom: 8px;
+}
+.prc-chat .prc-chosen {
+  background: var(--soft);
+  color: var(--text);
+}
+.prc-chosen > svg:first-child {
+  color: var(--accent);
+}
+.prc-active .prc-composer textarea {
+  min-height: 36px;
+  margin-bottom: 4px;
+}
+.prc-chat .prc-actions [data-slot='composer-submit'] {
+  border-radius: 50%;
+}
+@media (max-width: 840px) {
+  .prc-chat.prc-active {
+    height: calc(100dvh - var(--shell-height, 104px) - 40px);
+  }
+  .prc-active .prc-scroll {
+    padding-block: 8px;
+  }
+  .prc-active .prc-text {
+    line-height: 1.65;
+  }
+  .prc-active .prc-thread {
+    gap: 12px;
+  }
+  .prc-result {
+    margin-top: 10px;
+  }
+  .prc-result-actions .prc-link {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .prc-result-actions .btn {
+    font-size: 12px;
+    padding-inline: 10px;
+  }
+  .prc-active .prc-composer textarea {
+    max-height: 15dvh;
+  }
+  .prc-active .prc-context-data {
+    max-height: 100px;
+  }
+}
+@media (max-height: 650px) {
+  .prc-chat.prc-active {
+    height: auto;
+    min-height: 0;
+  }
+  .prc-active .prc-scroll {
+    flex: none;
+    max-height: 55dvh;
+    min-height: 120px;
+  }
+}

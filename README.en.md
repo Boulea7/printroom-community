@@ -1,0 +1,76 @@
+# Printroom
+
+[中文](README.md) · [Operations](docs/operations.md) · [CLI](docs/cli.md) · [MCP](docs/mcp.md) · [Architecture](docs/architecture.md)
+
+<img align="right" src="public/h3c-studio.webp" alt="Illustration of the H3C with AMS 3H" width="32%">
+
+Share a 3D printer with friends or a small workshop. Members can browse filament, preview models, choose settings and see the queue. The operator reviews requests, sends the print from a slicer, clears the build plate and records pickup or shipment.
+
+Each site has **one active printer**. The default is a Bambu Lab H3C with AMS 3H. Configure a [catalog](docs/catalog.md) to choose a different preset or define a custom printer. Browsing the sign-in gallery never changes which machine gets the job. H3C has a local Bambu Studio helper. Other profiles use manual slicing and dispatch. The queue works without telemetry. Uploading, approving or handing off a request never starts a physical print. The interface and most reference documents are in Chinese.
+
+<br clear="right">
+
+## Start on your computer
+
+Use Node.js 22.18 or later with npm. From the source directory, run the following in Bash on macOS or Linux. Choose a unique 12–128 character password and keep it in a password manager.
+
+```bash
+npm ci
+npm run build
+export PRINTROOM_DATA="$HOME/.printroom-data"
+mkdir -p -m 700 "$PRINTROOM_DATA"
+(
+  read -r -s -p 'Admin password > ' PRINTROOM_PASSWORD
+  echo
+  export PRINTROOM_PASSWORD PRINTROOM_ADMIN=owner
+  node server/start.mjs
+)
+```
+
+Sign in at [the local site](http://127.0.0.1:38164) as `owner`. Open the materials page (耗材库), choose manage inventory (管理库存) and add your first real spool. You can also [connect a read-only JSON inventory](docs/operations.md#inventory). Without available material, users can preview files but cannot submit jobs.
+
+On subsequent starts, set the same `PRINTROOM_DATA` and run `npm start`. Bootstrap settings never reset an existing administrator. For unattended setup, point `PRINTROOM_BOOTSTRAP_FILE` at a private JSON file with `username` and `password` keys, mode 0600 on Unix. Remove that setting after first login.
+
+## Customize a deployment
+
+- Set `PRINTROOM_CATALOG_FILE` to a JSON file with an `activeId` and a `models` list. Only the active model receives jobs. The entire list is public before sign-in. A fresh install shows just H3C.
+- [Build-time labels](docs/operations.md#branding) let you explain when a printer is offline or still on order. Set `VITE_PRINTROOM_PENDING`, `VITE_PRINTROOM_PENDING_NOTE` and `VITE_PRINTROOM_PICKUP` before building. These labels are public. They do not prevent bookings.
+- [Google sign-in](docs/google.md) is optional. New Google users need an invitation. Existing users link their own account in Settings. Before using the CLI, set a local Printroom password. Never enter a Google password into Printroom.
+
+## Share the printer
+
+1. Set up HTTPS on a dedicated hostname. Set `PRINTROOM_ORIGIN` to the exact external origin including any nonstandard port. Keep the app on loopback behind the proxy. Preserve Host, replace forwarded headers and enable `PRINTROOM_TRUST_PROXY=1` only for a single trusted hop. See [server configuration](docs/server.md) and [.env.example](.env.example). The server does not load this example automatically.
+2. Create a limited or unlimited invitation in Settings. Members can sign up, choose a 30-day session and optionally verify an email address for notifications. In-app messages work without SMTP.
+3. Upload an STL, OBJ or geometry-only 3MF up to 80 MiB. Check dimensions and settings. By default the other members can see the job title, username and basic parameters. Private jobs show only an anonymous queue placeholder and estimates to other members. The owner and operator can access the file in either mode.
+4. The operator can hold a job while waiting for supplies. Hand off the approved first job, inspect the model, re-slice and send in the appropriate slicer. Confirm the physical start in Printroom. Both success and failure require clearing the bed before dispatching the next job. Pickup or shipping is tracked separately. Arrange addresses and charges outside the site.
+5. Back up the complete private data directory while the service is stopped. It includes SQLite, uploads and handoff records. Preserve any external inventory and deployment settings separately. Restore to an isolated directory and verify the queue against the physical printer before resuming.
+
+## Choose materials and track costs
+
+Browse [25 filament profiles](docs/filaments.md) in the guide. Check inventory for actual colors, diameters and remaining weight, then check the loaded slots. Selecting a profile never adds stock.
+
+[Monthly reports](docs/metrics.md) group jobs by submission month and separate waiting, printing, pauses and bed clearance. Operators can compare estimates with recorded material, electricity, machine and labor costs. Members see their own timings and, if enabled by the operator, their own estimated totals.
+
+## Terminal and agents
+
+Download the packages from the authenticated settings page. Substitute the actual site and username below. Only the CLI package is needed for terminal use.
+
+```sh
+npm install -g ./printroom.tgz ./printroom-mcp.tgz
+printroom login member --site https://print.example.org
+printroom status --json
+printroom filaments PETG --json
+printroom assets --json
+printroom wait --json
+printroom metrics --json
+printroom skill install codex
+codex mcp add printroom -- printroom-mcp --site https://print.example.org --read-only
+```
+
+Both the CLI and MCP offer `filaments` for reference and `metrics` for your own jobs. Use `assets` in the CLI or `inventory` in MCP for actual stock.
+
+The [Skill](skills/printroom/SKILL.md) describes the workflow. The [MCP server](docs/mcp.md) exposes structured tools under the signed-in user's permissions. The built-in local assistant can suggest settings, and [Blender](docs/blender.md) can generate and edit bounded shapes. [Online providers](docs/agent.md) are optional. Review dimensions, materials and visibility before submitting.
+
+See the [printer handoff](docs/printer.md), [model limits](docs/models.md), [queue](docs/queue.md) and [notifications](docs/mail.md) guides for operational details.
+
+[MIT](LICENSE) · [Adapted coss ui components](docs/components.md) retain [their MIT license](src/ui/LICENSE.coss). Independent community project. Product names identify compatible equipment. The illustration does not indicate live printer state.

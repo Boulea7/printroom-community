@@ -1,0 +1,333 @@
+.mt-page,
+.mt-editor {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.mt-page p,
+.mt-page small,
+.mt-editor p,
+.mt-page dt,
+.mt-tiles span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.mt-page .page-heading p {
+  margin-top: 6px;
+}
+.mt-page .page-heading .row {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.mt-flex {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.mt-flex select {
+  width: auto;
+  font-size: 14px;
+}
+.mt-tiles,
+.mt-charts,
+.mt-pair,
+.mt-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mt-tiles {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding-block: 24px;
+}
+.mt-tiles > div,
+.mt-break {
+  padding-inline: clamp(16px, 2.1vw, 32px);
+}
+.mt-tiles > div + div,
+.mt-break + .mt-break {
+  border-left: 1px solid var(--line);
+}
+.mt-tiles strong {
+  display: block;
+  font-size: clamp(22px, 2.2vw, 31px);
+  letter-spacing: -0.035em;
+  margin: 8px auto 4px;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.mt-tiles small,
+.mt-job small {
+  display: block;
+  font-size: 12px;
+  margin-top: 3px;
+}
+.mt-charts,
+.mt-foot,
+.mt-job + .mt-job {
+  border-top: 1px solid var(--line);
+}
+.mt-charts {
+  padding-block: 24px;
+}
+.mt-break h3 {
+  margin-bottom: 14px;
+}
+.mt-break > div {
+  display: grid;
+  grid-template-columns: 3.5em 1fr minmax(5em, auto);
+  gap: 12px;
+  align-items: center;
+  font-size: 13px;
+}
+.mt-break > div + div {
+  margin-top: 10px;
+}
+.mt-break > div > div {
+  background: var(--soft);
+  border-radius: 6px;
+  height: 6px;
+}
+.mt-break i {
+  display: block;
+  border-radius: inherit;
+  background: var(--text);
+  height: 100%;
+  transform-origin: left;
+  transition: width 0.4s;
+}
+.mt-break:first-child i {
+  background: var(--accent);
+}
+.mt-break b {
+  font-weight: 500;
+  text-align: right;
+}
+.mt-foot {
+  padding: 14px clamp(16px, 2.1vw, 32px);
+}
+.mt-overview {
+  margin-bottom: 12px;
+}
+.mt-job > button {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) repeat(2, minmax(80px, 16%)) 16px;
+  text-align: left;
+  gap: 12px;
+  width: 100%;
+  padding: 16px clamp(16px, 2.1vw, 32px);
+  border-radius: 12px;
+  transition: background 0.2s;
+}
+.mt-job > button:hover,
+.mt-job > button[aria-expanded='true'] {
+  background: var(--soft);
+}
+.mt-job > button span:first-child b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 550;
+}
+.mt-job > button > svg {
+  grid-column: -2;
+  transition: transform 0.2s;
+  color: var(--muted);
+}
+.mt-job > button[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.mt-open {
+  padding: 20px clamp(16px, 2.1vw, 32px);
+}
+.mt-open dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 26px;
+}
+.mt-open dt {
+  font-size: 12px;
+  margin-bottom: 2px;
+}
+.mt-pair {
+  gap: 12px;
+}
+.mt-expense {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.mt-expense p {
+  margin-top: 10px;
+  white-space: pre-wrap;
+}
+.mt-expense dl {
+  margin-top: 12px;
+}
+.mt-empty {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 64px 14px;
+}
+.mt-empty svg {
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.mt-editor {
+  margin: auto;
+  width: min(600px, calc(100vw - 24px));
+  max-height: 92dvh;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 18px 64px #0003;
+}
+.mt-page:has(.mt-editor[open]) {
+  isolation: isolate;
+}
+html:has(.mt-editor[open]) {
+  overflow: hidden;
+}
+.mt-editor::backdrop {
+  background: #07080b66;
+  backdrop-filter: blur(3px);
+}
+.mt-editor form {
+  max-height: 90dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.mt-editor form > div {
+  padding: 14px 22px;
+}
+.mt-editor .mt-body {
+  border-block: 1px solid var(--line);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mt-fields {
+  gap: 14px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.mt-fields:has(> label:nth-child(4):last-child) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.mt-editor .mt-error {
+  color: var(--danger);
+  margin-bottom: 8px;
+}
+@media (max-width: 820px) {
+  .mt-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 24px;
+  }
+  .mt-tiles > div:nth-child(3) {
+    border: 0;
+  }
+  .mt-charts,
+  .mt-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mt-pair {
+    gap: 0;
+  }
+  .mt-break + .mt-break {
+    border-left: 0;
+    margin-top: 20px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
+}
+@media (max-width: 580px) {
+  .mt-job > button {
+    grid-template-columns: minmax(0, 1fr) minmax(65px, auto) 16px;
+    gap: 8px;
+    padding: 14px;
+  }
+  .mt-job > button span:nth-child(2):has(+ span) {
+    display: none;
+  }
+  .mt-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .mt-editor form > div {
+    padding: 12px 14px;
+  }
+  .mt-tiles > div {
+    padding-inline: 13px;
+  }
+  .mt-tiles strong {
+    font-size: 20px;
+  }
+  .mt-page .mt-flex select {
+    min-height: 42px;
+    font-size: 16px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mt-open,
+  .mt-editor[open] {
+    animation: mt-rise 0.2s ease-out;
+  }
+  .mt-break i {
+    animation: mt-grow 0.48s cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+  @keyframes mt-rise {
+    from {
+      opacity: 0;
+      transform: translateY(5px);
+    }
+  }
+  @keyframes mt-grow {
+    from {
+      transform: scaleX(0);
+    }
+  }
+}
+.mt-compare {
+  border-top: 1px solid var(--line);
+  padding: 14px clamp(16px, 2.1vw, 32px);
+}
+.mt-compare summary {
+  font-weight: 550;
+}
+.mt-compare dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 16px;
+  margin: 16px 0;
+}
+.mt-compare dd {
+  font-size: 16px;
+  font-weight: 550;
+}
+.mt-ticket,
+.mt-ticket-full code {
+  font: 500 12px/1.5 var(--mono);
+  color: var(--text);
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.mt-ticket {
+  white-space: nowrap;
+}
+.mt-ticket-full code {
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.mt-open .mt-ticket-full {
+  margin-bottom: 14px;
+}
+.mt-editor form > div:first-child {
+  flex-wrap: nowrap;
+}
+.mt-editor .mt-ticket-full {
+  margin-top: 4px;
+}

@@ -1,0 +1,229 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdtemp, writeFile, mkdir, symlink, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { Client } from '@modelcontextprotocol/sdk/client/index.js'
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+
+test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private jobs', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'printroom-sdk-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const log = []
+  const token = randomUUID()
+  const model = { id: 'model-1', name: 'box.stl', dimensions: [10, 20, 5] }
+  const active = {
+    id: 'mini',
+    brand: 'Example',
+    model: 'Mini',
+    volume: [30, 40, 50],
+    nozzles: [0.6],
+    slotDiameters: [1.75],
+    support: 'manual',
+  }
+  const ledger = {
+    admin: true,
+    rates: { secret: 'omit' },
+    summary: { count: 3 },
+    jobs: [
+      {
+        id: 'foreign',
+        own: false,
+        status: 'completed',
+        waitMin: 501,
+        estimate: { cost: { total: 3202 } },
+        actual: { cost: { total: 80 } },
+      },
+      {
+        id: 'first',
+        own: true,
+        status: 'completed',
+        waitMin: 0.2,
+        printMin: 20,
+        pauseMin: 0,
+        durationMin: 22,
+        title: 'omit',
+        estimate: { rates: { secret: 'omit' }, note: 'omit', cost: { total: 0.1, missing: ['omit'] } },
+        actual: { cost: { total: 0, missing: [] }, note: 'omit' },
+      },
+      {
+        id: 'second',
+        own: true,
+        status: 'queued',
+        waitMin: 0.1,
+        estimate: { cost: { total: 0.2, missing: [] } },
+      },
+    ],
+  }
+  const server = createServer(async (req, res) => {
+    if (req.headers.authorization !== 'Bearer ' + token) return res.writeHead(401).end('{}')
+    const path = req.url.slice(5)
+    let body = ''
+    for await (const b of req) body += b
+    if (req.method === 'POST') log.push(path)
+    if (
+      req.method === 'POST' &&
+      path === 'jobs' &&
+      (!req.headers['idempotency-key'] || req.headers['x-printroom-printer'] !== active.id)
+    )
+      return res.writeHead(409).end('{}')
+    const result = {
+      metrics: ledger,
+      filaments: {
+        filamentTiers: ['常用', '按需'],
+        filaments: [
+          {
+            id: 'pla-basic',
+            material: 'PLA Basic',
+            tier: '常用',
+            use: '原型',
+            diameter: 1.75,
+            secret: 'omit',
+          },
+          { id: 'tpu', material: 'TPU 75A', tier: '按需', keywords: '柔性', diameter: 2.85 },
+        ],
+      },
+
+      catalog: { active, activeId: active.id, models: [active, { id: 'second', support: 'display' }] },
+      printer: { connected: false, state: 'offline', secret: token },
+      assets: {
+        connected: true,
+        materials: [{ id: 'PLA', available: true, grams: 1200, diameter: 1.75 }],
+      },
+      jobs:
+        req.method === 'GET'
+          ? {
+              jobs: [
+                { own: false, private: true, title: 'hidden' },
+                { id: 'mine', own: true, status: 'queued', actions: ['cancel'] },
+              ],
+              waitMin: 90,
+            }
+          : { job: { ...JSON.parse(path === 'jobs' ? body : '{}'), status: 'queued' } },
+      models: { model, models: [model] },
+      chat: { reply: 'Ready' },
+      'jobs/mine/action': { job: { id: 'mine', status: 'cancelled' } },
+    }
+    res.end(JSON.stringify(result[path]))
+  })
+  await new Promise((done) => server.listen(0, '127.0.0.1', done))
+  t.after(() => server.close())
+  const site = 'http://127.0.0.1:' + server.address().port
+  const base = join(dir, 'printroom')
+  await mkdir(base, { mode: 0o700 })
+  const workspace = join(dir, 'files')
+  await mkdir(workspace)
+  await writeFile(join(workspace, 'box.stl'), 'fixture')
+  await symlink(join(workspace, 'box.stl'), join(workspace, 'link.stl'))
+  await writeFile(
+    join(base, createHash('sha256').update(site).digest('hex') + '.json'),
+    JSON.stringify({ site, token }),
+    { mode: 0o600 },
+  )
+  let approve = false
+  async function start(args, interactive = false) {
+    const transport = new StdioClientTransport({
+      command: process.execPath,
+      args: ['main.mjs', '--site', site, ...args],
+      env: { XDG_CONFIG_HOME: dir },
+    })
+    const client = new Client(
+      { name: 'stdio-test', version: '1.0.0' },
+      { capabilities: interactive ? { elicitation: { form: {} } } : {} },
+    )
+    if (interactive)
+      client.setRequestHandler(ElicitRequestSchema, async () => ({
+        action: 'accept',
+        content: { approve },
+      }))
+    await client.connect(transport)
+    t.after(() => client.close())
+    const invoke = async (name, input = {}, fail = false) => {
+      const r = await client.callTool({ name, arguments: input })
+      assert.equal(!!r.isError, fail, r.content[0].text)
+      return fail ? null : JSON.parse(r.content[0].text)
+    }
+    return { client, invoke }
+  }
+  const { invoke } = await start(['--workspace', workspace], true)
+  assert.deepEqual(await invoke('printer_status'), { connected: false, state: 'offline' })
+  assert.equal((await invoke('inventory')).total, 1)
+  const queue = await invoke('queue')
+  assert.equal(queue.jobs[0].title, undefined)
+  assert.equal(queue.connected, false)
+  assert.equal(queue.state, 'offline')
+  assert.match(queue.notice, /预计前方工作量/)
+  assert.match(queue.notice, /机主确认/)
+  assert.equal((await invoke('models')).models[0].id, model.id)
+  const job = { title: 'test', modelId: model.id, settings: { materialIds: ['PLA'] } }
+  assert.equal((await invoke('catalog')).activeId, 'mini')
+  await invoke('preview_job', { ...job, printerId: 'second' }, true)
+  await invoke('preview_job', { ...job, settings: { ...job.settings, scale: 500 } }, true)
+  await invoke('preview_job', { ...job, settings: { ...job.settings, nozzle: 0.4 } }, true)
+  active.support = 'display'
+  await invoke('preview_job', job, true)
+  active.support = 'manual'
+  const stale = await invoke('preview_job', job)
+  active.id = 'other'
+  await invoke('submit_job', { draftId: stale.draftId }, true)
+  active.id = 'mini'
+  const first = await invoke('preview_job', job)
+  assert.equal(first.job.settings.nozzle, 0.6)
+  assert.equal(first.printer.id, 'mini')
+  await invoke('submit_job', { draftId: first.draftId }, true)
+  assert.deepEqual(log, [])
+  approve = true
+  await invoke('submit_job', { draftId: first.draftId }, true)
+  const second = await invoke('preview_job', job)
+  assert.equal((await invoke('submit_job', { draftId: second.draftId })).private, true)
+  await invoke('upload', { file: 'link.stl' }, true)
+  await invoke('upload', { file: 'box.stl' })
+  await invoke('chat', { message: '尺寸' })
+  await invoke('cancel_job', { jobId: 'mine' })
+  const plain = await start([])
+  await plain.invoke('chat', { message: '尺寸' }, true)
+  assert.deepEqual(log, ['jobs', 'models', 'chat', 'jobs/mine/action'])
+  const ro = await start(['--read-only'])
+  assert.equal((await ro.client.listTools()).tools.length, 8)
+  const guide = await ro.invoke('filaments')
+  assert.equal(guide.total, 2)
+  assert.match(guide.notice, /不代表本站库存/)
+  assert.doesNotMatch(JSON.stringify(guide), /omit/)
+  assert.equal((await ro.invoke('filaments', { keyword: 'ＰＬＡ 原型' })).filaments[0].id, 'pla-basic')
+  assert.equal((await ro.invoke('filaments', { keyword: '柔性 2.85' })).filaments[0].id, 'tpu')
+  assert.equal((await ro.invoke('filaments', { keyword: 'unknown' })).total, 0)
+  assert.equal((await ro.invoke('filaments', { limit: 1, offset: 1 })).filaments[0].id, 'tpu')
+  const metrics = await ro.invoke('metrics', { limit: 1 })
+  assert.equal(metrics.jobs.length, 1)
+  assert.deepEqual(metrics.summary, {
+    count: 2,
+    durationMin: { total: 22, known: 1 },
+    waitMin: { total: 0.3, known: 2 },
+    printMin: { total: 20, known: 1 },
+    pauseMin: { total: 0, known: 1 },
+    clearMin: { total: null, known: 0 },
+    estimate: { total: 0.3, known: 2, partial: true },
+    actual: { total: 0, known: 1, partial: true },
+  })
+  assert.doesNotMatch(JSON.stringify(metrics), /omit|foreign|rates|note|title|missing|3202/)
+  await ro.invoke('metrics', { jobId: 'foreign' }, true)
+  assert.equal((await ro.invoke('metrics', { offset: 1 })).jobs[0].id, 'second')
+  assert.deepEqual((await ro.invoke('metrics', { jobId: 'first' })).summary.actual, {
+    total: 0,
+    known: 1,
+    partial: false,
+  })
+  ledger.admin = false
+  ledger.jobs[1].actual = null
+  ledger.jobs[1].estimate = null
+  const member = await ro.invoke('metrics', { jobId: 'first' })
+  assert.equal(member.summary.count, 1)
+  assert.equal(member.summary.estimate.total, null)
+  assert.equal(member.jobs[0].actual, null)
+  assert.equal((await ro.invoke('metrics', { jobId: 'second' })).summary.estimate.partial, false)
+  ledger.jobs = []
+  assert.equal((await ro.invoke('metrics')).summary.count, 0)
+})

@@ -1,0 +1,56 @@
+# Printroom 的交互与复用决策
+
+第一次来的人通常只有三个问题。手里的模型能不能打，有哪些颜色，什么时候能拿到。首页按这个顺序给出上传入口、机器与材料状态、等待预估。知道想要什么但还没有模型时，从打印助手开始。两条路径共用提交页，最后由机主核对切片和机器。
+
+以下按源码核对。实际设备、发信与在线推理仍取决于站点配置。共享场景见[产品说明](product.md)，运行流程见[队列与交接](queue.md)，实现建议见文末。
+
+## 同一个任务在四个入口中的表现
+
+| 入口 | 最适合做什么 | 结果怎么确认 |
+| --- | --- | --- |
+| 网页 | 看模型比例、颜色、候选槽位，决定是否公开 | 复核标题、尺寸、材料、用时与可见范围，提交后查队列 |
+| [CLI](cli.md) | 从工作目录上传文件，用 JSON 查询状态 | 以站点和任务编号为准。命令退出成功只代表对应请求完成 |
+| [Skill](../skills/printroom/SKILL.md) | 帮助本地 Agent 理解何时询问用户、如何选参数 | 先出草稿。材料缺失、公开范围不明时询问，避免自行替换 |
+| [MCP](mcp.md) | 把同一服务交给支持工具调用的客户端 | 查询和有副作用的操作分开。调用前展示站点、文件、可见性及参数，拒绝后不提交 |
+
+MCP 的[资源](https://modelcontextprotocol.io/specification/2025-06-18/server/resources)适合承载状态快照，[工具](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)适合表达上传与排队等动作。无论客户端怎样展示，成员可见范围都由服务端决定。私密单照常占用时间。其他成员可以知道前面还有多久，无法据此下载模型。公开标题也不要填写姓名、电话或地址。
+
+## 交互组件怎么选
+
+| 项目和一手材料 | 用在哪 | 引入边界 |
+| --- | --- | --- |
+| [Kaze](https://kaze.build/) | 页面标题、短说明、主动作和产品图之间的留白 | 仅作视觉参考 |
+| [Base UI](https://base-ui.com/react/overview/quick-start) · [MIT](https://github.com/mui/base-ui) | 已在登录按钮和队列对话框使用，与现有主题共用焦点、禁用和加载样式 | 继续用同一套组件基础。弹框按 [WAI-ARIA 模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)验证 Tab 循环、Esc 和关闭后归还焦点 |
+| [coss Chat](https://coss.com/ui/docs/chat) · [注册表](https://coss.com/ui/r/chat.json) | 消息区、附件和输入框可以独立组合。若扩展聊天抽屉，先试最小 Chat + Composer | 独立 [cosscom/ui 许可证](https://raw.githubusercontent.com/cosscom/ui/main/LICENSE)为 MIT。线上注册表本次声明 Base UI 1.8 和 Motion 14，还依赖多个组件。整包覆盖前要逐份核对源码版本与授权，避免降级现有组件 |
+| [Beautiful UI](https://www.beautifului.dev/#approval-card) | 参数差异、待确认、过期和执行回执的区分 | 仅借鉴状态呈现。未核实可再分发的独立源码许可 |
+| [assistant-ui Thread](https://www.assistant-ui.com/docs/primitives/thread) · [MIT](https://github.com/assistant-ui/assistant-ui) | 长对话视口、空状态和滚动跟随。需要跨设备历史和分支时再评估接入 | 当前对话沿用站点 API 和 React 状态，避免额外引入一个会话运行时 |
+| [OpenAI ChatKit JS](https://github.com/openai/chatkit-js) · Apache-2.0 | 可选的嵌入式聊天方案，适合已有配套后端的部署方 | 本项目需要离线规则、可切换服务和专用模型操作卡，未捆绑托管客户端。SDK 授权不涵盖其他服务的网页代码与品牌 |
+| [Open WebUI 许可](https://github.com/open-webui/open-webui/blob/main/LICENSE) | 参考自托管会话体验 | 现行许可涉及品牌条件，未复制其前端或资产 |
+
+本表记录选型依据。发布者仍需按实际发布包维护第三方声明。复制源码时保留适用的版权与许可文本，核对锁定版本，区分项目源码、字体、商标和产品图。
+
+## 打印平台已有的能力
+
+- [SimplyPrint 队列](https://simplyprint.io/features/print-queue)会按设备能力匹配任务。Printroom 已检查材料可用性、线径、喷嘴和层高。朝向、排版、支撑、净重与多头活动空间仍要在切片器里确认。只参考产品行为。其[独立连接客户端](https://github.com/SimplyPrint/simplyprint-ws-client)标为 AGPL-3.0，未引入。
+- [OctoPrint 任务接口](https://docs.octoprint.org/en/main/api/job.html)和[打印机接口](https://docs.octoprint.org/en/main/api/printer.html)分开表达任务与机器。这里同样区分设备遥测和机主登记。离线不能推断为空闲，交接成功不能推断为已开打。今后若接其他设备，明确区分暂停和恢复，避免网络重试时重复切换。[OctoPrint 源码](https://github.com/OctoPrint/OctoPrint)标为 AGPL-3.0，未嵌入。现有 H3C 不因此获得 OctoPrint 控制能力。
+- [Spoolman](https://github.com/Donkie/Spoolman)以实物卷为核心并提供 [REST API](https://donkie.github.io/Spoolman/)，项目采用 MIT。当前[库存桥](inventory.md)只投影可共享材料和工具。未来接入时，读取每卷剩余量并按材料组合展示。结算以实际卷号和耗量为准，避免按颜色扣错卷或同时扣掉切片估算和实称修正。
+
+## 当前行为与验收重点
+
+1. **颜色与数量。** 同名颜色跨材料、线径或色号分别列出，颜色旁留文字。家庭库存、机主登记、设备上报分开。已购未验收、缺盘和实机缺料都可能阻止立即开打。
+2. **对话与提交。** 上传模型可在对话里预览，生成结果回到参数表复核。响应未返回时只显示正在等待，停止等待不能承诺服务端已撤销生成。用中文输入法试选字、换行和发送，长回复期间向上阅读不应被拖回底端。重新登录后不得显示前一位成员的附件。
+3. **等待与取件。** [预估函数](../src/preview-settings.mjs)用包围盒、缩放、层高、喷嘴、填充、份数等做粗估。空心与实心模型可能包围盒相同，不能据此报价。管理员可按实际切片修订。[队列](../server/jobs.mjs)为每个前置任务另计 10 分钟周转。例如前单还需 35 分钟，下一单估等 45 分钟。暂停、故障或无人清台时，实际等待可能更长。失败件同样要清台。
+4. **模型与性能。** [设备展示](../src/Printer3D.jsx)先显示本地渲染图，交互或实机更新时动态加载 Three.js 和 GLB，卸载时释放资源。预览大模型时检查显存回落、切页取消和文件过大提示。遵循 [React 延迟加载](https://react.dev/reference/react/lazy) 和[按需渲染](https://r3f.docs.pmnd.rs/advanced/scaling-performance)原则。动效遵循[减少动态效果偏好](https://developer.mozilla.org/en-US/docs/Web/CSS/@media/prefers-reduced-motion)，机器故障和任务状态始终有文字。
+5. **回归矩阵。** 每次发布至少比较 1440 和 390 像素宽的浅深主题，检查键盘、软键盘、长文件名、弱网、WebGL 不可用、单色与多色、大量等待任务和空站首次启动。对首屏 JS、海报、交互时下载量分别计量，记录构建版本和设备条件。测试用临时账户及样件。
+
+## 下一轮优先级
+
+| 触发条件 | 建议能力 | 验收方法 |
+| --- | --- | --- |
+| 多人抢同一卷余料 | 按切片明细软预留，交接时复核，取消后释放，失败按实际结算 | 两单总需求超过单卷时，第二单看到缺口和可选替代色 |
+| 机主经常不在场 | 可取件时段、值班清台、延误原因及重新估时 | 机器打完而仍无人清台，后续任务保持等待并提示延误 |
+| 交接跨越多次改稿 | 让机主确认的切片摘要绑定模型版本、机器预设与料槽 | 草稿修改后旧确认失效，清晰展示变化项 |
+| 开始寄件 | 独立私密收件单、运费确认、交接凭证和留存期限 | 队列标题、公开接口、通知摘要和模型元数据均不含地址 |
+| 扩展多台或多品牌 | 为每台设备维护成型体积、工具头、槽位与指令能力，排队前先选兼容设备 | 只读适配器无开机入口，一台设备断开不影响另一台排队 |
+
+这些扩展需结合运行数据决定。当前不承诺自动结算、快递下单、无人连续启动或任意品牌的设备控制。
