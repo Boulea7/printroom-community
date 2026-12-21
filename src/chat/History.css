@@ -1,0 +1,238 @@
+.ph-dialog {
+  width: min(100% - 24px, 496px);
+  max-width: 496px;
+  max-height: min(82dvh, 660px);
+  margin-inline: auto;
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 24px 90px #0002,
+    0 4px 12px #00000009;
+  overscroll-behavior: contain;
+}
+.ph-dialog .ph-title {
+  padding: 20px 54px 16px 22px;
+  line-height: 1.3;
+  font-size: 17px;
+  font-weight: 630;
+  letter-spacing: -0.025em;
+}
+.ph-body {
+  padding: 0 22px 20px;
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+  font-size: 14px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.ph-body p,
+.ph-dialog .ph-error {
+  margin: 0;
+}
+.ph-dialog .ph-error {
+  padding: 0 22px 16px;
+  color: var(--danger);
+}
+.ph-note,
+.ph-option p,
+.ph-caption,
+.ph-empty,
+.ph-line small,
+.ph-result small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.ph-option {
+  display: flex;
+  gap: 12px;
+  align-items: start;
+}
+.ph-option svg {
+  margin-top: 2px;
+}
+.ph-option strong {
+  font-weight: 600;
+}
+.ph-option p {
+  margin-top: 4px;
+}
+.ph-editor {
+  display: grid;
+  gap: 7px;
+}
+.ph-tools {
+  display: grid;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.ph-tools .ph-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  margin: 0 -8px;
+  min-height: 42px;
+  padding: 8px;
+  font-size: 14px;
+  font-weight: 450;
+  border: 0;
+  border-radius: 10px;
+  box-shadow: none;
+  color: var(--text);
+  background: transparent;
+}
+.ph-tools .ph-line:hover {
+  background: var(--soft);
+}
+.ph-tools .ph-line svg:not(:first-child) {
+  margin-left: auto;
+  color: var(--muted);
+}
+.ph-tools .ph-red {
+  color: var(--danger);
+}
+.ph-footer {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.ph-search {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding-block-end: 12px;
+}
+.ph-field {
+  display: flex;
+  margin-inline: 16px;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  background: var(--soft);
+  border: 1px solid transparent;
+  border-radius: 12px;
+  padding-inline: 12px 6px;
+  transition: border-color 0.15s;
+}
+.ph-field:focus-within {
+  border-color: var(--control-line);
+}
+.ph-search .ph-field input {
+  padding-inline: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  min-width: 0;
+  flex: 1;
+  outline: none;
+}
+.ph-clear,
+.ph-empty > span:first-child {
+  display: grid;
+  place-items: center;
+  border-radius: 100%;
+  width: 30px;
+  height: 30px;
+}
+.ph-clear:hover {
+  color: var(--text);
+  background: var(--line);
+}
+.ph-caption {
+  margin: 17px 22px 7px;
+}
+.ph-scroll {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: 10px;
+  scroll-padding: 6px;
+  min-height: min(196px, 26dvh);
+  max-height: min(45dvh, 372px);
+}
+.ph-empty {
+  padding-block: 36px;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.ph-empty > span:first-child {
+  background: var(--soft);
+  margin-bottom: 5px;
+}
+.ph-empty strong {
+  font-size: 14px;
+  color: var(--text);
+  font-weight: 550;
+}
+.ph-menu {
+  display: grid;
+  position: relative;
+  gap: 2px;
+}
+.ph-highlight {
+  position: absolute;
+  inset-inline: 0;
+  border-radius: 10px;
+  background: var(--soft);
+  pointer-events: none;
+}
+.ph-result {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  position: relative;
+  min-width: 0;
+}
+.ph-result [data-thread-id] {
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  text-align: left;
+  flex: 1;
+  min-width: 0;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.ph-result [data-thread-id]:focus-visible {
+  outline-offset: -2px;
+}
+.ph-result svg {
+  color: var(--muted);
+}
+.ph-match {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.ph-match > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  .ph-search .ph-field input,
+  .ph-editor input {
+    font-size: 16px;
+  }
+  .ph-tools .ph-line,
+  .ph-footer button {
+    min-height: 44px;
+  }
+  .ph-dialog {
+    max-height: 78dvh;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ph-menu .ph-highlight {
+    transition: none !important;
+  }
+}

@@ -213,3 +213,75 @@ test('quota errors retain in-memory replies without silently switching to local 
   assert.equal(f.local.size, 0)
   assert.ok(store.warning)
 })
+
+test('pin, archive, restore, search by body and save preserve stable identities', () => {
+  const f = fixture()
+  const store = f.open()
+  const one = store.save(conversation('第一条'))
+  const two = store.save(conversation('第二条'))
+  store.pin(one, true)
+  assert.deepEqual(
+    store.list().map((x) => x.id),
+    [one, two],
+  )
+  store.save({ ...conversation('重新提问'), id: one })
+  assert.equal(store.list('Ｐｅｔｇ')[0].snippet, 'PETG 适合功能件')
+  store.archive(one, true)
+  assert.equal(f.open().current(), null)
+  const history = f.open()
+  assert.equal(history.list()[0].pinned, true)
+  assert.equal(history.list()[0].archived, true)
+  history.archive(one, false)
+  assert.equal(history.get(one).archived, false)
+  history.pin(one, false)
+  assert.equal(history.get(one).pinned, false)
+  assert.equal(history.archive('unknown', true), false)
+})
+
+test('branches stop at the selected turn, keeping the right model reference and original history', () => {
+  const f = fixture()
+  const store = f.open()
+  const messages = [
+    { role: 'user', content: '盒子' },
+    { role: 'assistant', content: '已生成盒子', model: { id: 'first' } },
+    { role: 'user', content: '放大' },
+    { role: 'assistant', content: '已放大', model: { id: 'second' } },
+  ]
+  const id = store.save({ messages, model: { id: 'second' } })
+  store.pin(id, true)
+  store.archive(id, true)
+  assert.equal(store.fork(id, -1), null)
+  assert.equal(store.fork(id, 4), null)
+  const branch = store.fork(id, 1)
+  const restored = f.open()
+  assert.notEqual(branch, id)
+  assert.equal(restored.current().id, branch)
+  assert.equal(restored.current().archived, false)
+  assert.equal(restored.current().pinned, false)
+  assert.equal(restored.current().messages.length, 2)
+  assert.equal(restored.current().modelId, 'first')
+  assert.equal(restored.get(id).modelId, 'second')
+  assert.equal(restored.get(id).messages.length, 4)
+  assert.equal(restored.get(id).archived, true)
+  for (let i = 2; i < 32; i++) restored.save(conversation('新对话'))
+  assert.equal(restored.fork(id), null)
+  assert.ok(restored.warning)
+  assert.ok(restored.get(id))
+})
+
+test('damaged local history never opts a new conversation into retention', () => {
+  const f = fixture()
+  f.open().save(conversation('标签内讨论'))
+  const [key] = f.session.keys()
+  f.local.set(key, '{')
+  const recovered = f.open()
+  assert.equal(recovered.persistent, false)
+  assert.equal(recovered.current().title, '标签内讨论')
+  assert.ok(recovered.warning)
+  recovered.save(conversation('仍在标签中'))
+  assert.equal(f.local.get(key), '{')
+  assert.equal(f.open().current().title, '仍在标签中')
+  assert.equal(recovered.setPersistent(true), true)
+  assert.equal(f.open().persistent, true)
+  assert.equal(f.open().current().title, '仍在标签中')
+})

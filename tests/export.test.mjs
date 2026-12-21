@@ -56,6 +56,39 @@ test('only named source files may cross the release boundary', () => {
   assert.throws(() => checkFile('public/h3c-studio.glb', Buffer.from('invalid')))
 })
 
+test('third-party inventories are pinned, complete and cannot admit sibling data', () => {
+  for (const key of ['src/chat/Thread.Horizon.LICENSE', 'src/ui/LICENSE.flowbite-icons']) {
+    checkFile(key, readFileSync(new URL('../' + key, import.meta.url)))
+    assert.throws(() => checkFile(key, Buffer.from('altered license')), /上游文件/)
+  }
+  checkFile('src/ui/PrinterViewIcons.jsx', Buffer.from('public'))
+  for (const library of ['beautiful', 'coss']) {
+    const base = 'src/upstream/' + library + '/'
+    const read = (path) => readFileSync(new URL('../' + base + path, import.meta.url))
+    const bytes = read('manifest.json')
+    checkFile(base + 'manifest.json', bytes)
+    const manifest = JSON.parse(bytes)
+    const items = manifest.files ?? manifest.items.flatMap((item) => item.files)
+    for (const { path } of items) checkFile(base + path, read(path))
+    assert.throws(() => checkFile(base + 'manifest.json', Buffer.from('{}')), /上游文件/)
+    assert.throws(() => checkFile(base + items[0].path, Buffer.from('modified')), /上游文件/)
+    assert.throws(() => checkFile(base + 'ui/personal.tsx', Buffer.from('unknown')), /路径/)
+  }
+  const key = 'src/upstream/beautiful/raw/components/primitives/CredentialSetup.tsx'
+  const example = readFileSync(new URL('../' + key, import.meta.url))
+  assert.throws(() => checkFile(key, Buffer.concat([example, Buffer.from(' ')])), /上游文件/)
+  assert.throws(() => checkFile(key, example, ['DEMO_SECRET']), /内容需人工检查/)
+  for (const name of [
+    'src/upstream/arc/all.tsx',
+    'src/upstream/affect/unreviewed.tsx',
+    'src/upstream/assistant/user.ts',
+    'src/chat/history.json',
+    'src/chat/Unreviewed.jsx',
+  ]) {
+    assert.throws(() => checkFile(name, Buffer.from('unknown')), /路径/)
+  }
+})
+
 test('approved gallery names also require a valid WebP header and length', () => {
   const example = readFileSync(new URL('../public/h3c-studio.webp', import.meta.url))
   checkFile('public/printers/a1-mini.webp', example)

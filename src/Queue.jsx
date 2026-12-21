@@ -1,5 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Dialog } from '@base-ui/react/dialog'
+import { writeClipboard } from './upstream/arc/use-copy-feedback'
+import { Button } from './upstream/coss/ui/button'
+import { Label } from './upstream/coss/ui/label'
+import { Checkbox } from './upstream/coss/ui/checkbox'
+import { Input } from './upstream/coss/ui/input'
+import { Textarea } from './upstream/coss/ui/textarea'
+import { Progress } from './upstream/coss/ui/progress'
+import { InputGroup, InputGroupAddon, InputGroupInput } from './upstream/coss/ui/input-group'
+import { SegmentedControl, SegmentedControlItem } from './upstream/coss/ui/segmented-control'
+import {
+  AlertDialog,
+  AlertDialogTitle,
+  AlertDialogDescription,
+  AlertDialogPopup,
+  AlertDialogHeader,
+  AlertDialogFooter,
+} from './upstream/coss/ui/alert-dialog'
+import { EmptyState } from './upstream/affect/empty-state'
+import { StatusDot } from './upstream/arc/status-dot'
+import { ValuePill } from './upstream/beautiful/raw/components/atoms/ValuePill'
+import GlideMenu from './upstream/beautiful/raw/components/primitives/GlideMenu'
 import {
   ArrowDown,
   ArrowUp,
@@ -143,7 +163,7 @@ function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) 
           ? pendingNote || '设备离线，可以先排队'
           : '估算包含换台时间，实际进度以机主确认和设备反馈为准'
   return (
-    <section className="pq-summary panel" aria-label="当前排队情况">
+    <section className="pq-summary" aria-label="当前排队情况">
       <div className="pq-focus">
         <div className={'pq-machine ' + (linked ? 'is-live' : '')}>
           <Icon />
@@ -151,10 +171,25 @@ function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) 
         <div className="pq-info">
           <div className="pq-sub">
             {deviceInfo.model || printer.model || '打印机'} ·{' '}
-            {online ? device[printer.state] || '状态未知' : pendingLabel || '未连接'}
+            <StatusDot
+              size="sm"
+              showLabel
+              announce
+              pulse={linked}
+              status={
+                !online
+                  ? 'offline'
+                  : printer.state === 'error'
+                    ? 'degraded'
+                    : printer.state === 'paused'
+                      ? 'away'
+                      : 'online'
+              }
+              label={online ? device[printer.state] || '状态未知' : pendingLabel || '未连接'}
+            />
             {active && '  /  队列' + states[active.status]}
           </div>
-          <div className="pq-current">
+          <div className="pq-current" role="status" title={active ? titleOf(active, user) : undefined}>
             {active
               ? titleOf(active, user)
               : online && printer.state === 'printing'
@@ -165,7 +200,7 @@ function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) 
           </div>
           {progress !== null && (
             <div className="pq-progress">
-              <progress max="100" value={progress} aria-label="设备打印进度" />
+              <Progress max={100} value={progress} aria-label="设备打印进度" />
               <span>{Math.round(progress)}%</span>
               {Number.isFinite(printer.remainingMin) && <span>余 {duration(printer.remainingMin)}</span>}
             </div>
@@ -218,92 +253,113 @@ function ConfirmAction({ pending, close, busy, error, submit }) {
   }
   const attest = critical.includes(action)
   return (
-    <Dialog.Root
+    <AlertDialog
       open
       onOpenChange={(open) => {
         if (!open && !busy) close()
       }}
     >
-      <Dialog.Portal>
-        <Dialog.Backdrop className="pq-backdrop" />
-        <Dialog.Popup className="pq-modal">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
+      <AlertDialogPopup className="pq-modal bui-theme">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!busy && (!attest || confirmed) && (action !== 'hold' || reason.trim()))
               submit(minutes, confirmed, reason)
-            }}
-          >
-            <div className="pq-line">
-              <Dialog.Title>{text}</Dialog.Title>
-              <Dialog.Close type="button" className="icon-btn" aria-label="关闭" disabled={busy}>
-                <X />
-              </Dialog.Close>
-            </div>
+          }}
+        >
+          <AlertDialogHeader>
+            <AlertDialogTitle>{text}</AlertDialogTitle>
             <div className="pq-target">
-              <code className="pq-short">#{job.id.slice(0, 8)}</code>
-              {job.title}
+              <ValuePill>#{job.id.slice(0, 8)}</ValuePill> {job.title}
             </div>
-            <Dialog.Description>{notice}</Dialog.Description>
-            {['approve', 'start'].includes(action) && (
-              <label className="field">
-                预计打印时长（分钟）
-                <input
-                  type="number"
-                  min="1"
-                  max="43200"
-                  step="1"
-                  value={minutes}
-                  placeholder="按切片结果填写"
-                  onChange={(e) => setMinutes(e.target.value)}
-                  required
-                />
-              </label>
-            )}
-            {action === 'hold' && (
-              <label className="field">
-                暂缓原因
-                <textarea
-                  rows={3}
-                  maxLength={120}
-                  placeholder="例如，蓝色 PLA 缺料，待补货后恢复"
-                  required
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                />
-              </label>
-            )}
-            {attest && (
-              <label className="pq-attest">
-                <input
-                  type="checkbox"
-                  checked={confirmed}
-                  onChange={(e) => setConfirmed(e.target.checked)}
-                  required
-                />
-                {checkText[action]}
-              </label>
-            )}
-            {error && (
-              <p className="pq-error" role="alert">
-                {error}
-              </p>
-            )}
-            <div className="pq-buttons">
-              <button type="button" disabled={busy} className="btn" onClick={close}>
-                返回
-              </button>
-              <button
-                type="submit"
-                className={'btn ' + (['cancel', 'fail'].includes(action) ? 'danger' : 'primary')}
-                disabled={busy || (attest && !confirmed) || (action === 'hold' && !reason.trim())}
-              >
-                {busy ? '处理中…' : text}
-              </button>
-            </div>
-          </form>
-        </Dialog.Popup>
-      </Dialog.Portal>
-    </Dialog.Root>
+            <AlertDialogDescription>{notice}</AlertDialogDescription>
+          </AlertDialogHeader>
+          {['approve', 'start'].includes(action) && (
+            <Label className="pq-field">
+              预计打印时长（分钟）
+              <Input
+                nativeInput
+                type="number"
+                min="1"
+                max="43200"
+                step="1"
+                value={minutes}
+                placeholder="按切片结果填写"
+                onChange={(e) => setMinutes(e.target.value)}
+                required
+              />
+            </Label>
+          )}
+          {action === 'hold' && (
+            <Label className="pq-field">
+              暂缓原因
+              <Textarea
+                rows={3}
+                maxLength={120}
+                placeholder="例如，蓝色 PLA 缺料，待补货后恢复"
+                required
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </Label>
+          )}
+          {attest && (
+            <ApprovalCard
+              option={checkText[action]}
+              on={confirmed}
+              onCheckedChange={setConfirmed}
+              disabled={busy}
+            />
+          )}
+          {error && (
+            <p className="pq-error" role="alert">
+              {error}
+            </p>
+          )}
+          <AlertDialogFooter variant="bare">
+            <Button type="button" disabled={busy} variant="outline" onClick={close}>
+              返回
+            </Button>
+            <Button
+              type="submit"
+              loading={busy}
+              variant={['cancel', 'fail'].includes(action) ? 'destructive' : 'default'}
+              disabled={(attest && !confirmed) || (action === 'hold' && !reason.trim())}
+            >
+              {text}
+            </Button>
+          </AlertDialogFooter>
+        </form>
+      </AlertDialogPopup>
+    </AlertDialog>
+  )
+}
+
+// Beautiful UI ApprovalCard, MIT. Adapt the check row with coss Label and Checkbox inside GlideMenu.
+// An explicit second button commits the action. No demo auto-advance, skips or free-text approvals.
+function ApprovalCard({ option, on, onCheckedChange, disabled }) {
+  return (
+    <div className="pq-attest">
+      <GlideMenu className="flex flex-col gap-1" highlightClassName="inset-x-0 rounded-control bg-hover">
+        <Label
+          data-menu-row
+          className="relative z-10 flex items-center gap-2 rounded-control px-2 py-3 text-left transition-colors duration-100"
+        >
+          <Checkbox
+            checked={on}
+            onCheckedChange={onCheckedChange}
+            onKeyDown={(event) => {
+              // A checked box must not forward Enter to the form's first submitter.
+              if (event.key === 'Enter') event.preventDefault()
+            }}
+            required
+            disabled={disabled}
+            aria-label={option}
+          />
+          <span className={on ? 'text-ink' : 'text-ink-2'}>{option}</span>
+        </Label>
+      </GlideMenu>
+    </div>
   )
 }
 
@@ -311,7 +367,7 @@ function JobNumber({ id, notify }) {
   const number = useRef(null)
   async function copy() {
     try {
-      await navigator.clipboard.writeText(id)
+      await writeClipboard(id)
       notify('已复制完整任务编号')
     } catch {
       if (!number.current) return
@@ -324,15 +380,16 @@ function JobNumber({ id, notify }) {
     <div className="pq-ticket">
       <span>任务编号</span>
       <code ref={number}>{id}</code>
-      <button
+      <Button
         type="button"
-        className="icon-btn"
+        size="icon-sm"
+        variant="ghost"
         aria-label="复制完整任务编号"
         title="复制完整任务编号"
         onClick={copy}
       >
         <Copy />
-      </button>
+      </Button>
     </div>
   )
 }
@@ -348,7 +405,12 @@ function SpinnerRing({ active, children }) {
       className="relative inline-flex shrink-0 items-center justify-center"
       style={{ width: size, height: size }}
     >
-      <svg width={size} height={size} className="absolute inset-0" aria-hidden="true" data-active={active}>
+      <svg
+        width={size}
+        height={size}
+        className="absolute inset-0"
+        style={active ? { animation: 'spin 1.1s linear infinite' } : undefined}
+      >
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line)" strokeWidth={stroke} />
         {active && (
           <circle
@@ -356,18 +418,75 @@ function SpinnerRing({ active, children }) {
             cy={size / 2}
             r={r}
             fill="none"
-            stroke="var(--accent)"
+            stroke="var(--ink-3)"
             strokeWidth={stroke}
             strokeLinecap="round"
             strokeDasharray={`${c * 0.28} ${c * 0.72}`}
           />
         )}
       </svg>
-      <span className="relative text-[10.5px] font-semibold tabular-nums ">{children}</span>
+      <span className="relative text-[10.5px] font-semibold tabular-nums text-ink">{children}</span>
     </span>
   )
 }
 
+function Badge({ tone, children }) {
+  return (
+    <span
+      className={`flex size-5.5 shrink-0 items-center justify-center rounded-full text-white
+        ${tone === 'red' ? 'bg-red' : 'bg-green'}`}
+      style={{ animation: 'pop-in 300ms cubic-bezier(0.23,1,0.32,1) both' }}
+    >
+      {children}
+    </span>
+  )
+}
+
+const XIcon = (
+  <svg
+    width="12"
+    height="12"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="3.5"
+    strokeLinecap="round"
+  >
+    <path d="M18 6L6 18M6 6l12 12" />
+  </svg>
+)
+const CheckIcon = (
+  <svg
+    width="13"
+    height="13"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="3.5"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M20 6L9 17l-5-5" />
+  </svg>
+)
+
+// Beautiful UI TaskRowsPlan · FaceFold, MIT. State comes from the queue.
+function FaceFold({ open, children }) {
+  return (
+    <div
+      inert={!open}
+      className="grid transition-[grid-template-rows,opacity]"
+      style={{
+        gridTemplateRows: open ? '1fr' : '0fr',
+        opacity: open ? 1 : 0,
+        transitionDuration: open ? '260ms, 220ms' : '260ms, 120ms',
+        transitionTimingFunction: 'cubic-bezier(0.23,1,0.32,1)',
+      }}
+    >
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
+  )
+}
 function TaskRows({ job, online, turnaroundMin }) {
   const [manualOpen, setManualOpen] = useState({})
   if (job.status === 'cancelled') return <p className="pq-sub">任务已取消，已退出排队。</p>
@@ -381,17 +500,19 @@ function TaskRows({ job, online, turnaroundMin }) {
     {
       key: 'queue',
       label: '排队与审核',
-      amount: waiting ? when(job, online) : '已通过',
-      done: !waiting,
+      amount: job.status === 'ready' ? '已审核 · 待开打' : waiting ? when(job, online) : '已通过',
+      done: job.status === 'ready' || !waiting,
       details:
         job.status === 'held'
           ? '机主恢复任务后将从队尾重新排队。'
           : waiting
             ? [
                 Number.isFinite(turnaroundMin) ? '每单预留 ' + duration(turnaroundMin) + ' 换台。' : '',
-                online
-                  ? '实际进度以机主审核和打印板状态为准。'
-                  : '设备离线，前方工作量仅供参考，开打时间待机主确认。',
+                job.status === 'ready'
+                  ? '任务已通过审核，机主现场确认后开打。'
+                  : online
+                    ? '实际进度以机主审核和打印板状态为准。'
+                    : '设备离线，前方工作量仅供参考，开打时间待机主确认。',
               ].join('')
             : '任务已通过审核，开打和清台由机主登记。',
     },
@@ -435,46 +556,65 @@ function TaskRows({ job, online, turnaroundMin }) {
       : []),
   ]
   const badgeFor = (row, i) =>
-    row.done || row.failed ? (
-      <span className="pq-task-badge">{row.failed ? <X size={14} /> : <Check size={14} />}</span>
+    row.failed ? (
+      <Badge tone="red">{XIcon}</Badge>
+    ) : row.done ? (
+      <Badge tone="green">{CheckIcon}</Badge>
     ) : (
       <SpinnerRing active={row.active}>{i + 1}</SpinnerRing>
     )
   return (
-    <div className="pq-tasks" role="group" aria-label="任务进度">
+    <div className="pq-tasks flex w-full flex-col" role="group" aria-label="任务进度">
       {rows.map((row, i) => {
         const open = manualOpen[row.key] ?? false
         return (
           <div
             key={row.key}
-            data-tone={row.failed ? 'failed' : row.done ? 'done' : 'pending'}
-            style={{ animationDelay: i * 65 + 'ms' }}
+            className={`self-stretch overflow-hidden transition-[border-radius,background-color] duration-300 hover:bg-inset border-b border-line last:border-0`}
+            style={{
+              borderRadius: 0,
+              animation: `fade-up 450ms cubic-bezier(0.23,1,0.32,1) ${i * 80}ms both`,
+            }}
           >
             <button
               type="button"
               aria-expanded={open}
-              onClick={() => setManualOpen((current) => ({ ...current, [row.key]: !open }))}
-            >
-              <span aria-hidden="true">{badgeFor(row, i)}</span>
-              <span className="font-medium">{row.label}</span>
-              <span className="ml-auto text-right tabular-nums">{row.amount}</span>
-              <ChevronDown
-                size={15}
-                aria-hidden="true"
-                style={{ transform: open ? 'rotate(180deg)' : 'none' }}
-              />
-            </button>
-            <div
-              aria-hidden={!open}
-              style={{
-                gridTemplateRows: open ? '1fr' : '0fr',
-                opacity: open ? 1 : 0,
+              onClick={() => {
+                setManualOpen((current) => ({ ...current, [row.key]: !open }))
               }}
+              className="flex min-h-11 w-full items-center gap-2.5 px-2.5 text-left"
             >
-              <div className="overflow-hidden">
-                <p>{row.details}</p>
+              <span className="flex size-6 shrink-0 items-center justify-center">{badgeFor(row, i)}</span>
+              <span className="shrink-0 mr-auto text-[13px] font-medium text-ink">{row.label}</span>
+              <span className="text-[12.5px] text-ink-2 tabular-nums">{row.amount}</span>
+
+              <span
+                aria-hidden="true"
+                className="-ml-2 flex size-7 shrink-0 items-center justify-center rounded-full text-ink-3"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className="transition-transform duration-300"
+                  style={{ transform: open ? 'rotate(180deg)' : 'rotate(0)' }}
+                >
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </span>
+            </button>
+
+            <FaceFold open={open}>
+              <div className="mb-2.5 grid grid-cols-[24px_1fr] gap-2.5 px-2.5">
+                <span aria-hidden className="mx-auto h-full w-px bg-line" />
+                <span className="text-[12px] text-ink-2">{row.details}</span>
               </div>
-            </div>
+            </FaceFold>
           </div>
         )
       })}
@@ -503,6 +643,7 @@ function Detail({
   const mismatched = !!(j.printerId && deviceInfo.id && j.printerId !== deviceInfo.id)
   const unavailable = deviceInfo.support === 'display' || mismatched
   const native = deviceInfo.support === 'h3c' && deviceInfo.id === 'h3c' && deviceInfo.model === 'H3C'
+  const permitted = j.own || user.role === 'admin'
   const s = j.settings
   const attrs = s
     ? [
@@ -513,7 +654,9 @@ function Detail({
         ['支撑', s.supports ? '开启' : '关闭'],
         ['缩放', s.scale + '%'],
         ['数量', s.copies + ' 件'],
-        ['交付', j.delivery === 'shipping' ? '快递' : j.delivery === 'pickup' ? '自提' : '待确认'],
+        ...(permitted
+          ? [['交付', j.delivery === 'shipping' ? '快递' : j.delivery === 'pickup' ? '自提' : '待确认']]
+          : []),
       ]
     : []
   const actions = (j.actions || [])
@@ -582,7 +725,7 @@ function Detail({
           <p className="pq-sub">暂缓时不占用打印机，恢复后回到队尾重新审核。</p>
         </div>
       )}
-      {deliveryPending(j) && (
+      {permitted && deliveryPending(j) && (
         <div className="pq-hint">
           <PackageCheck />
           {j.delivery === 'shipping'
@@ -590,12 +733,12 @@ function Detail({
             : '打印板已清空，请私下联系机主约定自提时间。领取后由机主登记取件。'}
         </div>
       )}
-      {j.deliveredAt && (
+      {permitted && j.deliveredAt && (
         <p className="pq-sub">
           {label(j)} · {fmt.format(new Date(j.deliveredAt))}
         </p>
       )}
-      {j.deliveryStatus === 'delivered' && j.delivery === 'shipping' && (
+      {permitted && j.deliveryStatus === 'delivered' && j.delivery === 'shipping' && (
         <p className="pq-sub">机主已登记寄出，签收情况以快递信息为准。</p>
       )}
       {j.status === 'awaiting_clear' && (
@@ -608,39 +751,44 @@ function Detail({
       )}
       <div className="pq-buttons">
         {j.own && model && model.id === j.modelId && (
-          <button type="button" className="btn sm" onClick={() => chat(model)}>
+          <Button size="sm" variant="outline" onClick={() => chat(model)}>
             <MessagesSquare aria-hidden="true" /> 用模型继续对话
-          </button>
+          </Button>
         )}
         {j.modelId && (j.own || user.role === 'admin') && (
-          <a className="btn sm" href={'/api/models/' + encodeURIComponent(j.modelId) + '/download'} download>
+          <Button
+            size="sm"
+            variant="outline"
+            render={<a download />}
+            href={'/api/models/' + encodeURIComponent(j.modelId) + '/download'}
+          >
             <Download />
             下载模型
-          </a>
+          </Button>
         )}
         {(j.own || user.role === 'admin') && (
-          <button className="btn sm" onClick={() => metrics(j.id)}>
+          <Button size="sm" variant="outline" onClick={() => metrics(j.id)}>
             <ChartNoAxesCombined aria-hidden="true" />
             {user.role === 'admin' ? '结算与耗时' : '费用与耗时'}
-          </button>
+          </Button>
         )}
         {!unavailable && stage(j) === 'archive' && j.own && model && s && (
-          <button className="btn sm" onClick={() => repeat(model, s, j)}>
+          <Button size="sm" variant="outline" onClick={() => repeat(model, s, j)}>
             <RotateCcw />
             再次打印
-          </button>
+          </Button>
         )}
         {actions.map((a) => (
-          <button
+          <Button
             key={a}
             onClick={() => request(j, a)}
-            className={
-              'btn sm ' +
-              (['cancel', 'fail'].includes(a)
-                ? 'danger'
+            size="sm"
+            variant={
+              ['cancel', 'fail'].includes(a)
+                ? 'destructive-outline'
                 : ['approve', 'start', 'finish', 'clear', 'release', 'deliver'].includes(a)
-                  ? 'primary'
-                  : '')
+                  ? 'default'
+                  : 'outline'
             }
           >
             {a === 'up' ? (
@@ -653,9 +801,44 @@ function Detail({
               <Check />
             ) : null}
             {a === 'deliver' ? '登记' + deliveryName(j) : actionText[a][0]}
-          </button>
+          </Button>
         ))}
       </div>
+    </div>
+  )
+}
+
+// Beautiful UI FilterTable, MIT. Source the counts and rows from visible jobs only.
+function FilterTable({ filters, filter, setFilter }) {
+  return (
+    <div
+      role="group"
+      aria-label="任务范围"
+      className="pq-filters -mx-1 mb-1 flex items-center gap-1 overflow-x-auto px-1 py-1"
+      style={{ scrollbarWidth: 'none' }}
+    >
+      {filters.map((f) => {
+        const active = filter === f.key
+        return (
+          <button
+            key={f.key}
+            type="button"
+            aria-pressed={active}
+            onClick={() => setFilter(f.key)}
+            className={`flex min-h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px]
+                font-medium transition-[background-color,box-shadow,color] duration-200
+                ${active ? 'bg-field text-ink' : 'text-ink-2 hover:bg-hover'}`}
+          >
+            {f.label}
+            <span
+              className={`rounded-[4px] px-1 text-[10.5px] tabular-nums
+                  ${active ? 'bg-surface text-ink-2' : 'text-ink-3'}`}
+            >
+              {f.count}
+            </span>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -749,9 +932,11 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
     const body = reorder ? { action: 'reorder', direction: action } : { action }
     if (
       !current ||
-      !current.actions.includes(body.action) ||
+      !current.actions?.includes(body.action) ||
       current.status !== job.status ||
       current.updatedAt !== job.updatedAt ||
+      current.durationMin !== job.durationMin ||
+      current.handoffId !== job.handoffId ||
       (reorder && current.position !== job.position)
     ) {
       setError('队列已变化，请关闭弹窗并重新核对。')
@@ -796,214 +981,243 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
     }
   }
   return (
-    <div className="pq">
+    <div className="pq bui-theme">
       <div className="page-heading">
         <h1>打印队列</h1>
         {!displayOnly && (
-          <button className="btn primary" onClick={() => navigate('submit')}>
+          <Button className="rounded-full" size="lg" onClick={() => navigate('submit')}>
             <Plus />
             提交模型
-          </button>
+          </Button>
         )}
       </div>
-      <Overview
-        printer={printer}
-        deviceInfo={deviceInfo}
-        active={active}
-        waiting={waiting.length}
-        waitMin={waitMin}
-        user={user}
-      />
-      <div className="pq-tools">
-        <div className="pq-modes" role="group" aria-label="任务时间">
-          {[
-            ['queue', '当前队列', Box],
-            ['held', '暂缓', Pause],
-            ['delivery', '待交付', PackageCheck],
-            ['archive', '历史记录', History],
-          ].map(([key, name, Icon]) => (
-            <button key={key} aria-pressed={page === key} onClick={() => changePage(key)}>
-              <Icon />
-              {name}
-              {['held', 'delivery'].includes(key) && pools[key].length > 0 && (
-                <span>{pools[key].length}</span>
-              )}
-            </button>
-          ))}
-        </div>
-        <div className="pq-search">
-          <Search />
-          <input
-            type="search"
-            aria-label="搜索任务"
-            placeholder="搜索任务、编号、用户或状态"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-      </div>
-      <div className="pq-filters" role="group" aria-label="任务范围">
-        {tabs.map(([key, label, rows]) => (
-          <button key={key} aria-pressed={scope === key} onClick={() => setScope(key)}>
-            {label} <span>{rows.length}</span>
-          </button>
-        ))}
-        {page !== 'queue' && user.role !== 'admin' && <small>仅显示自己的任务</small>}
-      </div>
-      {page === 'archive' && pool.length >= 100 && (
-        <p className="pq-sub">这里只列出最近 100 项，较早的任务可到统计页查找。</p>
-      )}
-      {!visible.length ? (
-        <div className="panel pq-empty">
-          <span>
-            <Inbox />
-          </span>
-          <h3>{pool.length ? '没有匹配的任务' : emptyCopy[page][0]}</h3>
-          <p>
-            {pool.length
-              ? '试试其他关键词，或查看全部任务。'
-              : displayOnly && page === 'queue'
-                ? '此机型仅供展示。'
-                : emptyCopy[page][1]}
-          </p>
-          {pool.length ? (
-            <button
-              className="btn sm"
-              onClick={() => {
-                setQuery('')
-                setScope('all')
-              }}
-            >
-              重置筛选
-            </button>
+      <div className="pq-layout">
+        <Overview
+          printer={printer}
+          deviceInfo={deviceInfo}
+          active={active}
+          waiting={waiting.length}
+          waitMin={waitMin}
+          user={user}
+        />
+        <div className="pq-list">
+          <div className="pq-tools">
+            <SegmentedControl className="pq-modes" role="group" aria-label="任务时间">
+              {[
+                ['queue', '当前队列', Box],
+                ['held', '暂缓', Pause],
+                ['delivery', '待交付', PackageCheck],
+                ['archive', '历史记录', History],
+              ].map(([key, name, Icon]) => (
+                <SegmentedControlItem
+                  data-checked={page === key ? '' : undefined}
+                  key={key}
+                  aria-pressed={page === key}
+                  onClick={() => changePage(key)}
+                >
+                  <Icon />
+                  {name}
+                  {['held', 'delivery'].includes(key) && pools[key].length > 0 && (
+                    <span>{pools[key].length}</span>
+                  )}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+            <InputGroup className="pq-search">
+              <InputGroupAddon>
+                <Search aria-hidden="true" />
+              </InputGroupAddon>
+              <InputGroupInput
+                nativeInput
+                type="search"
+                aria-label="搜索任务"
+                placeholder="搜索任务、编号、用户或状态"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </InputGroup>
+          </div>
+          <div className="pq-filterline">
+            <FilterTable
+              filters={tabs.map(([key, label, rows]) => ({ key, label, count: rows.length }))}
+              filter={scope}
+              setFilter={setScope}
+            />
+            {page !== 'queue' && user.role !== 'admin' && <small>仅显示自己的任务</small>}
+          </div>
+          {page === 'archive' && pool.length >= 100 && (
+            <p className="pq-sub">这里只列出最近 100 项，较早的任务可到统计页查找。</p>
+          )}
+          {!visible.length ? (
+            <EmptyState
+              bare
+              className="pq-empty"
+              icon={<Inbox />}
+              title={pool.length ? '没有匹配的任务' : emptyCopy[page][0]}
+              text={
+                pool.length
+                  ? '试试其他关键词，或查看全部任务。'
+                  : displayOnly && page === 'queue'
+                    ? '此机型仅供展示。'
+                    : emptyCopy[page][1]
+              }
+              action={
+                pool.length ? (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setQuery('')
+                      setScope('all')
+                    }}
+                  >
+                    重置筛选
+                  </Button>
+                ) : (
+                  !displayOnly &&
+                  page === 'queue' && (
+                    <div className="pq-buttons">
+                      <Button size="sm" onClick={() => navigate('submit')}>
+                        上传模型
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => navigate('chat')}>
+                        <MessagesSquare aria-hidden="true" /> 对话建模
+                      </Button>
+                    </div>
+                  )
+                )
+              }
+            />
           ) : (
-            !displayOnly &&
-            page === 'queue' && (
-              <div className="pq-buttons">
-                <button className="btn sm primary" onClick={() => navigate('submit')}>
-                  上传模型
-                </button>
-                <button className="btn sm" onClick={() => navigate('chat')}>
-                  <MessagesSquare aria-hidden="true" /> 对话建模
-                </button>
-              </div>
-            )
+            <ol className="pq-jobs" aria-label="打印任务">
+              {visible.map((j) => {
+                const hidden = locked(j, user)
+                const open = !hidden && expanded === j.id
+                const move = waiting.findIndex((w) => w.id === j.id)
+                const canMove = [
+                  ...(move > 0 ? ['up'] : []),
+                  ...(move >= 0 && move < waiting.length - 1 ? ['down'] : []),
+                ]
+                const colors = (hidden ? [] : j.settings?.materialIds || [])
+                  .map((id) => materials.get(id))
+                  .filter(Boolean)
+                const summary = (
+                  <>
+                    <div className="pq-pin">
+                      {j.status === 'held' ? (
+                        <Pause />
+                      ) : deliveryPending(j) ? (
+                        <PackageCheck />
+                      ) : history(j) ? (
+                        j.status === 'completed' ? (
+                          <Check />
+                        ) : (
+                          <X />
+                        )
+                      ) : (
+                        String(j.position || '–').padStart(2, '0')
+                      )}
+                    </div>
+                    <div className="pq-title">
+                      <strong>
+                        {j.private && <LockKeyhole aria-label="私密" />}
+                        <span>{titleOf(j, user)}</span>
+                      </strong>
+                      <div className="pq-meta">
+                        {!hidden && <code title={j.id}>#{j.id.slice(0, 8)}</code>}
+                        {!hidden && <span>{j.own ? '我的任务' : j.owner}</span>}
+                        {hidden && <span>详情仅对提交者与机主可见</span>}
+                        {colors.length > 0 && (
+                          <div className="pq-colors">
+                            {colors.slice(0, 6).map((m) => (
+                              <i key={m.id} title={m.color} style={{ backgroundColor: m.hex }} />
+                            ))}
+                            <span>
+                              {colors[0].material}
+                              {colors.length > 1 ? ' 等 ' + colors.length + ' 色' : ' · ' + colors[0].color}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    <div className="pq-date">
+                      <strong>{when(j, isOnline(printer))}</strong>
+                      <span>
+                        {j.estimated ? '估计' : '计划'}用时 {duration(j.durationMin)}
+                      </span>
+                    </div>
+                    <ValuePill
+                      className="pq-badge"
+                      tone={
+                        j.status === 'failed'
+                          ? 'red'
+                          : occupied(j) && j.status !== 'printing'
+                            ? 'orange'
+                            : ['completed', 'printing'].includes(j.status)
+                              ? 'green'
+                              : 'neutral'
+                      }
+                    >
+                      {label(j)}
+                    </ValuePill>
+                    {!hidden && <ChevronDown className="pq-chevron" />}
+                  </>
+                )
+                return (
+                  <li
+                    key={j.id}
+                    ref={(node) => {
+                      if (node) cards.current.set(j.id, node)
+                      else cards.current.delete(j.id)
+                    }}
+                    data-stage={deliveryPending(j) ? 'delivery' : j.status}
+                  >
+                    {hidden ? (
+                      <div className="pq-job">{summary}</div>
+                    ) : (
+                      <Button
+                        variant="ghost"
+                        className="pq-job h-auto whitespace-normal sm:h-auto"
+                        aria-expanded={open}
+                        onClick={() => setExpanded(open ? null : j.id)}
+                      >
+                        {summary}
+                      </Button>
+                    )}
+                    {open && (
+                      <Detail
+                        api={api}
+                        refresh={refresh}
+                        job={j}
+                        user={user}
+                        materials={materials}
+                        model={data.models?.find((m) => m.id === j.modelId)}
+                        online={isOnline(printer)}
+                        turnaroundMin={data.turnaroundMin}
+                        chat={(model) => {
+                          setInitial({
+                            model,
+                            chatDraft: {
+                              text: '请帮我检查这个模型的尺寸、适用材料和打印参数。',
+                            },
+                          })
+                          navigate('chat')
+                        }}
+                        request={request}
+                        repeat={repeat}
+                        notify={notify}
+                        metrics={metrics}
+                        deviceInfo={deviceInfo}
+                        canMove={canMove}
+                      />
+                    )}
+                  </li>
+                )
+              })}
+            </ol>
           )}
         </div>
-      ) : (
-        <ol className="pq-jobs panel">
-          {visible.map((j) => {
-            const hidden = locked(j, user)
-            const open = !hidden && expanded === j.id
-            const move = waiting.findIndex((w) => w.id === j.id)
-            const canMove = [
-              ...(move > 0 ? ['up'] : []),
-              ...(move >= 0 && move < waiting.length - 1 ? ['down'] : []),
-            ]
-            const colors = (hidden ? [] : j.settings?.materialIds || [])
-              .map((id) => materials.get(id))
-              .filter(Boolean)
-            const summary = (
-              <>
-                <div className="pq-pin">
-                  {j.status === 'held' ? (
-                    <Pause />
-                  ) : deliveryPending(j) ? (
-                    <PackageCheck />
-                  ) : history(j) ? (
-                    j.status === 'completed' ? (
-                      <Check />
-                    ) : (
-                      <X />
-                    )
-                  ) : (
-                    String(j.position || '–').padStart(2, '0')
-                  )}
-                </div>
-                <div className="pq-title">
-                  <strong>
-                    {j.private && <LockKeyhole aria-label="私密" />}
-                    <span>{titleOf(j, user)}</span>
-                  </strong>
-                  <div className="pq-meta">
-                    {!hidden && <code title={j.id}>#{j.id.slice(0, 8)}</code>}
-                    {!hidden && <span>{j.own ? '我的任务' : j.owner}</span>}
-                    {hidden && <span>详情仅对提交者与机主可见</span>}
-                    {colors.length > 0 && (
-                      <div className="pq-colors">
-                        {colors.slice(0, 6).map((m) => (
-                          <i key={m.id} title={m.color} style={{ backgroundColor: m.hex }} />
-                        ))}
-                        <span>
-                          {colors[0].material}
-                          {colors.length > 1 ? ' 等 ' + colors.length + ' 色' : ' · ' + colors[0].color}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-                <div className="pq-date">
-                  <strong>{when(j, isOnline(printer))}</strong>
-                  <span>
-                    {j.estimated ? '估计' : '计划'}用时 {duration(j.durationMin)}
-                  </span>
-                </div>
-                <span className="pq-badge">{label(j)}</span>
-                {!hidden && <ChevronDown className="pq-chevron" />}
-              </>
-            )
-            return (
-              <li
-                key={j.id}
-                ref={(node) => {
-                  if (node) cards.current.set(j.id, node)
-                  else cards.current.delete(j.id)
-                }}
-                data-stage={deliveryPending(j) ? 'delivery' : j.status}
-              >
-                {hidden ? (
-                  <div className="pq-job">{summary}</div>
-                ) : (
-                  <button
-                    className="pq-job"
-                    aria-expanded={open}
-                    onClick={() => setExpanded(open ? null : j.id)}
-                  >
-                    {summary}
-                  </button>
-                )}
-                {open && (
-                  <Detail
-                    api={api}
-                    refresh={refresh}
-                    job={j}
-                    user={user}
-                    materials={materials}
-                    model={data.models?.find((m) => m.id === j.modelId)}
-                    online={isOnline(printer)}
-                    turnaroundMin={data.turnaroundMin}
-                    chat={(model) => {
-                      setInitial({
-                        model,
-                        chatDraft: {
-                          text: '请帮我检查这个模型的尺寸、适用材料和打印参数。',
-                        },
-                      })
-                      navigate('chat')
-                    }}
-                    request={request}
-                    repeat={repeat}
-                    notify={notify}
-                    metrics={metrics}
-                    deviceInfo={deviceInfo}
-                    canMove={canMove}
-                  />
-                )}
-              </li>
-            )
-          })}
-        </ol>
-      )}
+      </div>
       {pending && (
         <ConfirmAction
           pending={pending}

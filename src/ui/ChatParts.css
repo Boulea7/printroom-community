@@ -1,25 +1,9 @@
-/*! ThinkingLoader adapted from affectUI by Florian Höller · MIT · LICENSE.affect */
 .bcp-working {
   display: inline-flex;
   align-items: center;
   gap: 9px;
   color: var(--muted);
   font-size: 13px;
-}
-.bcp-working line {
-  stroke: var(--text);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-  opacity: 0.18;
-  animation: bcp-ray 800ms linear infinite;
-}
-@keyframes bcp-ray {
-  0% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0.18;
-  }
 }
 @keyframes bcp-in {
   from {
@@ -32,7 +16,6 @@
   }
 }
 .bcp-muted,
-.bcp-actions,
 .bcp-note {
   color: var(--muted);
 }
@@ -50,8 +33,7 @@
   white-space: nowrap;
 }
 .bcp-trigger:hover,
-.bcp-trigger[data-popup-open],
-.bcp-actions button:hover {
+.bcp-trigger[data-popup-open] {
   background: var(--soft);
   color: var(--text);
 }
@@ -71,9 +53,7 @@
 .bcp-dot[data-online='true'] {
   background: #19a76e;
 }
-.bcp-position {
-  z-index: 80;
-}
+
 .bcp-popup {
   width: min(380px, calc(100vw - 24px));
   max-height: min(70dvh, var(--available-height, 70dvh));
@@ -118,21 +98,6 @@
 .bcp-pill > span:first-child {
   box-shadow: inset 0 0 0 1px var(--control-line);
 }
-.bcp-actions {
-  min-height: 32px;
-  font-size: 12px;
-}
-.bcp-actions button {
-  height: 32px;
-  width: 32px;
-  border-radius: 9px;
-  display: grid;
-  place-items: center;
-}
-.bcp-actions > span:not(:empty) {
-  padding: 0 6px;
-  animation: bcp-in 180ms var(--ease-out);
-}
 .bcp-attach {
   position: relative;
   min-width: 0;
@@ -151,25 +116,6 @@
   background: var(--surface);
   color: var(--muted);
   flex-shrink: 0;
-}
-.bcp-reply {
-  min-width: 0;
-  align-items: flex-start;
-  overflow-wrap: anywhere;
-  text-align: start;
-  animation: bcp-in 190ms var(--ease-out) both;
-}
-.bcp-reply > div:first-child > span:first-of-type {
-  color: var(--text);
-  font-weight: 600;
-  font-size: 13px;
-}
-.bcp-body {
-  font-size: 15px;
-  line-height: 1.8;
-  white-space: pre-wrap;
-  max-width: 100%;
-  color: var(--text);
 }
 .bcp-draft {
   width: min(100%, 540px);
@@ -213,32 +159,24 @@
   min-height: 36px;
   cursor: pointer;
 }
-.bcp-draft input[type='checkbox'] {
-  accent-color: var(--text);
-  height: 16px;
-  width: 16px;
-}
+
 .bcp-note {
   padding: 10px 12px;
   font-size: 12px;
   line-height: 1.6;
 }
-.bcp-reply > .bcp-note {
-  padding: 0;
-}
+
 .bcp-heading,
 .bcp-footer,
 .bcp-summary {
   display: flex;
   align-items: center;
 }
-.bcp-author .bcp-actions {
-  margin-left: 4px;
-}
+
 .bcp-heading {
   padding-right: 7px;
 }
-.bcp-heading .icon-btn[aria-expanded='true'] svg {
+.bcp-heading button[aria-expanded='true'] svg {
   transform: rotate(180deg);
 }
 .bcp-draft .pv-frame {
@@ -294,10 +232,7 @@
   .bcp-draft :is(td, th) {
     padding-inline: 9px;
   }
-  .bcp-body {
-    font-size: 14.5px;
-  }
-  .bcp-actions button,
+
   .bcp-draft label {
     min-height: 38px;
     min-width: 38px;
@@ -316,16 +251,11 @@
     bottom: 6px;
     right: 6px;
   }
-  .bcp-author .bcp-actions {
-    margin-left: auto;
-  }
-  .bcp-author {
-    width: 100%;
-  }
+
   .bcp-draft .bcp-note {
     font-size: 11.5px;
   }
-  .bcp-footer .btn {
+  .bcp-footer button {
     min-height: 38px;
   }
 }
@@ -333,22 +263,65 @@
   .bcp-summary svg:first-child {
     display: none;
   }
-  .bcp-footer .btn {
+  .bcp-footer button {
     padding-inline: 8px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .bcp-panel,
-  .bcp-reply,
-  .bcp-actions > span:not(:empty),
-  .bcp-working line {
+  .bcp-panel {
     animation: none;
   }
-  .bcp-working line {
-    opacity: 0.65;
-  }
+
   .bcp-trigger svg,
   .bcp-popup {
     transition: none;
+  }
+}
+
+.bcp-popup [data-slot='popover-viewport'] {
+  padding: 0;
+}
+.bcp-draft [data-slot='table-cell'] {
+  white-space: normal;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.bcp-draft [data-slot='table-row'] {
+  border-color: var(--line);
+}
+.bcp-draft [data-slot='checkbox'] {
+  margin: auto;
+}
+.bcp-draft .bcp-summary {
+  flex-shrink: 1;
+}
+.bcp-popup .bcp-pill,
+.bcp-draft .bcp-pill {
+  white-space: normal;
+}
+.bcp-draft .bcp-file {
+  background: var(--soft);
+}
+.bcp-draft .bcp-preview {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.bcp-draft .bcp-heading {
+  min-width: 0;
+}
+@media (max-width: 520px) {
+  .bcp-draft .bcp-footer {
+    flex-wrap: wrap;
+  }
+  .bcp-footer .bcp-confirm {
+    margin-left: auto;
+  }
+  .bcp-draft .bcp-summary {
+    min-width: 114px;
+  }
+  .bcp-heading [data-slot='button'] {
+    width: 40px;
+    height: 40px;
   }
 }

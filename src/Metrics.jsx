@@ -1,6 +1,7 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import {
   Activity,
+  CalendarDays,
   ChevronDown,
   Clock3,
   Download,
@@ -9,9 +10,31 @@ import {
   SlidersHorizontal,
   ReceiptText,
   Timer,
-  X,
+  SearchX,
+  ArrowDown,
 } from 'lucide-react'
-import { Button, Input, Spinner } from './ui/coss'
+import { Button } from './upstream/coss/ui/button'
+import { Card, CardPanel } from './upstream/coss/ui/card'
+import { Input } from './upstream/coss/ui/input'
+import { Textarea } from './upstream/coss/ui/textarea'
+import { Form } from './upstream/coss/ui/form'
+import { Checkbox } from './upstream/coss/ui/checkbox'
+import { Field, FieldLabel, FieldError } from './upstream/coss/ui/field'
+import {
+  Dialog,
+  DialogPopup,
+  DialogTitle,
+  DialogHeader,
+  DialogFooter,
+  DialogPanel,
+} from './upstream/coss/ui/dialog'
+import { Select, SelectTrigger, SelectPopup, SelectItem, SelectValue } from './upstream/coss/ui/select'
+import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from './upstream/coss/ui/collapsible'
+import { Badge } from './upstream/affect/badge'
+import { EmptyState } from './upstream/affect/empty-state'
+import { Progress } from './upstream/arc/progress'
+import { ValuePill } from './upstream/beautiful/raw/components/atoms/ValuePill'
+import LoadingState from './upstream/beautiful/raw/components/primitives/LoadingState'
 import { estimateCost, hasMeasurement } from './estimate-cost.mjs'
 import './Metrics.css'
 
@@ -194,24 +217,88 @@ function downloadUsage(record) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
-function Breakdown({ title, items, format }) {
+// Beautiful UI InsightCards carousel, sourced from raw/components/primitives/InsightCards.tsx.
+// Keep upstream pager and page navigation. Replace the stock ticker and inert CTA with ledger panels.
+function InsightCards({ pages }) {
+  const [page, setPage] = useState(0)
+
+  const move = (direction) => {
+    setPage((current) => (current + direction + pages.length) % pages.length)
+  }
+
+  const { prose, content, pill } = pages[page]
+
+  return (
+    <div className="w-full min-w-0">
+      {/* pager header */}
+      <div className="flex items-center justify-between">
+        <span className="flex items-baseline gap-1.5">
+          <span className="text-[13px] font-semibold text-ink">{pages[page].title}</span>
+          <span className="text-[13px] text-ink-3 tabular-nums">
+            {page + 1} / {pages.length}
+          </span>
+        </span>
+        <span className="flex items-center gap-0.5">
+          {['M15 18l-6-6 6-6', 'M9 6l6 6-6 6'].map((d, i) => (
+            <Button
+              variant="ghost"
+              size="icon"
+              key={i}
+              aria-label={i === 0 ? '上一项分析' : '下一项分析'}
+              onClick={() => move(i === 0 ? -1 : 1)}
+              className="flex size-8 items-center justify-center rounded-[6px] text-ink-3
+                transition-[background-color,color,transform,translate,scale] duration-100 hover:bg-hover
+                hover:text-ink active:scale-[0.96]"
+            >
+              <svg
+                width="13"
+                height="13"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d={d} />
+              </svg>
+            </Button>
+          ))}
+        </span>
+      </div>
+
+      {/* page content — blurred crossfade */}
+      <div className="transition-[opacity,filter] duration-250" aria-live="polite">
+        <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-2">{prose}</p>
+        <div className="mt-2">{content}</div>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => move(1)}
+          className="mt-2 rounded-full bg-surface px-3 py-1.5 text-left text-[12px] text-ink
+            shadow-btn transition-colors duration-100 hover:bg-hover"
+        >
+          {pill}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+function Breakdown({ items, format }) {
   const max = Math.max(0, ...items.map(([, n]) => n || 0))
   return (
     <div className="mt-break">
-      <h3>{title}</h3>
       {items.map(([label, value]) => (
         <div key={label}>
           <span>{label}</span>
-          <div aria-hidden="true">
-            <i style={{ width: (max && value ? (value / max) * 100 : 0) + '%' }} />
-          </div>
+          <div aria-hidden="true">{value != null && <Progress value={value} max={max || 1} />}</div>
           <b>{format(value)}</b>
         </div>
       ))}
     </div>
   )
 }
-
 function Comparison({ rows, failed }) {
   const priced = rows.filter(
     (j) => j.actual?.cost.missing.length === 0 && j.estimate?.cost.missing.length === 0,
@@ -220,42 +307,47 @@ function Comparison({ rows, failed }) {
   const costDelta = sum(priced, (j) => j.actual.cost.total - j.estimate.cost.total)
   const timeDelta = sum(timed, (j) => j.printMin - j.durationMin)
   return (
-    <details className="mt-compare">
-      <summary>失败损耗与预估偏差</summary>
-      <dl>
-        <div>
-          <dt>失败任务已记成本</dt>
-          <dd>{money(sum(failed, (j) => j.actual?.cost.total))}</dd>
-        </div>
-        <div>
-          <dt>失败任务净打印</dt>
-          <dd>{time(sum(failed, (j) => j.printMin))}</dd>
-        </div>
-        <div>
-          <dt>成本偏差 · {priced.length} 项</dt>
-          <dd>
-            {costDelta == null
-              ? '—'
-              : Math.abs(costDelta) < 0.005
-                ? '持平'
-                : (costDelta > 0 ? '超出 ' : '节省 ') + money(Math.abs(costDelta))}
-          </dd>
-        </div>
-        <div>
-          <dt>时长偏差 · {timed.length} 项</dt>
-          <dd>
-            {timeDelta == null
-              ? '—'
-              : Math.abs(timeDelta) < 0.005
-                ? '持平'
-                : (timeDelta > 0 ? '多用 ' : '少用 ') + time(Math.abs(timeDelta))}
-          </dd>
-        </div>
-      </dl>
-      <p>
-        成本只比较预估与实际费用都完整的任务。时长只比较有预估和净打印记录的已完成任务。失败损耗已包含在总计内。
-      </p>
-    </details>
+    <Collapsible className="mt-compare">
+      <CollapsibleTrigger render={<Button variant="ghost" size="sm" />}>
+        失败损耗与预估偏差
+        <ChevronDown />
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <dl>
+          <div>
+            <dt>失败任务已记成本</dt>
+            <dd>{money(sum(failed, (j) => j.actual?.cost.total))}</dd>
+          </div>
+          <div>
+            <dt>失败任务净打印</dt>
+            <dd>{time(sum(failed, (j) => j.printMin))}</dd>
+          </div>
+          <div>
+            <dt>成本偏差 · {priced.length} 项</dt>
+            <dd>
+              {costDelta == null
+                ? '—'
+                : Math.abs(costDelta) < 0.005
+                  ? '持平'
+                  : (costDelta > 0 ? '超出 ' : '节省 ') + money(Math.abs(costDelta))}
+            </dd>
+          </div>
+          <div>
+            <dt>时长偏差 · {timed.length} 项</dt>
+            <dd>
+              {timeDelta == null
+                ? '—'
+                : Math.abs(timeDelta) < 0.005
+                  ? '持平'
+                  : (timeDelta > 0 ? '多用 ' : '少用 ') + time(Math.abs(timeDelta))}
+            </dd>
+          </div>
+        </dl>
+        <p>
+          成本只比较预估与实际费用都完整的任务。时长只比较有预估和净打印记录的已完成任务。失败损耗已包含在总计内。
+        </p>
+      </CollapsiblePanel>
+    </Collapsible>
   )
 }
 
@@ -297,64 +389,91 @@ function Overview({ rows, admin }) {
         ]),
   ]
   return (
-    <section aria-label="统计概览" className="panel mt-overview">
-      <div className="mt-tiles">
-        {tiles.map(([Icon, label, value, note]) => (
-          <div key={label}>
-            <span className="row">
-              <Icon size={16} />
-              {label}
-            </span>
-            <strong>{value}</strong>
-            <small>{note}</small>
+    <section aria-label="统计概览" className={admin ? 'mt-overview' : 'mt-overview mt-personal'}>
+      <Card className="min-w-0">
+        <CardPanel className="mt-summary">
+          {tiles.map(([Icon, label, value, note]) => (
+            <div key={label}>
+              <div className="flex items-center gap-2 text-muted-foreground text-sm">
+                <Icon size={16} />
+                {label}
+              </div>
+              <strong>{value}</strong>
+              <small>{note}</small>
+            </div>
+          ))}
+        </CardPanel>
+        {admin && (
+          <div className="mt-coverage">
+            <Progress
+              value={records.length}
+              max={rows.length}
+              label={'已补记用量或成本 ' + records.length + ' / ' + rows.length + ' 项'}
+              showValue
+            />
+            <p>
+              {counted.length} 项有金额，{counted.filter((j) => j.actual.cost.missing.length).length}{' '}
+              项费用不全。用电 {actual('energyKwh') == null ? '—' : display(actual('energyKwh')) + ' kWh'}。
+            </p>
           </div>
-        ))}
-      </div>
+        )}
+      </Card>
       {admin && (
         <>
-          <div className="mt-charts">
-            <Breakdown
-              title="时间分布"
-              items={[
-                ...Object.entries(timeFields).map(([k, label]) => [label, sum(rows, (j) => j[k])]),
-                ['人工', actual('laborMin')],
-              ]}
-              format={time}
-            />
-            <Breakdown
-              title="成本构成"
-              items={Object.entries(fees).map(([k, label]) => [
-                label,
-                sum(records, (j) => feeValue(j.actual, k)),
-              ])}
-              format={money}
-            />
-          </div>
+          <Card className="min-w-0">
+            <CardPanel>
+              <InsightCards
+                pages={[
+                  {
+                    title: '时间分布',
+                    prose: '净打印不含暂停时间，等待包含暂缓时间。',
+                    pill: '查看成本构成 →',
+                    content: (
+                      <Breakdown
+                        items={[
+                          ...Object.entries(timeFields).map(([k, label]) => [label, sum(rows, (j) => j[k])]),
+                          ['人工', actual('laborMin')],
+                          ['计费机时', actual('machineMin')],
+                        ]}
+                        format={time}
+                      />
+                    ),
+                  },
+                  {
+                    title: '成本构成',
+                    prose: '已记成本含人工和设备，预估费用单列。',
+                    pill: '查看时间分布 →',
+                    content: (
+                      <Breakdown
+                        items={Object.entries(fees).map(([k, label]) => [
+                          label,
+                          sum(records, (j) => feeValue(j.actual, k)),
+                        ])}
+                        format={money}
+                      />
+                    ),
+                  },
+                ]}
+              />
+            </CardPanel>
+          </Card>
           <Comparison rows={rows} failed={failed} />
-          <p className="mt-foot">
-            已补记用量或成本 {records.length} / {rows.length} 项，
-            {counted.length} 项有金额，
-            {counted.filter((j) => j.actual.cost.missing.length).length}{' '}
-            项费用不全。已记成本含人工和设备，预估费用单列。用电{' '}
-            {actual('energyKwh') == null ? '—' : display(actual('energyKwh')) + ' kWh'}。
-          </p>
         </>
       )}
     </section>
   )
 }
-
 function Expense({ entry, kind, edit, admin }) {
   const label = kind === 'estimate' ? '预估' : '实际'
   if (!admin && (kind !== 'estimate' || !entry)) return null
   return (
-    <div className="mt-expense">
+    <Card className="mt-expense">
       <div className="mt-flex">
         <b>
           {label}成本　{money(entry?.cost?.total)}
         </b>
         {admin && (
-          <Button className="btn sm" onClick={() => edit(kind)}>
+          <Button variant="outline" size="sm" onClick={() => edit(kind)}>
             {entry ? '修改' : '记录'}
             {label}
           </Button>
@@ -386,7 +505,7 @@ function Expense({ entry, kind, edit, admin }) {
           )}
         </>
       )}
-    </div>
+    </Card>
   )
 }
 
@@ -409,7 +528,7 @@ function IncludedMark({ included }) {
     <span
       aria-hidden
       className={`flex size-4.5 shrink-0 items-center justify-center rounded-[5px] transition-[background-color,color,transform,translate,scale] duration-150 ${
-        included ? 'mt-mark-on' : 'mt-mark'
+        included ? 'bg-ink text-surface' : 'bg-inset text-ink-3 shadow-hairline'
       }`}
       style={{ transform: included ? 'scale(1)' : 'scale(0.92)' }}
     >
@@ -463,24 +582,25 @@ function DiffTable({ job }) {
   const increases = rows.filter((r) => r.delta > 0).length
   const decreases = rows.filter((r) => r.delta < 0).length
   return (
-    <div className="mt-diff relative overflow-hidden">
-      <div className="mt-flex">
-        <b>预估与实际</b>
-        <button
-          type="button"
-          className="inline-flex items-center gap-1.5"
+    <div className="mt-diff relative overflow-hidden rounded-card bg-surface shadow-card">
+      <div className="primitive-card-bar flex items-center justify-between border-b border-line">
+        <span className="text-[12.5px] font-medium text-ink">预估与实际</span>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="gap-1.5"
           aria-pressed={changesOnly}
           onClick={() => setChangesOnly((value) => !value)}
         >
           <IncludedMark included={changesOnly} />
           只看变化
-        </button>
+        </Button>
       </div>
       <table className="w-full table-fixed border-collapse text-left">
         <thead>
           <tr>
             {['项目', '预估', '实际', '差额'].map((h) => (
-              <th key={h} scope="col">
+              <th key={h} className="primitive-table-cell text-[12px] font-medium text-ink-3" scope="col">
                 {h}
               </th>
             ))}
@@ -495,12 +615,21 @@ function DiffTable({ job }) {
                 <tr
                   key={row.key}
                   data-tone={out ? 'over' : row.delta < 0 ? 'under' : 'same'}
-                  className="transition-colors duration-150"
+                  className="border-b border-line transition-[background-color,filter,opacity] duration-150 last:border-0"
                 >
-                  <th scope="row">{row.label}</th>
-                  <td>{row.before}</td>
-                  <td>{row.after}</td>
-                  <td>{row.formatted}</td>
+                  <th
+                    scope="row"
+                    className="primitive-table-cell text-[13px] font-medium tabular-nums transition-colors duration-200"
+                  >
+                    {row.label}
+                  </th>
+                  <td className="primitive-table-cell">{row.before}</td>
+                  <td className="primitive-table-cell">{row.after}</td>
+                  <td className="primitive-table-cell">
+                    <ValuePill tone={out ? 'red' : row.delta < 0 ? 'green' : 'neutral'}>
+                      {row.formatted}
+                    </ValuePill>
+                  </td>
                 </tr>
               )
             })}
@@ -514,73 +643,257 @@ function DiffTable({ job }) {
   )
 }
 
+// Beautiful UI FilterTable status chip strip. Derive every count from the same member-scoped dataset.
+function FilterTable({ rows, admin, filter, setFilter }) {
+  const FILTERS = [
+    { key: 'all', label: '全部任务', count: rows.length },
+    ...(admin
+      ? [
+          {
+            key: 'missing',
+            label: '待补记',
+            dot: 'var(--orange)',
+            count: rows.filter((j) => !hasMeasurement(j.actual)).length,
+          },
+        ]
+      : []),
+    ...Object.entries(status)
+      .map(([key, label]) => ({
+        key,
+        label,
+        dot: key === 'failed' ? 'var(--red)' : key === 'completed' ? 'var(--green)' : undefined,
+        count: rows.filter((j) => j.status === key).length,
+      }))
+      .filter((f) => f.count || f.key === filter),
+  ]
+  return (
+    <>
+      {/* filter chips */}
+      <div
+        className="-mx-1 mb-1 flex items-center gap-1 flex-wrap px-1 py-1"
+        role="group"
+        aria-label="筛选任务"
+      >
+        {FILTERS.map((f) => {
+          const active = filter === f.key
+          return (
+            <Button
+              variant="ghost"
+              size="sm"
+              key={f.key}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setFilter(f.key)}
+              className={`flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[12px]
+                font-medium transition-[background-color,box-shadow,color] duration-200
+                ${active ? 'bg-surface text-ink shadow-btn' : 'text-ink-2 hover:bg-hover'}`}
+            >
+              {f.dot && <span className="size-1.5 rounded-full" style={{ background: f.dot }} />}
+              {f.label}
+              <span
+                className={`rounded-[4px] px-1 text-[10.5px] tabular-nums
+                  ${active ? 'bg-field text-ink-2' : 'text-ink-3'}`}
+              >
+                {f.count}
+              </span>
+            </Button>
+          )
+        })}
+      </div>
+    </>
+  )
+}
+
+// Beautiful UI RecordsTable. Consolidate the header's nested button into one keyboard-accessible sort button.
+function HeaderCell({ label, sortKey, sort, onSort, className = '' }) {
+  return (
+    <th
+      scope="col"
+      aria-sort={sort.key === sortKey ? (sort.dir === 1 ? 'ascending' : 'descending') : undefined}
+      className={'records-header-cell ' + className}
+    >
+      <Button
+        variant="ghost"
+        className="records-header-button justify-start"
+        onClick={() => onSort(sortKey)}
+        aria-label={label + '排序'}
+      >
+        <span className="truncate">{label}</span>
+        {sortKey && (
+          <span
+            className={`records-sort ${sort.key === sortKey ? 'is-visible' : ''}`}
+            style={{ transform: sort.key === sortKey && sort.dir === 1 ? 'rotate(180deg)' : undefined }}
+          >
+            <ArrowDown size={13} aria-hidden="true" />
+          </span>
+        )}
+      </Button>
+    </th>
+  )
+}
+function costEntry(j, admin) {
+  return admin && j.actual?.cost?.total != null ? j.actual : j.estimate
+}
+function RecordsTable({ rows, admin, expanded, setExpanded, limit, setEditing }) {
+  const [sort, setSort] = useState({ key: 'createdAt', dir: -1 })
+  const toggleSort = (key) =>
+    setSort((current) => (current.key === key ? { key, dir: current.dir * -1 } : { key, dir: 1 }))
+  const visibleRows = useMemo(() => {
+    const value = (j) =>
+      sort.key === 'cost'
+        ? costEntry(j, admin)?.cost.total
+        : sort.key === 'time'
+          ? (j.printMin ?? j.durationMin)
+          : j[sort.key]
+    return [...rows].sort((a, b) => {
+      const x = value(a),
+        y = value(b)
+      if (x == null || y == null) return Number(x == null) - Number(y == null)
+      return (typeof x === 'number' ? x - y : x.localeCompare(y, 'zh-CN')) * sort.dir
+    })
+  }, [rows, sort, admin])
+  return (
+    <div className="records-shell rounded-card bg-surface shadow-card">
+      <div className="records-scroll">
+        <table className="records-table" aria-label="任务明细">
+          <thead>
+            <tr>
+              {[
+                ['title', '任务'],
+                ['createdAt', '提交日期'],
+                ['status', '状态'],
+                ['time', '打印时长'],
+                ['cost', admin ? '成本' : '预估'],
+              ].map(([key, label]) => (
+                <HeaderCell
+                  key={key}
+                  className={'mt-col-' + key}
+                  label={label}
+                  sortKey={key}
+                  sort={sort}
+                  onSort={toggleSort}
+                />
+              ))}
+            </tr>
+          </thead>
+
+          {visibleRows.slice(0, limit).map((j) => (
+            <JobRow
+              job={j}
+              key={j.id}
+              admin={admin}
+              open={expanded === j.id}
+              onClick={() => setExpanded(expanded === j.id ? null : j.id)}
+              edit={(kind) => setEditing({ job: j, kind })}
+            />
+          ))}
+        </table>
+      </div>
+    </div>
+  )
+}
+
 function JobRow({ job: j, admin, open, onClick, edit }) {
   if (!admin && !j.own) return null
   const usage = open ? usageFor(j, admin) : null
-  const record = admin && j.actual?.cost?.total != null ? j.actual : j.estimate
+  const record = costEntry(j, admin)
+  const state = (
+    <Badge
+      dot
+      tone={
+        { failed: 'danger', completed: 'success', printing: 'info', held: 'warning', paused: 'warning' }[
+          j.status
+        ]
+      }
+    >
+      {status[j.status] || j.status}
+    </Badge>
+  )
   return (
-    <article className="mt-job">
-      <button type="button" aria-expanded={open} onClick={onClick}>
-        <span>
-          <b>{j.title}</b>
-          <small>
-            <JobNumber id={j.id} short /> · {date(j.createdAt)} · {status[j.status] || j.status}
-          </small>
-        </span>
-        <span>
-          <small>{j.printMin == null ? '预计打印' : '净打印'}</small>
+    <Collapsible render={<tbody data-sound-silent="" />} open={open} onOpenChange={onClick}>
+      <tr
+        className={'records-row mt-job ' + (open ? 'is-selected' : '')}
+        onClick={(e) => {
+          if (!e.target.closest('button')) onClick()
+        }}
+      >
+        <td className="records-cell records-company-cell">
+          <CollapsibleTrigger
+            render={
+              <Button variant="ghost" className="h-auto w-full justify-start whitespace-normal sm:h-auto" />
+            }
+          >
+            <ChevronDown size={15} />
+            <span className="min-w-0">
+              <b className="records-company-name block truncate" title={j.title}>
+                {j.title}
+              </b>
+              <span className="mt-meta">
+                <JobNumber id={j.id} short /> <span>{date(j.createdAt)}</span>
+              </span>
+              <span className="mt-mobile-state">{state}</span>
+            </span>
+          </CollapsibleTrigger>
+        </td>
+        <td className="records-cell mt-col-createdAt">{date(j.createdAt)}</td>
+        <td className="records-cell mt-col-status">{state}</td>
+        <td className="records-cell mt-col-time">
           {time(j.printMin ?? j.durationMin)}
-        </span>
-        {(admin || record) && (
-          <span>
-            <small>
-              {record && record === j.actual ? '实记' : '预估'}
-              {record?.cost.missing.length ? ' · 不全' : ''}
-            </small>
-            {money(record?.cost.total)}
-          </span>
-        )}
-        <ChevronDown size={16} />
-      </button>
-      {open && (
-        <div className="mt-open">
-          <JobNumber id={j.id} />
-          <dl>
-            {Object.entries({ durationMin: '预计打印', ...timeFields }).map(([k, label]) => (
-              <div key={k}>
-                <dt>{label}</dt>
-                <dd>{time(j[k])}</dd>
+          <small>{j.printMin == null ? '预计打印' : '净打印'}</small>
+        </td>
+        <td className="records-cell mt-col-cost">
+          {money(record?.cost.total)}
+          <small>
+            {record
+              ? (record === j.actual ? '实记' : '预估') + (record.cost.missing.length ? ' · 不全' : '')
+              : admin
+                ? '待补记'
+                : ''}
+          </small>
+        </td>
+      </tr>
+      <tr>
+        <td colSpan={5}>
+          <CollapsiblePanel>
+            <div className="mt-open">
+              <JobNumber id={j.id} />
+              <dl>
+                {Object.entries({ durationMin: '预计打印', ...timeFields }).map(([k, label]) => (
+                  <div key={k}>
+                    <dt>{label}</dt>
+                    <dd>{time(j[k])}</dd>
+                  </div>
+                ))}
+              </dl>
+              {admin && <DiffTable job={j} />}
+              <div className="mt-pair">
+                {['estimate', 'actual'].map((kind) => (
+                  <Expense key={kind} kind={kind} entry={j[kind]} admin={admin} edit={edit} />
+                ))}
               </div>
-            ))}
-          </dl>
-          {admin && <DiffTable job={j} />}
-          <div className="mt-pair">
-            {['estimate', 'actual'].map((kind) => (
-              <Expense key={kind} kind={kind} entry={j[kind]} admin={admin} edit={edit} />
-            ))}
-          </div>
-          {admin && ['completed', 'failed'].includes(j.status) && (
-            <div className="mt-flex mt-usage">
-              <p>
-                {usage
-                  ? '只含任务编号、结果、用料、时间、电量、运杂费和赔付。导入账本后再确认扣料。'
-                  : '填写实际耗材重量后可导出用料记录。'}
-              </p>
-              {usage && (
-                <Button className="btn sm" onClick={() => downloadUsage(usage)}>
-                  <Download />
-                  导出用料 JSON
-                </Button>
+              {admin && ['completed', 'failed'].includes(j.status) && (
+                <div className="mt-flex mt-usage">
+                  <p>
+                    {usage
+                      ? '只含任务编号、结果、用料、时间、电量、运杂费和赔付。导入账本后再确认扣料。'
+                      : '填写实际耗材重量后可导出用料记录。'}
+                  </p>
+                  {usage && (
+                    <Button variant="outline" size="sm" onClick={() => downloadUsage(usage)}>
+                      <Download />
+                      导出用料 JSON
+                    </Button>
+                  )}
+                </div>
               )}
             </div>
-          )}
-        </div>
-      )}
-    </article>
+          </CollapsiblePanel>
+        </td>
+      </tr>
+    </Collapsible>
   )
 }
 function Editor({ job, kind, rates, api, close, saved, studio }) {
-  const dialog = useRef()
   const isRate = kind === 'rates'
   const fields = isRate ? rateFields : inputs
   const current = isRate ? rates : job[kind]
@@ -596,11 +909,6 @@ function Editor({ job, kind, rates, api, close, saved, studio }) {
   const preview = !isRate && estimateCost(numbers, activeRates)
   const label = isRate ? '核算费率' : kind === 'estimate' ? '预估成本' : '实际成本'
   const measured = job?.[kind === 'estimate' ? 'durationMin' : 'printMin']
-  useEffect(() => {
-    const el = dialog.current
-    el.showModal()
-    return () => el.close()
-  }, [])
   async function submit(e) {
     e.preventDefault()
     if (busy) return
@@ -627,128 +935,128 @@ function Editor({ job, kind, rates, api, close, saved, studio }) {
     }
   }
   return (
-    <dialog
-      ref={dialog}
-      className="mt-editor"
-      aria-label={label}
-      onCancel={(e) => {
-        e.preventDefault()
-        if (!busy) close()
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open && !busy) close()
       }}
     >
-      <form onSubmit={submit}>
-        <div className="mt-flex">
-          <div>
-            <h2>{label}</h2>
+      <DialogPopup className="mt-editor max-w-xl" closeProps={{ 'aria-label': '关闭', disabled: busy }}>
+        <Form onSubmit={submit} className="flex min-h-0 flex-col">
+          <DialogHeader className="pr-12">
+            <DialogTitle>{label}</DialogTitle>
             {job && !isRate && <JobNumber id={job.id} />}
-          </div>
-          <Button className="icon-btn" aria-label="关闭" disabled={busy} onClick={close}>
-            <X />
-          </Button>
-        </div>
-        <div className="mt-body stack">
-          {job && <strong>{job.title}</strong>}
-          {studio && (
-            <div className="mt-studio">
-              <p>
-                已带入 Studio 预估 {grams(studio.grams)} 和 {time(studio.durationMin)}
-                。核对后保存，不会登记实际消耗。
-              </p>
-              {current && (
+          </DialogHeader>
+          <DialogPanel className="grid min-w-0 gap-4">
+            {job && <strong>{job.title}</strong>}
+            {studio && (
+              <div className="mt-studio">
                 <p>
-                  原预估 {grams(current.grams)} · {time(current.machineMin)}。关闭可保留原记录。
+                  已带入 Studio 预估 {grams(studio.grams)} 和 {time(studio.durationMin)}
+                  。核对后保存，不会登记实际消耗。
                 </p>
-              )}
-              {numbers.materialCost != null && <p>已有耗材总价覆盖按重量估算，请核对或留空重算。</p>}
-            </div>
-          )}
-          <p>
-            {isRate
-              ? '新费率仅用于新记录。已有记录保留原费率，可逐条更新。'
-              : '留空表示未知，填 0 表示没有这项开销。填写耗材总价可覆盖按重量计算的金额。'}
-          </p>
-          <div className="mt-fields">
-            {Object.entries(fields).map(([k, name]) => (
-              <label className="field" key={k}>
-                {name}
-                <Input
-                  nativeInput
-                  min="0"
-                  max={k === 'wasteG' ? (numbers.grams ?? 1000000) : 1000000}
-                  type="number"
-                  inputMode="decimal"
-                  step="any"
-                  value={draft[k] ?? ''}
-                  onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
-                />
-              </label>
-            ))}
-          </div>
-          {isRate ? (
-            <label>
-              <input
-                type="checkbox"
-                checked={!!draft.shareEstimate}
-                onChange={(e) => setDraft({ ...draft, shareEstimate: e.target.checked })}
-              />{' '}
-              允许成员查看本人任务的预估总价
-            </label>
-          ) : (
-            <>
-              {measured != null && (
-                <Button className="btn sm" onClick={() => setDraft({ ...draft, machineMin: measured })}>
-                  用{kind === 'estimate' ? '预计时长' : '净打印时长'}填入机时 · {time(measured)}
-                </Button>
-              )}
-              <label className="field">
-                机主备注
-                <textarea
-                  rows="2"
-                  maxLength="500"
-                  value={draft.note ?? ''}
-                  onChange={(e) => setDraft({ ...draft, note: e.target.value })}
-                />
-              </label>
-              {current && (
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={!!draft.reprice}
-                    onChange={(e) => setDraft({ ...draft, reprice: e.target.checked })}
-                  />{' '}
-                  用最新费率重新核算这条记录
-                </label>
-              )}
-              <p>
-                {Object.entries(rateFields)
-                  .map(([k, name]) => name + ' ' + display(activeRates?.[k]))
-                  .join('　')}
-              </p>
-              {preview.missing.length > 0 && <p>{missing(preview)}未计入</p>}
-            </>
-          )}
-        </div>
-        <div>
-          {error && (
-            <p className="mt-error" role="alert">
-              {error}
-            </p>
-          )}
-          <div className="mt-flex">
-            <strong aria-live="polite">
+                {current && (
+                  <p>
+                    原预估 {grams(current.grams)} · {time(current.machineMin)}。关闭可保留原记录。
+                  </p>
+                )}
+                {numbers.materialCost != null && <p>已有耗材总价覆盖按重量估算，请核对或留空重算。</p>}
+              </div>
+            )}
+            <p>
               {isRate
-                ? ''
-                : kind === 'actual' && !hasMeasurement(numbers)
-                  ? '未填数值，保存后仍待补记'
-                  : label + ' ' + money(preview.total) + (preview.missing.length ? ' · 有缺项' : '')}
-            </strong>
-            <Button className="btn primary" type="submit" loading={busy}>
-              保存{label}
-            </Button>
-          </div>
-        </div>
-      </form>
-    </dialog>
+                ? '新费率仅用于新记录。已有记录保留原费率，可逐条更新。'
+                : '留空表示未知，填 0 表示没有这项开销。填写耗材总价可覆盖按重量计算的金额。'}
+            </p>
+            <div className="mt-fields">
+              {Object.entries(fields).map(([k, name]) => (
+                <Field key={k} name={k} className="min-w-0">
+                  <FieldLabel>{name}</FieldLabel>
+                  <Input
+                    min="0"
+                    max={k === 'wasteG' ? (numbers.grams ?? 1000000) : 1000000}
+                    type="number"
+                    inputMode="decimal"
+                    step="any"
+                    value={draft[k] ?? ''}
+                    onChange={(e) => setDraft({ ...draft, [k]: e.target.value })}
+                  />
+                  <FieldError />
+                </Field>
+              ))}
+            </div>
+            {isRate ? (
+              <Field>
+                <FieldLabel>
+                  <Checkbox
+                    checked={!!draft.shareEstimate}
+                    onCheckedChange={(checked) => setDraft({ ...draft, shareEstimate: checked })}
+                  />
+                  允许成员查看本人任务的预估总价
+                </FieldLabel>
+              </Field>
+            ) : (
+              <>
+                {measured != null && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setDraft({ ...draft, machineMin: measured })}
+                  >
+                    用{kind === 'estimate' ? '预计时长' : '净打印时长'}填入机时 · {time(measured)}
+                  </Button>
+                )}
+                <Field name="note">
+                  <FieldLabel>机主备注</FieldLabel>
+                  <Textarea
+                    rows="2"
+                    maxLength="500"
+                    value={draft.note ?? ''}
+                    onChange={(e) => setDraft({ ...draft, note: e.target.value })}
+                  />
+                </Field>
+                {current && (
+                  <Field>
+                    <FieldLabel>
+                      <Checkbox
+                        checked={!!draft.reprice}
+                        onCheckedChange={(checked) => setDraft({ ...draft, reprice: checked })}
+                      />
+                      用最新费率重新核算这条记录
+                    </FieldLabel>
+                  </Field>
+                )}
+                <p>
+                  {Object.entries(rateFields)
+                    .map(([k, name]) => name + ' ' + display(activeRates?.[k]))
+                    .join('　')}
+                </p>
+                {preview.missing.length > 0 && <p>{missing(preview)}未计入</p>}
+              </>
+            )}
+          </DialogPanel>
+          <DialogFooter className="!flex-col">
+            {error && (
+              <p className="mt-error" role="alert">
+                {error}
+              </p>
+            )}
+            <div className="mt-flex">
+              <strong aria-live="polite">
+                {isRate
+                  ? ''
+                  : kind === 'actual' && !hasMeasurement(numbers)
+                    ? '未填数值，保存后仍待补记'
+                    : label + ' ' + money(preview.total) + (preview.missing.length ? ' · 有缺项' : '')}
+              </strong>
+              <Button type="submit" loading={busy}>
+                保存{label}
+              </Button>
+            </div>
+          </DialogFooter>
+        </Form>
+      </DialogPopup>
+    </Dialog>
   )
 }
 
@@ -829,18 +1137,17 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
   }, [report, target, setInitial])
   if (!report)
     return (
-      <div className="row" role="status">
+      <div className="bui-theme flex items-center gap-3 py-8">
         {error ? (
           <>
             {error}
-            <Button className="btn" onClick={reload}>
+            <Button variant="outline" onClick={reload}>
               重试
             </Button>
           </>
         ) : (
           <>
-            <Spinner />
-            正在读取统计
+            <LoadingState label="正在读取统计" variant="Drive" />
           </>
         )}
       </div>
@@ -863,23 +1170,23 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
     setLimit(30)
   }
   return (
-    <div className="mt-page">
+    <div className="mt-page bui-theme">
       <div className="page-heading">
         <div>
           <h1>{admin ? '打印统计' : '我的打印统计'}</h1>
           <p>按北京时区的提交月份汇总。空缺值不计入合计。</p>
         </div>
         <div className="row">
-          <Button className="icon-btn" aria-label="刷新统计" title="刷新统计" onClick={reload}>
+          <Button variant="ghost" size="icon" aria-label="刷新统计" title="刷新统计" onClick={reload}>
             <RefreshCw />
           </Button>
           {admin && (
-            <Button className="btn" onClick={() => setEditing({ kind: 'rates' })}>
+            <Button variant="outline" onClick={() => setEditing({ kind: 'rates' })}>
               <SlidersHorizontal />
               费率
             </Button>
           )}
-          <Button className="btn" disabled={!rows.length} onClick={() => download(rows, admin, period)}>
+          <Button variant="outline" disabled={!rows.length} onClick={() => download(rows, admin, period)}>
             <Download />
             导出{period === 'all' ? '全部' : '当月'} CSV
           </Button>
@@ -888,29 +1195,39 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
       <div className="stack">
         <div className="mt-flex">
           <h2>概览</h2>
-          <select
-            aria-label="统计月份"
+          <Select
+            items={Object.fromEntries(
+              ['all', ...periods].map((k) => [k, k === 'all' ? '全部月份' : k.replace('-', ' 年 ') + ' 月']),
+            )}
             value={period}
-            onChange={(e) => {
-              setPeriod(e.target.value)
-              reset()
-              setExpanded(null)
+            onValueChange={(next) => {
+              if (next) {
+                setPeriod(next)
+                reset()
+                setExpanded(null)
+              }
             }}
           >
-            <option value="all">全部月份</option>
-            {periods.map((k) => (
-              <option key={k} value={k}>
-                {k.replace('-', ' 年 ')} 月
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="w-auto" aria-label="统计月份">
+              <CalendarDays />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectPopup>
+              <SelectItem value="all">全部月份</SelectItem>
+              {periods.map((k) => (
+                <SelectItem key={k} value={k}>
+                  {k.replace('-', ' 年 ')} 月
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
         </div>
         {rows.length ? (
           <>
             <Overview rows={rows} admin={admin} />
             <div className="mt-flex">
               <h2>
-                任务明细 <small>{filtered.length}</small>
+                任务明细 <ValuePill>{filtered.length}</ValuePill>
               </h2>
               <div className="mt-search">
                 <Input
@@ -923,77 +1240,68 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
                     setLimit(30)
                   }}
                 />
-                <select
-                  aria-label="筛选任务"
-                  value={filter}
-                  onChange={(e) => {
-                    setFilter(e.target.value)
-                    setLimit(30)
-                  }}
-                >
-                  <option value="all">全部任务</option>
-                  {admin && <option value="missing">待补记</option>}
-                  <option value="failed">失败任务</option>
-                  <option value="completed">已完成</option>
-                  {Object.entries(status)
-                    .filter(([id]) => !['failed', 'completed'].includes(id))
-                    .map(([id, name]) => (
-                      <option value={id} key={id}>
-                        {name}
-                      </option>
-                    ))}
-                </select>
               </div>
             </div>
-            <div className="panel">
-              {filtered.slice(0, limit).map((j) => (
-                <JobRow
-                  job={j}
-                  key={j.id}
-                  admin={admin}
-                  open={expanded === j.id}
-                  onClick={() => setExpanded(expanded === j.id ? null : j.id)}
-                  edit={(kind) => setEditing({ job: j, kind })}
-                />
-              ))}
-              {!filtered.length && (
-                <div className="mt-empty">
-                  没有符合条件的任务。
-                  <Button className="btn sm" onClick={reset}>
+            <FilterTable
+              rows={rows}
+              admin={admin}
+              filter={filter}
+              setFilter={(next) => {
+                setFilter(next)
+                setLimit(30)
+              }}
+            />
+            {filtered.length ? (
+              <RecordsTable
+                rows={filtered}
+                admin={admin}
+                limit={limit}
+                expanded={expanded}
+                setExpanded={setExpanded}
+                setEditing={setEditing}
+              />
+            ) : (
+              <EmptyState
+                icon={<SearchX />}
+                title="没有符合条件的任务"
+                action={
+                  <Button variant="outline" onClick={reset}>
                     重置筛选
                   </Button>
-                </div>
-              )}
-            </div>
+                }
+              />
+            )}
             {filtered.length > limit && (
-              <Button className="btn" onClick={() => setLimit(limit + 30)}>
+              <Button variant="outline" onClick={() => setLimit(limit + 30)}>
                 加载更多
               </Button>
             )}
           </>
         ) : (
-          <div className="panel mt-empty">
-            <ReceiptText size={30} />
-            <h3>这段时间还没有任务</h3>
-            <p>{jobs.length ? '可切换月份查看其他记录。' : '提交任务后，这里会按月汇总等待和打印时间。'}</p>
-            {!jobs.length && navigate && (
-              <div className="row">
-                {data?.catalog?.active?.support !== 'display' && (
-                  <Button className="btn primary" onClick={() => navigate('submit')}>
-                    上传模型
-                  </Button>
-                )}
-                <Button className="btn" onClick={() => navigate('chat')}>
-                  对话建模
+          <EmptyState
+            className="mt-blank"
+            icon={<ReceiptText />}
+            title="这段时间还没有任务"
+            text={jobs.length ? '可切换月份查看其他记录。' : '提交任务后，这里会按月汇总等待和打印时间。'}
+            action={
+              jobs.length ? (
+                <Button variant="outline" onClick={() => setPeriod('all')}>
+                  查看全部月份
                 </Button>
-              </div>
-            )}
-            {jobs.length > 0 && (
-              <Button className="btn sm" onClick={() => setPeriod('all')}>
-                查看全部月份
-              </Button>
-            )}
-          </div>
+              ) : (
+                navigate && (
+                  <>
+                    {data?.catalog?.active?.support !== 'display' && (
+                      <Button onClick={() => navigate('submit')}>上传模型</Button>
+                    )}
+                    <Button variant="outline" onClick={() => navigate('chat')}>
+                      对话建模
+                    </Button>
+                  </>
+                )
+              )
+            }
+          />
         )}
       </div>
       {editing && admin && (

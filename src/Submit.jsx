@@ -1,17 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  ArrowLeftRight,
   ArrowRight,
   Library,
-  Box,
   Check,
   ChevronDown,
   Clock3,
   Download,
   FileBox,
-  Globe,
-  LoaderCircle,
   LockKeyhole,
+  Globe,
   MapPin,
   MessageCircle,
   Package,
@@ -20,8 +17,44 @@ import {
   TriangleAlert,
   UploadCloud,
   X,
+  Grid2X2,
+  SlidersHorizontal,
+  Sparkles,
 } from 'lucide-react'
-import { SegmentedControl } from './ui/SegmentedControl'
+import { Button } from './upstream/coss/ui/button'
+import { Form } from './upstream/coss/ui/form'
+import { Field, FieldLabel, FieldError } from './upstream/coss/ui/field'
+import { Input } from './upstream/coss/ui/input'
+import { Textarea } from './upstream/coss/ui/textarea'
+import {
+  NumberField,
+  NumberFieldGroup,
+  NumberFieldInput,
+  NumberFieldIncrement,
+  NumberFieldDecrement,
+  NumberFieldScrubArea,
+} from './upstream/coss/ui/number-field'
+import { Slider } from './upstream/coss/ui/slider'
+import { Switch } from './upstream/coss/ui/switch'
+import { Tooltip, TooltipProvider, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
+import { Select, SelectItem, SelectTrigger, SelectValue, SelectPopup } from './upstream/coss/ui/select'
+import { SegmentedControl, SegmentedControlItem } from './upstream/coss/ui/segmented-control'
+import {
+  Dialog,
+  DialogTrigger,
+  DialogClose,
+  DialogPopup,
+  DialogTitle,
+  DialogDescription,
+  DialogHeader,
+  DialogPanel,
+  DialogFooter,
+} from './upstream/coss/ui/dialog'
+import { FileDropzone } from './upstream/arc/file-dropzone'
+import { StatusDot } from './upstream/arc/status-dot'
+import { EntityChip } from './upstream/beautiful/raw/components/atoms/EntityChip'
+import FineTuneCard from './upstream/beautiful/raw/components/primitives/FineTuneCard'
+import ApprovalCard from './upstream/beautiful/ApprovalCard'
 import ModelViewer from './ModelViewer'
 import {
   settingsFrom,
@@ -45,138 +78,211 @@ const size = (n) => (n >= 1048576 ? nfmt(n / 1048576) + ' MiB' : Math.ceil(n / 1
 const mass = (n) => (n >= 1000 ? nfmt(n / 1000) + ' kg' : nfmt(n) + ' g')
 const dimension = (model, scale) => model?.dimensions?.map((n) => (n * scale) / 100)
 const dimensionsText = (v) => v?.map(nfmt).join(' × ') + ' mm'
-// ScrubField adapted from https://www.beautifului.dev/#fine-tune-card
-// MIT © 2026 Shane Levine. See ui/LICENSE.beautiful-ui.
-function ScrubField({ label, value, min, max, step, unit, onChange }) {
-  const drag = useRef(null)
-  const adjust = (next) => onChange(Math.min(max, Math.max(min, Number(next.toFixed(4)))))
-  return (
-    <span
-      role="slider"
-      tabIndex={0}
-      title="左右拖动，或用方向键微调，按住 Shift 加快"
-      aria-label={label + '微调'}
-      aria-valuenow={value}
-      aria-valuemin={min}
-      aria-valuemax={max}
-      aria-valuetext={value + (unit || '')}
-      className="ps-scrub"
-      onPointerDown={(e) => {
-        if (!e.isPrimary || e.button !== 0 || e.currentTarget.closest('fieldset:disabled')) return
-        e.currentTarget.setPointerCapture(e.pointerId)
-        drag.current = { x: e.clientX, v: value, id: e.pointerId }
-      }}
-      onPointerMove={(e) => {
-        if (drag.current?.id !== e.pointerId) return
-        adjust(drag.current.v + Math.trunc((e.clientX - drag.current.x) / 5) * step)
-      }}
-      onLostPointerCapture={() => (drag.current = null)}
-      onKeyDown={(e) => {
-        if (e.currentTarget.closest('fieldset:disabled')) return
-        const mult = e.shiftKey ? 10 : 1
-        if (['ArrowUp', 'ArrowRight'].includes(e.key)) adjust(value + step * mult)
-        else if (['ArrowDown', 'ArrowLeft'].includes(e.key)) adjust(value - step * mult)
-        else if (e.key === 'Home') adjust(min)
-        else if (e.key === 'End') adjust(max)
-        else return
-        e.preventDefault()
-      }}
-    >
-      {label}
-      <ArrowLeftRight size={13} aria-hidden="true" />
-    </span>
-  )
-}
 
-function InputNumber({ text, unit, value, onChange, scrub, ...props }) {
+function InputNumber({ text, unit, value, onChange, step = 1, placeholder, optional = false, ...props }) {
+  const decimal = step === 'any' || step < 1
   return (
-    <div className="field ps-number">
-      {scrub && Number.isFinite(value) ? (
-        <ScrubField
-          label={text}
-          value={value}
-          step={scrub}
-          min={props.min}
-          max={props.max}
-          unit={unit}
-          onChange={onChange}
-        />
-      ) : (
-        text
-      )}
-      <span>
-        <input
-          type="number"
+    <NumberField
+      className="ps-number"
+      required={!optional}
+      value={value === '' ? null : value}
+      onValueChange={(v) => onChange(v ?? '')}
+      step={step}
+      smallStep={decimal ? 0.01 : 1}
+      largeStep={step === 0.01 ? 0.1 : 10}
+      format={{ useGrouping: false, maximumFractionDigits: decimal ? 4 : 0 }}
+      {...props}
+    >
+      <NumberFieldScrubArea label={text + (unit ? ' · ' + unit : '')} />
+      <NumberFieldGroup>
+        <NumberFieldDecrement aria-label={'减少' + text} />
+        <NumberFieldInput
+          inputMode={decimal ? 'decimal' : 'numeric'}
           aria-label={text}
-          inputMode="decimal"
-          value={value}
-          onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
-          {...props}
+          placeholder={placeholder}
         />
-        {unit && <small>{unit}</small>}
-      </span>
-    </div>
+        <NumberFieldIncrement aria-label={'增加' + text} />
+      </NumberFieldGroup>
+    </NumberField>
   )
 }
 function Toggle({ checked, onChange, children }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      className="ps-toggle"
-      onClick={() => onChange(!checked)}
-    >
+    <label className="ps-head ps-toggle">
       <span>{children}</span>
-      <i aria-hidden="true" />
-    </button>
+      <Switch aria-label={children} checked={checked} onCheckedChange={onChange} />
+    </label>
   )
 }
+
 function Simplify({ model, onReduce, working }) {
   const count = model.triangles
   const [target, setTarget] = useState(Math.max(4, Math.floor(count / 2)))
   if (!count || count <= 4) return null
   if (count > 200000)
-    return <p className="ps-caption">本地减面支持至多 20 万面的模型，请先在建模软件中简化。</p>
+    return (
+      <span className="ps-caption" title="超过 20 万面，需先在建模软件中简化。">
+        超过 20 万面
+      </span>
+    )
   const valid = Number.isInteger(target) && target >= 4 && target < count
   return (
-    <details className="ps-simplify">
-      <summary>调整面数</summary>
-      <div className="ps-reduce">
-        <label>
-          目标三角面数
-          <input
-            type="text"
-            inputMode="numeric"
-            value={target}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                if (valid) onReduce(target)
-              }
-            }}
-            onChange={(e) => {
-              const val = e.target.value.trim()
-              if (/^\d{0,6}$/.test(val)) setTarget(val === '' ? '' : Number(val))
-            }}
-          />
-        </label>
-        <button
-          type="button"
-          className="btn sm"
-          disabled={!valid || working}
-          onClick={() => onReduce(target)}
-        >
-          {working ? '正在减面…' : '生成减面副本'}
-        </button>
-      </div>
-      <p className="ps-caption">
-        {valid
-          ? '目标减少 ' + Math.floor((1 - target / count) * 100) + '%'
-          : '请输入 4 至 ' + (count - 1) + ' 的整数'}
-        。Blender 另存 STL，实际面数可能有差异。请复核薄壁和孔位。
+    <Dialog>
+      <DialogTrigger render={<Button size="sm" variant="outline" disabled={working} />}>
+        <SlidersHorizontal />
+        {working ? '正在减面…' : '调整面数'}
+      </DialogTrigger>
+      <DialogPopup className="ps-dialog">
+        <DialogHeader>
+          <DialogTitle>生成减面副本</DialogTitle>
+          <DialogDescription>
+            原稿有 {count.toLocaleString()} 个三角面。Blender 会另存 STL，请复核副本的薄壁和孔位。
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="ps-stack">
+            <InputNumber text="目标三角面数" value={target} min={4} max={count - 1} onChange={setTarget} />
+            {count > 5 && (
+              <Slider
+                min={4}
+                max={count - 1}
+                value={valid ? target : 4}
+                getAriaLabel={() => '调整目标面数'}
+                onValueChange={setTarget}
+              />
+            )}
+            <span className="ps-caption">
+              {valid
+                ? '预计减少 ' + nfmt(100 - (target / count) * 100) + '%，实际面数可能略有差异。'
+                : '请输入 4 至 ' + (count - 1) + ' 的整数。'}
+            </span>
+          </div>
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button variant="ghost" />}>取消</DialogClose>
+          <DialogClose
+            render={<Button disabled={!valid || working} />}
+            onClick={() => valid && onReduce(target)}
+          >
+            生成副本
+          </DialogClose>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+function QuickSetup({ settings, change }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger render={<Button size="sm" variant="outline" />}>
+        <Sparkles />
+        帮我选参数
+      </DialogTrigger>
+      <DialogPopup className="ps-dialog">
+        <DialogHeader>
+          <DialogTitle>选择打印偏好</DialogTitle>
+          <DialogDescription>只调整草稿中的层高、墙层数和填充率。层高会按喷嘴口径限制。</DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          <div className="bui-theme ps-guided">
+            <ApprovalCard
+              questions={[
+                {
+                  q: '更看重哪个方面？',
+                  type: 'radio',
+                  options: ['细节优先 · 层高 0.12 mm', '日常均衡 · 层高 0.20 mm', '快速打样 · 层高 0.28 mm'],
+                },
+                {
+                  q: '零件的主要用途是什么？',
+                  type: 'radio',
+                  options: [
+                    '外观样件 · 2 层墙，10% 填充',
+                    '日常收纳 · 3 层墙，15% 填充',
+                    '功能原型 · 4 层墙，25% 填充',
+                  ],
+                },
+              ]}
+              labels={{
+                skip: '跳过',
+                continue: '下一步',
+                send: '应用到草稿',
+                sentMessage: '已应用',
+                customPlaceholder: '',
+              }}
+              onSubmitted={(answers) => {
+                const layer = [0.12, 0.2, 0.28][answers[0]?.[0]]
+                const structure = [
+                  { walls: 2, infill: 10 },
+                  { walls: 3, infill: 15 },
+                  { walls: 4, infill: 25 },
+                ][answers[1]?.[0]]
+                change({
+                  ...structure,
+                  ...(layer
+                    ? { layerHeight: Math.min(layer, Number((0.8 * settings.nozzle).toFixed(2))) }
+                    : {}),
+                })
+                setOpen(false)
+              }}
+            />
+          </div>
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+const layouts = ['横排', '纵排', '网格']
+const directions = ['保持朝向', '旋转 90°']
+function BatchEstimate({ dims, volume, copies }) {
+  const [layout, setLayout] = useState({ segment: 0, values: { gap: 5, edge: 10 }, type: directions[0] })
+  const {
+    segment,
+    values: { gap, edge },
+    type,
+  } = layout
+  const [x, y, z] = dims
+  const slots = (span, width) => Math.max(0, Math.floor((span - edge * 2 + gap) / (width + gap)))
+  const across = slots(volume[0], type === directions[0] ? x : y)
+  const down = slots(volume[1], type === directions[0] ? y : x)
+  const perPlate =
+    z > volume[2]
+      ? 0
+      : (segment === 1 ? Math.min(1, across) : across) * (segment === 0 ? Math.min(1, down) : down)
+  return (
+    <div className="ps-batch bui-theme">
+      <FineTuneCard
+        fields={[
+          { key: 'gap', label: '间距', value: 5, min: 1, max: 100, suffix: 'mm' },
+          { key: 'edge', label: '留边', value: 10, min: 0, max: 100, suffix: 'mm' },
+        ]}
+        options={directions}
+        labels={{
+          title: '排版试算',
+          layout: '横排、纵排或网格',
+          type: '平面朝向',
+          placeholder: directions[0],
+          adjust: '拖动微调',
+          edited: '已调整',
+        }}
+        // The upstream scrub callback can run inside a functional state update.
+        onChange={(state) => queueMicrotask(() => setLayout(state))}
+      />
+      <p aria-live="polite">
+        {layouts[segment]} ·{' '}
+        {perPlate
+          ? '每盘最多 ' +
+            perPlate +
+            ' 件，' +
+            copies +
+            ' 件至少需要 ' +
+            Math.ceil(copies / perPlate) +
+            ' 盘。'
+          : '当前留边或朝向放不下单件。'}
       </p>
-    </details>
+      <p className="ps-caption">按包围盒估算，未扣除禁区、裙边与冲刷塔。仅供规划，实际排版由切片决定。</p>
+    </div>
   )
 }
 
@@ -197,190 +303,201 @@ function FileArea({
   original,
   restore,
   openLibrary,
+  replace,
+  setReplace,
 }) {
-  const file = useRef(null)
   const [previewId, setPreviewId] = useState('')
   const palette = selected.filter(Boolean)
-  const swatch = palette.find((x) => x.id === previewId) || palette[0]
+  const swatch = palette.find((m) => m.id === previewId) || palette[0]
   const limit = Math.floor(maxScale(model, active) * 100) / 100
-  const [drag, setDrag] = useState(false)
   const dims = scale > 0 ? dimension(model, scale) : null
   const oversize = dims?.some((d, i) => d > active.volume[i])
   const tooLarge = scale > maxScale(model, active) + 1e-7
-  function handleFiles(files) {
-    if (files?.length) upload(files)
-  }
+  const entries = models.map((m) => ({ value: m.id, label: m.name }))
   return (
-    <div className="panel ps-file">
-      <div className="ps-head">
-        <h2>模型文件</h2>
+    <div className="ps-file">
+      <div className="ps-head ps-filetop">
+        <h2>{replace ? '更换模型' : model ? '模型预览' : '添加模型'}</h2>
         {model && (
-          <button type="button" className="btn sm" onClick={() => file.current.click()} disabled={uploading}>
-            <UploadCloud />
-            更换文件
-          </button>
+          <Button size="sm" variant="ghost" disabled={uploading} onClick={() => setReplace((v) => !v)}>
+            {replace ? (
+              <>
+                <X />
+                取消更换
+              </>
+            ) : (
+              <>
+                <UploadCloud />
+                更换文件
+              </>
+            )}
+          </Button>
         )}
       </div>
-      <p className="ps-caption">
-        {active.model} · 成型空间 {dimensionsText(active.volume)}
-      </p>
-      <input
-        hidden
-        ref={file}
-        type="file"
-        accept=".stl,.obj,.3mf"
-        onChange={(e) => {
-          handleFiles(e.target.files)
-          e.target.value = ''
-        }}
-      />
-      <div
-        className={'ps-stage' + (drag ? ' is-drag' : '')}
-        onDragOver={(e) => {
-          e.preventDefault()
-          setDrag(true)
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget)) setDrag(false)
-        }}
-        onDrop={(e) => {
-          e.preventDefault()
-          setDrag(false)
-          handleFiles(e.dataTransfer.files)
-        }}
-      >
-        {uploading ? (
-          <div className="ps-drop" role="status">
-            <LoaderCircle className="pv-spin" />
-            <strong>正在上传并检查模型…</strong>
-          </div>
-        ) : model ? (
-          <ModelViewer model={model} color={swatch?.hex} volume={active.volume} scale={scale} />
-        ) : (
-          <button className="ps-drop" type="button" onClick={() => file.current.click()}>
-            <span className="ps-box">
-              <Box />
-              <i>
-                <Plus />
-              </i>
-            </span>
-            <strong>{drag ? '松开即可上传' : '将模型拖到这里'}</strong>
-            <span>STL、OBJ 或 3MF · 单文件 ≤ 80 MiB</span>
-            <span className="btn">
-              <UploadCloud />
-              选择文件
-            </span>
-          </button>
-        )}
-      </div>
-      {fileError && (
-        <div role="alert" className="ps-warn">
-          <TriangleAlert />
-          {fileError}
-        </div>
-      )}
-      {model ? (
-        <>
-          {swatch && (
-            <div className="ps-swatches" role="group" aria-label="预览选色">
-              <span className="ps-caption">预览 · {label(swatch)}</span>
-              <div>
-                {palette.map((m) => (
-                  <button
-                    type="button"
-                    key={m.id}
-                    aria-label={'预览 ' + label(m)}
-                    title={label(m)}
-                    aria-pressed={m.id === swatch.id}
-                    onClick={() => setPreviewId(m.id)}
-                  >
-                    <i className="ps-dot" style={{ backgroundColor: m.hex }} />
-                  </button>
-                ))}
-              </div>
+      {!model || replace || uploading ? (
+        <div className="ps-uploader" aria-busy={uploading}>
+          {uploading ? (
+            <div role="status" className="ps-loading">
+              <StatusDot
+                status="busy"
+                pulse
+                tone="info"
+                shape="dot"
+                label="正在上传并检查几何结构"
+                showLabel
+              />
             </div>
+          ) : (
+            <FileDropzone
+              accept=".stl,.obj,.3mf"
+              multiple={false}
+              maxFiles={1}
+              maxSize={80 * 1024 * 1024}
+              label="选择文件，或拖到这里"
+              description="STL、OBJ 或纯几何 3MF"
+              note="单个文件不超过 80 MiB"
+              dropLabel="松开即可上传"
+              onFilesChange={(files) => {
+                if (files.length && files[0].size <= 80 * 1024 * 1024) upload(files)
+              }}
+            />
           )}
+          <p className="ps-caption">只有你和机主可下载模型。请勿上传含设备指令的切片文件。</p>
+        </div>
+      ) : (
+        <>
+          <div
+            className="ps-stage"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault()
+              upload(e.dataTransfer.files)
+            }}
+          >
+            <ModelViewer model={model} color={swatch?.hex} volume={active.volume} scale={scale} />
+          </div>
           <div className="ps-info">
-            <FileBox />
+            <FileBox size={18} />
             <div>
               <strong title={model.name}>{model.name}</strong>
-              <small>
+              <span className="ps-caption">
                 {size(model.size)} · {model.triangles?.toLocaleString()} 面
-              </small>
+              </span>
             </div>
-            <a
-              className="icon-btn"
-              href={'/api/models/' + encodeURIComponent(model.id) + '/download'}
-              download={model.name}
-              aria-label="下载原始模型"
-              title="下载原始模型"
+            <Button
+              size="icon"
+              variant="ghost"
+              render={
+                <a
+                  href={'/api/models/' + encodeURIComponent(model.id) + '/download'}
+                  download={model.name}
+                  aria-label="下载原始模型"
+                  title="下载原始模型"
+                />
+              }
             >
               <Download />
-            </a>
+            </Button>
+            <Simplify key={model.id} model={model} onReduce={onReduce} working={working} />
           </div>
           {dims && (
-            <div className="ps-size">
-              <span>单件尺寸 · {scale}%</span>
+            <div className="ps-head ps-size">
+              <span className="ps-caption">单件尺寸 · {scale}%</span>
               <strong>{dimensionsText(dims)}</strong>
             </div>
           )}
-          {oversize && !tooLarge && (
-            <div className="ps-warn">
-              <TriangleAlert />
-              当前朝向超出 {dimensionsText(active.volume)}，请在切片时转向摆放。
+          {swatch && (
+            <div className="ps-swatches" role="group" aria-label="预览选色">
+              <span className="ps-caption">预览色</span>
+              {palette.map((m) => (
+                <Button
+                  key={m.id}
+                  size="sm"
+                  variant="ghost"
+                  aria-label={'预览 ' + label(m)}
+                  aria-pressed={m.id === swatch.id}
+                  onClick={() => setPreviewId(m.id)}
+                >
+                  <EntityChip name={m.color} color={m.hex} monogram="" />
+                </Button>
+              ))}
             </div>
+          )}
+          {oversize && !tooLarge && (
+            <p className="ps-warn">
+              <TriangleAlert />
+              当前朝向超出成型空间，请在切片时转向摆放。
+            </p>
           )}
           {tooLarge && limit >= 1 && (
-            <button className="btn sm" type="button" onClick={() => change({ scale: limit })}>
+            <Button variant="outline" onClick={() => change({ scale: limit })}>
               缩至单件上限 {limit}%
-            </button>
+            </Button>
           )}
-          <p className="ps-caption">单色试览，旋转只改变视角。实际摆放、分色与支撑以切片为准。</p>
           {original && (
-            <div className="ps-restored">
-              <span>已从 {original.triangles.toLocaleString()} 面生成副本</span>
-              <button className="ps-text" type="button" onClick={restore}>
+            <div className="ps-head">
+              <span className="ps-caption">已从 {original.triangles.toLocaleString()} 面生成副本</span>
+              <Button size="sm" variant="ghost" onClick={restore}>
                 切回原稿
-              </button>
+              </Button>
             </div>
           )}
-          <Simplify key={model.id} model={model} onReduce={onReduce} working={working} />
+          <p className="ps-caption">单色预览，旋转只改变视角。摆放、分色和支撑以切片为准。</p>
         </>
-      ) : (
-        <p className="ps-caption">上传后仅你和机主可以下载文件。请勿上传带设备指令的切片文件。</p>
+      )}
+      {fileError && (
+        <p role="alert" className="ps-warn">
+          <TriangleAlert />
+          {fileError}
+        </p>
       )}
       {models.length > 0 && (
-        <label className="field">
-          从我的模型中选择
-          <select
-            value={model?.id || ''}
-            onChange={(e) => choose(models.find((m) => m.id === e.target.value) || null)}
+        <div className="ps-library">
+          <Select
+            items={entries}
+            value={model?.id || null}
+            onValueChange={(id) => choose(models.find((m) => m.id === id) || null)}
             disabled={uploading}
           >
-            <option value="">选择已上传的文件</option>
-            {models.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name} · {size(m.size)} · {m.id.slice(0, 6)}
-              </option>
-            ))}
-          </select>
-        </label>
+            <SelectTrigger aria-label="从我的模型中选择">
+              <SelectValue placeholder="选择已上传的模型" />
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false}>
+              {models.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  <span className="ps-model-option">
+                    {m.name} · {size(m.size)} · {m.id.slice(0, 6)}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          <Dialog>
+            <DialogTrigger render={<Button variant="ghost" disabled={uploading} />}>
+              <Library />
+              模型库
+            </DialogTrigger>
+            <DialogPopup className="ps-dialog overflow-y-auto overscroll-contain">
+              <DialogHeader>
+                <DialogTitle>前往模型库？</DialogTitle>
+                <DialogDescription>当前的打印草稿会重置，已上传的文件仍保存在模型库。</DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <DialogClose render={<Button variant="ghost" />}>继续编辑</DialogClose>
+                <Button onClick={openLibrary}>前往模型库</Button>
+              </DialogFooter>
+            </DialogPopup>
+          </Dialog>
+        </div>
       )}
-      {models.length > 0 && (
-        <button type="button" className="ps-text" disabled={uploading} onClick={openLibrary}>
-          <Library />
-          浏览完整模型库
-        </button>
-      )}
-      <button type="button" className="ps-link" onClick={chat} disabled={uploading}>
+      <Button className="ps-chat" size="lg" variant="outline" disabled={uploading || replace} onClick={chat}>
         <MessageCircle />
-        {model ? '带着模型和参数去对话' : '打开对话，描述想打印的东西'}
+        {model ? '带着模型和参数去对话' : '描述想打印的东西'}
         <ArrowRight />
-      </button>
+      </Button>
     </div>
   )
 }
-
 function Materials({ active, list, selected, ids, choose, manualSlots, connected }) {
   const [expanded, setExpanded] = useState(false)
   const fits = (m) => active.slotDiameters.includes(m.diameter)
@@ -400,7 +517,14 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
       {!connected ? (
         <p className="ps-warn">库存未连接，暂时不能排队。</p>
       ) : !list.length ? (
-        <p>暂时没有可用材料。</p>
+        <div className="ps-head">
+          <p>暂时没有可用材料。</p>
+          {!!ids.length && (
+            <Button variant="outline" size="sm" onClick={() => choose([])}>
+              移除已失效材料
+            </Button>
+          )}
+        </div>
       ) : (
         <>
           {groupNames.map((name) => (
@@ -421,19 +545,25 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
                       .filter(Boolean)
                       .join(' · ')
                     return (
-                      <button
-                        type="button"
-                        key={m.id}
-                        title={title}
-                        aria-label={title}
-                        aria-pressed={ids.includes(m.id)}
-                        disabled={disabled(m)}
-                        onClick={() => toggle(m.id)}
-                      >
-                        <i className="ps-dot" style={{ backgroundColor: m.hex }} />
-                        {ids.includes(m.id) && <b>{ids.indexOf(m.id) + 1}</b>}
-                        {!!m.loaded?.length && <em />}
-                      </button>
+                      <Tooltip key={m.id}>
+                        <TooltipTrigger
+                          render={
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              aria-label={title}
+                              aria-pressed={ids.includes(m.id)}
+                              disabled={disabled(m)}
+                              onClick={() => toggle(m.id)}
+                            />
+                          }
+                        >
+                          <i className="ps-dot" style={{ backgroundColor: m.hex }} />
+                          {ids.includes(m.id) && <b>{ids.indexOf(m.id) + 1}</b>}
+                          {!!m.loaded?.length && <em />}
+                        </TooltipTrigger>
+                        <TooltipPopup>{title}</TooltipPopup>
+                      </Tooltip>
                     )
                   })}
               </div>
@@ -441,15 +571,16 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
           ))}
           <div className="ps-head">
             <span className="ps-caption">可多选 · 绿点表示实机已上盘</span>
-            <button
-              className="ps-text"
+            <Button
+              variant="ghost"
+              size="sm"
               type="button"
               aria-expanded={expanded}
               onClick={() => setExpanded((v) => !v)}
             >
               {expanded ? '收起明细' : '按名称选择'}
               <ChevronDown />
-            </button>
+            </Button>
           </div>
           {(expanded || ids.length > 0) && (
             <div className="ps-options">
@@ -457,15 +588,16 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
                 if (!m) {
                   const key = expanded ? ids.filter((id, j) => !selected[j])[i - ordered.length] : ids[i]
                   return (
-                    <button key={key} type="button" onClick={() => toggle(key)}>
+                    <Button variant="ghost" key={key} type="button" onClick={() => toggle(key)}>
                       移除已失效材料
                       <X />
-                    </button>
+                    </Button>
                   )
                 }
                 const manual = manualSlots.filter((s) => s.materialId === m.id).map((s) => s.slot)
                 return (
-                  <button
+                  <Button
+                    variant="ghost"
                     key={m.id}
                     type="button"
                     disabled={disabled(m)}
@@ -487,7 +619,7 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
                     </span>
                     <span>{mass(m.grams)}</span>
                     {ids.includes(m.id) ? expanded ? <Check /> : <X /> : <Plus />}
-                  </button>
+                  </Button>
                 )
               })}
             </div>
@@ -501,6 +633,156 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
   )
 }
 
+function Parameters({ active, isH3c, model, settings, change }) {
+  const { nozzle, layerHeight, infill, scale, copies, walls } = settings
+  const dims = scale > 0 ? dimension(model, scale) : null
+  const nozzles = active.nozzles.map((n) => ({
+    value: n,
+    label: n + ' mm' + (isH3c && n === 0.4 ? ' · 标配' : ''),
+  }))
+  const maxLayer = Math.min(0.48, +(0.8 * nozzle).toFixed(2))
+  return (
+    <section>
+      <div className="ps-head">
+        <h2>打印参数</h2>
+        <div className="ps-tools">
+          <QuickSetup settings={settings} change={change} />
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="恢复默认"
+                  onClick={() =>
+                    change(settingsFrom({ materialIds: settings.materialIds, notes: settings.notes }, active))
+                  }
+                />
+              }
+            >
+              <RotateCcw />
+            </TooltipTrigger>
+            <TooltipPopup>恢复默认参数</TooltipPopup>
+          </Tooltip>
+        </div>
+      </div>
+      <div className="ps-presets">
+        <span className="ps-caption">常用层高 · mm</span>
+        <SegmentedControl role="group" aria-label="常用层高" className="ps-heights">
+          {[0.08, 0.12, 0.16, 0.2, 0.28]
+            .filter((n) => n <= maxLayer)
+            .map((n) => (
+              <SegmentedControlItem
+                key={n}
+                data-pressed={layerHeight === n ? '' : undefined}
+                aria-pressed={layerHeight === n}
+                aria-label={'层高 ' + n + ' mm'}
+                onClick={() => change({ layerHeight: n })}
+              >
+                {n.toFixed(2)}
+              </SegmentedControlItem>
+            ))}
+        </SegmentedControl>
+      </div>
+      <div className="ps-grid">
+        <Field>
+          <FieldLabel>喷嘴直径</FieldLabel>
+          <Select
+            items={nozzles}
+            value={active.nozzles.includes(nozzle) ? nozzle : null}
+            onValueChange={(n) =>
+              change({ nozzle: n, layerHeight: Math.min(layerHeight || 0.2, Number((n * 0.8).toFixed(2))) })
+            }
+          >
+            <SelectTrigger aria-label="喷嘴直径">
+              <SelectValue placeholder="请重新选择" />
+            </SelectTrigger>
+            <SelectPopup>
+              {nozzles.map((n) => (
+                <SelectItem key={n.value} value={n.value}>
+                  {n.label}
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        </Field>
+        <InputNumber
+          text="层高"
+          unit="mm"
+          value={layerHeight}
+          min={0.04}
+          max={maxLayer}
+          step={0.01}
+          onChange={(layerHeight) => change({ layerHeight })}
+        />
+        <InputNumber
+          text="填充"
+          unit="%"
+          min={0}
+          max={100}
+          step="any"
+          value={infill}
+          onChange={(infill) => change({ infill })}
+        />
+        <InputNumber
+          text="墙层数"
+          unit="层"
+          min={1}
+          max={20}
+          value={walls}
+          onChange={(walls) => change({ walls })}
+        />
+        <InputNumber
+          text="缩放比例"
+          unit="%"
+          min={1}
+          max={1000}
+          step="any"
+          value={scale}
+          onChange={(scale) => change({ scale })}
+        />
+        <InputNumber
+          text="打印数量"
+          unit="件"
+          min={1}
+          max={100}
+          value={copies}
+          onChange={(copies) => change({ copies })}
+        />
+      </div>
+      <Toggle checked={settings.supports} onChange={(supports) => change({ supports })}>
+        添加支撑
+      </Toggle>
+      <p className="ps-caption">
+        拖动数字上方的标签微调。
+        {dims?.[2] > 0 && layerHeight > 0
+          ? '当前朝向约 ' + Math.ceil(dims[2] / layerHeight).toLocaleString() + ' 层，未计首层和变层高。'
+          : ''}
+        {settings.supports ? ' 支撑位置由机主切片复核。' : ''}
+      </p>
+      {isH3c && nozzle !== 0.4 && <p className="ps-caption">非标配口径，提交后需机主核对可用喷嘴。</p>}
+      {copies > 1 && dims?.every((n) => n > 0) && (
+        <Dialog>
+          <DialogTrigger render={<Button variant="outline" />}>
+            <Grid2X2 />
+            试算 {copies} 件要几盘
+          </DialogTrigger>
+          <DialogPopup className="ps-dialog">
+            <DialogHeader>
+              <DialogTitle>多件排版</DialogTitle>
+              <DialogDescription>
+                单件 {dimensionsText(dims)}，共 {copies} 件。
+              </DialogDescription>
+            </DialogHeader>
+            <DialogPanel>
+              <BatchEstimate dims={dims} volume={active.volume} copies={copies} />
+            </DialogPanel>
+          </DialogPopup>
+        </Dialog>
+      )}
+    </section>
+  )
+}
 export default function Submit({ data, api, refresh, navigate, notify, initial, setInitial }) {
   const active = data.catalog?.active || h3c
   const isH3c = active.id === 'h3c' && active.support === 'h3c'
@@ -514,6 +796,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     ...initial?.draft,
   }))
   const [original, setOriginal] = useState(null)
+  const [replace, setReplace] = useState(false)
   const [fileError, setFileError] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -524,8 +807,27 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
   const selected = settings.materialIds.map((id) => materials.find((m) => m.id === id))
   const list = data.models || []
   const models = model && !list.some((m) => m.id === model.id) ? [model, ...list] : list
-  const warning =
-    active.support === 'display'
+  const invalidNumbers = [
+    [settings.layerHeight, 0.04, 0.48, '层高'],
+    [settings.infill, 0, 100, '填充率'],
+    [settings.scale, 1, 1000, '缩放比例'],
+    [settings.copies, 1, 100, '打印数量', true],
+    [settings.walls, 1, 20, '墙层数', true],
+    [draft.durationMin, 1, 43200, '切片预估时长', true],
+  ].find(
+    ([value, min, max, , integer]) =>
+      value !== '' &&
+      (!Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))),
+  )
+  const warning = invalidNumbers
+    ? invalidNumbers[3] +
+      '须在 ' +
+      invalidNumbers[1] +
+      ' 至 ' +
+      invalidNumbers[2] +
+      ' 之间' +
+      (invalidNumbers[4] ? '，请填写整数。' : '。')
+    : active.support === 'display'
       ? '当前机型仅供展示，暂不接受打印任务。'
       : fitWarning(model, settings, active) || materialWarning(selected, settings, active)
   const device = data.printer?.connected ? data.printer.state : 'offline'
@@ -566,6 +868,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     setFileError('')
     setOriginal(null)
     setModel(m)
+    setReplace(false)
     edit({ title: basename(m), durationMin: '' })
   }
   const chat = () => {
@@ -631,15 +934,8 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
   }
   async function submit(event) {
     event.preventDefault()
-    if (lock.current) return
-    const msg = !model
-      ? '请先选择模型。'
-      : !draft.title.trim()
-        ? '请填写任务名称。'
-        : !selected.length
-          ? '请先选择至少一种材料。'
-          : warning
-    if (msg) return setError(msg)
+    if (lock.current || hint || !data.connected) return
+    if (warning) return setError(warning)
     lock.current = true
     setBusy('submit')
     setError('')
@@ -652,7 +948,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
       ...(draft.durationMin ? { durationMin: draft.durationMin } : {}),
     }
     try {
-      const fingerprint = JSON.stringify(body)
+      const fingerprint = JSON.stringify([active.id, body])
       if (key.current.fingerprint !== fingerprint) key.current = { fingerprint, id: crypto.randomUUID() }
       await api('/api/jobs', {
         method: 'POST',
@@ -672,317 +968,209 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     }
     await refresh().catch(() => notify('排队成功，队列刷新失败，请稍后刷新。', 'error'))
   }
+
+  const incomplete = [
+    settings.layerHeight,
+    settings.infill,
+    settings.scale,
+    settings.walls,
+    settings.copies,
+  ].some((n) => !Number.isFinite(n))
+  const hint =
+    busy === 'upload'
+      ? '正在上传模型…'
+      : replace
+        ? '请完成或取消更换文件'
+        : !model
+          ? '先上传或选择一个模型'
+          : !selected.length
+            ? '请选择至少一种材料'
+            : incomplete
+              ? '请补全打印参数'
+              : !draft.title.trim()
+                ? '请填写任务名称'
+                : ''
   return (
-    <div className="ps-page">
-      <div className="page-heading">
-        <h1>提交打印</h1>
-        <span className="pill">
-          <Clock3 />
-          {queueLabel}
-        </span>
-      </div>
-      <form onSubmit={submit}>
-        <fieldset disabled={busy === 'submit' || busy === 'reduce'} className="ps-columns">
-          <div className="ps-left">
-            <FileArea
-              active={active}
-              fileError={fileError}
-              model={model}
-              models={models}
-              uploading={busy === 'upload'}
-              choose={choose}
-              upload={upload}
-              scale={settings.scale}
-              selected={selected}
-              change={change}
-              original={original}
-              working={busy === 'reduce'}
-              onReduce={reduceMesh}
-              restore={() => {
-                setModel(original)
-                setOriginal(null)
-                edit({ durationMin: '' })
-                setFileError('')
-              }}
-              openLibrary={() => {
-                if (window.confirm('前往模型库会重置当前打印草稿。继续吗？')) {
+    <TooltipProvider delay={250}>
+      <div className="ps-page">
+        <header className="ps-heading">
+          <div>
+            <h1>提交打印</h1>
+            <p className="ps-caption">
+              {active.model} · 成型空间 {dimensionsText(active.volume)}
+            </p>
+          </div>
+          <div className="ps-clock">
+            <Clock3 size={15} />
+            {queueLabel}
+          </div>
+        </header>
+        <Form onSubmit={submit}>
+          <fieldset disabled={busy === 'submit' || busy === 'reduce'} className="ps-columns">
+            <div className="ps-left">
+              <FileArea
+                active={active}
+                replace={replace}
+                setReplace={setReplace}
+                fileError={fileError}
+                model={model}
+                models={models}
+                uploading={busy === 'upload'}
+                choose={choose}
+                upload={upload}
+                scale={settings.scale}
+                selected={selected}
+                change={change}
+                original={original}
+                working={busy === 'reduce'}
+                onReduce={reduceMesh}
+                restore={() => {
+                  setModel(original)
+                  setOriginal(null)
+                  edit({ durationMin: '' })
+                  setFileError('')
+                }}
+                openLibrary={() => {
                   setInitial({})
                   navigate('models')
-                }
-              }}
-              chat={chat}
-            />
-          </div>
-          <div className="ps-right">
-            <section className="panel">
-              <Materials
-                active={active}
-                list={materials}
-                selected={selected}
-                ids={settings.materialIds}
-                choose={(materialIds) => change({ materialIds })}
-                manualSlots={data.manualSlots || []}
-                connected={data.connected}
+                }}
+                chat={chat}
               />
-              <hr />
-              <div className="ps-head">
-                <h2>打印参数</h2>
-                <button
-                  type="button"
-                  className="ps-text"
-                  onClick={() =>
-                    change(settingsFrom({ materialIds: settings.materialIds, notes: settings.notes }, active))
-                  }
-                >
-                  <RotateCcw />
-                  恢复默认
-                </button>
-              </div>
-              <div className="ps-head">
-                <span className="ps-caption">常用层高 · mm</span>
-                <SegmentedControl
-                  label="常用层高"
-                  options={[0.08, 0.12, 0.16, 0.2, 0.28]
-                    .filter((n) => n <= settings.nozzle * 0.8 + 1e-6)
-                    .map(String)}
-                  value={String(settings.layerHeight)}
-                  onChange={(v) => change({ layerHeight: +v })}
-                  className="ps-heights"
+            </div>
+            <div className="ps-right" inert={busy === 'submit' || busy === 'reduce'}>
+              <section>
+                <Materials
+                  active={active}
+                  list={materials}
+                  selected={selected}
+                  ids={settings.materialIds}
+                  choose={(materialIds) => change({ materialIds })}
+                  manualSlots={data.manualSlots || []}
+                  connected={data.connected}
                 />
-              </div>
-              <div className="ps-grid">
-                <label className="field">
-                  喷嘴直径
-                  <select
-                    value={settings.nozzle}
-                    onChange={(e) => {
-                      const nozzle = +e.target.value
-                      change({
-                        nozzle,
-                        layerHeight: Math.min(settings.layerHeight || 0.2, Number((nozzle * 0.8).toFixed(2))),
-                      })
-                    }}
-                  >
-                    {!active.nozzles.includes(settings.nozzle) && (
-                      <option value={settings.nozzle} disabled>
-                        请重新选择
-                      </option>
+              </section>
+              <Parameters active={active} isH3c={isH3c} model={model} settings={settings} change={change} />
+              <section>
+                <div className="ps-head">
+                  <h2>任务信息</h2>
+                  <span className="ps-caption">
+                    {draft.private ? (
+                      <>
+                        <LockKeyhole size={14} /> 私密
+                      </>
+                    ) : (
+                      <>
+                        <Globe size={14} /> 成员可见
+                      </>
                     )}
-                    {active.nozzles.map((n) => (
-                      <option key={n} value={n}>
-                        {n} mm{isH3c && n === 0.4 ? ' · 标配' : ''}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <InputNumber
-                  text="层高"
-                  scrub={0.01}
-                  unit="mm"
-                  value={settings.layerHeight}
-                  min={0.04}
-                  max={Math.min(0.48, +(0.8 * settings.nozzle).toFixed(2))}
-                  step="any"
-                  required
-                  onChange={(layerHeight) => change({ layerHeight })}
-                />
-                <InputNumber
-                  text="填充"
-                  scrub={1}
-                  unit="%"
-                  min={0}
-                  max={100}
-                  step="any"
-                  required
-                  value={settings.infill}
-                  onChange={(infill) => change({ infill })}
-                />
-                <InputNumber
-                  text="墙层数"
-                  scrub={1}
-                  unit="层"
-                  min={1}
-                  max={20}
-                  required
-                  value={settings.walls}
-                  onChange={(walls) => change({ walls })}
-                />
-                <InputNumber
-                  text="缩放比例"
-                  scrub={1}
-                  unit="%"
-                  min={1}
-                  max={1000}
-                  step="any"
-                  required
-                  value={settings.scale}
-                  onChange={(scale) => change({ scale })}
-                />
-                <InputNumber
-                  text="打印数量"
-                  scrub={1}
-                  unit="件"
-                  min={1}
-                  max={100}
-                  required
-                  value={settings.copies}
-                  onChange={(copies) => change({ copies })}
-                />
-              </div>
-              <Toggle checked={settings.supports} onChange={(supports) => change({ supports })}>
-                添加支撑
-              </Toggle>
-              <p className="ps-caption">
-                拖动数字上方的标签微调。
-                {model?.dimensions?.[2] > 0 && settings.layerHeight > 0 && settings.scale > 0
-                  ? '按当前朝向约 ' +
-                    Math.ceil(
-                      (model.dimensions[2] * settings.scale) / 100 / settings.layerHeight,
-                    ).toLocaleString() +
-                    ' 层，未计首层和变层高。'
-                  : ''}
-                {settings.supports ? ' 支撑位置由机主切片复核。' : ''}
-              </p>
-              {isH3c && settings.nozzle !== 0.4 && (
-                <p className="ps-caption">非标配口径，提交后需机主核对可用喷嘴。</p>
-              )}
-              {warning && (
-                <div className="ps-warn" role="alert">
-                  <TriangleAlert />
-                  {warning}
+                  </span>
                 </div>
-              )}
-            </section>
-            <section className="panel">
-              <div className="ps-head">
-                <h2>任务信息</h2>
-                <span className="ps-caption">
-                  {draft.private ? (
-                    <>
-                      <LockKeyhole /> 私密
-                    </>
-                  ) : (
-                    <>
-                      <Globe /> 成员可见
-                    </>
-                  )}
-                </span>
-              </div>
-              <label className="field">
-                任务名称
-                <input
-                  required
-                  maxLength={120}
-                  placeholder="选择模型后自动填写"
-                  value={draft.title}
-                  onChange={(e) => edit({ title: e.target.value })}
+                <Field>
+                  <FieldLabel>任务名称</FieldLabel>
+                  <Input
+                    required
+                    maxLength={120}
+                    placeholder="选择模型后自动填写"
+                    value={draft.title}
+                    onChange={(e) => edit({ title: e.target.value })}
+                  />
+                  <FieldError match="valueMissing">请填写任务名称</FieldError>
+                </Field>
+                <Toggle checked={draft.private} onChange={(v) => edit({ private: v })}>
+                  私密打印
+                </Toggle>
+                <p className="ps-caption">
+                  {draft.private
+                    ? '其他成员只能看到排队占位与时间，机主仍可查看和处理。'
+                    : '其他成员可查看任务名和参数。请勿填写住址或联系方式。'}
+                </p>
+                <SegmentedControl className="ps-collect" role="group" aria-label="交付方式">
+                  {['pickup', 'shipping'].map((v) => (
+                    <SegmentedControlItem
+                      key={v}
+                      data-pressed={draft.delivery === v ? '' : undefined}
+                      aria-pressed={draft.delivery === v}
+                      onClick={() => edit({ delivery: v })}
+                    >
+                      {v === 'pickup' ? (
+                        <>
+                          <MapPin />
+                          {import.meta.env.VITE_PRINTROOM_PICKUP || '本地自取'}
+                        </>
+                      ) : (
+                        <>
+                          <Package />
+                          希望寄送
+                        </>
+                      )}
+                    </SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
+                {draft.delivery === 'shipping' && (
+                  <p className="ps-caption">仅登记意向，收件地址和费用另与机主确认。</p>
+                )}
+                <Field>
+                  <FieldLabel>打印备注</FieldLabel>
+                  <Textarea
+                    value={settings.notes}
+                    maxLength={2000}
+                    rows={2}
+                    placeholder="例如，主体灰色，顶面文字白色"
+                    onChange={(e) => change({ notes: e.target.value })}
+                  />
+                </Field>
+                <InputNumber
+                  text="切片预估时长（选填，含全部份数）"
+                  placeholder="有切片结果时填写"
+                  min={1}
+                  max={43200}
+                  unit="分钟"
+                  optional
+                  value={draft.durationMin}
+                  onChange={(durationMin) => edit({ durationMin })}
                 />
-              </label>
-              <Toggle checked={draft.private} onChange={(v) => edit({ private: v })}>
-                私密打印
-              </Toggle>
-              <p className="ps-caption">
-                {draft.private
-                  ? '其他成员仅见排队占位与时间，机主仍可查看处理。'
-                  : '其他成员可查看任务名和参数。请勿填写住址或联系方式。'}
-              </p>
-              <div role="group" aria-label="交付方式" className="ps-collect">
-                <button
-                  type="button"
-                  aria-pressed={draft.delivery === 'pickup'}
-                  onClick={() => edit({ delivery: 'pickup' })}
-                >
-                  <MapPin />
-                  {import.meta.env.VITE_PRINTROOM_PICKUP || '本地自取'}
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={draft.delivery === 'shipping'}
-                  onClick={() => edit({ delivery: 'shipping' })}
-                >
-                  <Package />
-                  希望寄送
-                </button>
-              </div>
-              {draft.delivery === 'shipping' && (
-                <p className="ps-caption">仅登记意向，收件地址和费用请另与机主确认。</p>
-              )}
-              <label className="field">
-                打印备注
-                <textarea
-                  value={settings.notes}
-                  maxLength={2000}
-                  rows={2}
-                  placeholder="例如，主体灰色，顶面文字白色"
-                  onChange={(e) => change({ notes: e.target.value })}
-                />
-              </label>
-              <InputNumber
-                text="切片预估时长（选填，含全部份数）"
-                placeholder="有切片结果时填写"
-                min={1}
-                max={43200}
-                unit="分钟"
-                value={draft.durationMin}
-                onChange={(durationMin) => edit({ durationMin })}
-              />
-              <hr />
-              <div className="ps-summary">
-                <span>
-                  {wait === 0 ? (
-                    '前方工作量 0 分'
-                  ) : (
-                    <>
-                      预计等待 <b>{formatTime(wait)}</b>
-                    </>
-                  )}
-                </span>
-                <span>
-                  {draft.durationMin ? '切片预估' : '尺寸粗估'} <b>{formatTime(duration)}</b>
-                </span>
-              </div>
-              <p className="ps-caption">
-                {!draft.durationMin && '按尺寸、份数与参数粗估，未计入机型速度差异，以实际切片为准。'}
-                {device === 'offline'
-                  ? '设备离线，可先排队，开打时间由机主确认。'
-                  : next?.status === 'awaiting_clear'
-                    ? '上一件等待取件，清台后才能开打。'
-                    : uncertain
-                      ? '设备状态待确认，恢复后会重新估算。'
-                      : '机主审核、取件清台会影响开打时间。'}
-              </p>
-              {error && (
-                <div role="alert" className="ps-warn">
-                  <TriangleAlert />
-                  {error}
-                </div>
-              )}
-              <button
-                type="submit"
-                className="btn primary ps-send"
-                disabled={!!busy || !model || !selected.length || !data.connected || !!warning}
-              >
-                {busy === 'submit' ? (
-                  <>
-                    <LoaderCircle className="pv-spin" />
-                    正在提交…
-                  </>
-                ) : (
-                  <>
+                <p className="ps-caption">
+                  {!draft.durationMin && '按尺寸、份数与参数粗估，未计入机型速度差异，以实际切片为准。'}
+                  {device === 'offline'
+                    ? '设备离线，可先排队，开打时间由机主确认。'
+                    : next?.status === 'awaiting_clear'
+                      ? '上一件等待取件，清台后才能开打。'
+                      : uncertain
+                        ? '设备状态待确认，恢复后会重新估算。'
+                        : '机主审核、取件清台会影响开打时间。'}
+                </p>
+              </section>
+              <footer className="ps-checkout">
+                {(error || warning) && (
+                  <div role="alert" className="ps-warn">
+                    <TriangleAlert />
+                    {error || warning}
+                  </div>
+                )}
+                <div className="ps-head">
+                  <div className="ps-summary">
+                    <span className="ps-caption">
+                      {draft.durationMin ? '切片预估' : '尺寸粗估'}
+                      {settings.copies ? ' · ' + settings.copies + ' 件' : ''}
+                    </span>
+                    <strong>{formatTime(duration)}</strong>
+                  </div>
+                  <Button
+                    type="submit"
+                    size="lg"
+                    loading={busy === 'submit'}
+                    disabled={!!busy || !!hint || !data.connected || !!warning}
+                  >
                     加入打印队列
                     <ArrowRight />
-                  </>
-                )}
-              </button>
-              {!model || !selected.length ? (
-                <span className="ps-caption ps-hint">
-                  {!model ? '先上传或选择一个模型' : '请选择至少一种材料'}
-                </span>
-              ) : null}
-            </section>
-          </div>
-        </fieldset>
-      </form>
-    </div>
+                  </Button>
+                </div>
+                {hint && !warning && <p className="ps-caption">{hint}</p>}
+              </footer>
+            </div>
+          </fieldset>
+        </Form>
+      </div>
+    </TooltipProvider>
   )
 }

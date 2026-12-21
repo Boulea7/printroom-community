@@ -155,3 +155,27 @@
     bottom: calc((100cqh - 98cqw) / 2);
   }
 }
+.pr-device .pr-device-command {
+  padding: 0;
+  touch-action: manipulation;
+}
+.pr-device .pr-device-command:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+.pr-device-shortcuts {
+  margin-top: 2px;
+  opacity: 0.82;
+  font-size: 11px;
+}
+@media (any-pointer: coarse) {
+  .pr-device .pr-device-command {
+    width: 44px;
+    height: 44px;
+    right: max(2%, calc(50% - 46cqh));
+  }
+  .pr-device .pr-device-command > svg {
+    width: 21px;
+    height: 21px;
+  }
+}

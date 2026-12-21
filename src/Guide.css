@@ -1,4 +1,5 @@
 .pr-guide {
+  --accent: var(--text);
   padding-bottom: 40px;
   scroll-margin-top: calc(var(--shell-height) + 20px);
 }
@@ -7,27 +8,34 @@
   gap: 16px;
 }
 .pr-guide .guide-search {
-  display: flex;
-  align-items: center;
-  position: relative;
   width: min(320px, 100%);
 }
-.pr-guide .guide-search input {
-  width: 100%;
-  padding-inline: 38px;
+.guide-menu {
+  display: grid;
+  gap: 4px;
 }
-.pr-guide .guide-search input::-webkit-search-cancel-button {
-  display: none;
+.guide-menu button {
+  position: relative;
+  justify-content: start;
+  white-space: normal;
 }
-.pr-guide .guide-search > svg {
-  position: absolute;
-  left: 12px;
-  color: var(--muted);
-  pointer-events: none;
+.guide-recommendation {
+  border: 1px solid var(--line);
+  margin: 18px 0;
+  border-radius: var(--radius);
 }
-.guide-search .icon-btn {
-  position: absolute;
-  right: 3px;
+.guide-recommendation :is(.primitive-card-pad, .primitive-card-footer) {
+  padding: 14px 16px;
+}
+.guide-recommendation .primitive-card-footer {
+  border-top: 1px solid var(--line);
+}
+.guide-recommendation .primitive-card-footer > span {
+  flex-wrap: wrap;
+}
+.guide-layout article .guide-recommendation p {
+  font-size: 14px;
+  line-height: 1.65;
 }
 .guide-layout {
   display: grid;
@@ -152,16 +160,15 @@
   width: 16px;
 }
 .guide-progress {
-  background: var(--line);
-  height: 3px;
-  border-radius: 6px;
   margin: 12px 0;
+  --text-secondary: var(--muted);
+  --text-muted: var(--muted);
+  --surface-muted: var(--line);
+  --success: var(--text);
+  --accent: var(--text);
 }
-.guide-progress div {
-  height: 100%;
-  background: var(--accent);
-  border-radius: inherit;
-  transition: width 0.25s ease;
+.guide-steps [data-slot='checkbox'] {
+  margin-top: 3px;
 }
 .guide-steps label {
   display: flex;
@@ -172,45 +179,6 @@
   padding: 10px 0;
   font-size: 14px;
   line-height: 1.7;
-}
-.pr-guide .guide-steps label input {
-  position: absolute;
-  opacity: 0;
-  width: 20px;
-  height: 20px;
-  top: 12px;
-  left: 0;
-  cursor: pointer;
-}
-.guide-check {
-  width: 19px;
-  height: 19px;
-  border-radius: 6px;
-  border: 1px solid color-mix(in srgb, var(--line), var(--muted));
-  display: grid;
-  place-items: center;
-  flex: none;
-  margin-top: 2px;
-  background: var(--surface);
-  transition: background 0.2s;
-}
-.guide-check svg {
-  opacity: 0;
-  width: 13px;
-  height: 13px;
-  stroke-width: 3;
-}
-.guide-steps input:checked + span {
-  background: var(--text);
-  color: var(--bg);
-  border-color: var(--text);
-}
-.guide-steps input:checked + span svg {
-  opacity: 1;
-}
-.guide-steps input:focus-visible + span {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
 }
 .guide-steps small {
   display: block;
@@ -298,7 +266,14 @@
     margin-bottom: 16px;
     scrollbar-width: thin;
   }
+  .guide-menu {
+    display: contents;
+  }
+  .guide-menu > span {
+    display: none;
+  }
   .guide-layout nav button {
+    white-space: nowrap;
     flex: none;
     padding: 8px 10px;
     gap: 7px;
@@ -325,6 +300,7 @@
     animation: none;
   }
   .guide-layout * {
+    animation: none !important;
     transition: none !important;
   }
 }
@@ -382,11 +358,13 @@
   border-top: 1px solid var(--line);
   padding: 12px 0;
 }
-.guide-option details {
+.guide-option [data-slot='collapsible'] {
   flex: 1;
   min-width: 0;
 }
-.guide-option summary {
+.guide-option [data-slot='collapsible-trigger'] {
+  width: 100%;
+  text-align: left;
   display: flex;
   cursor: pointer;
   gap: 8px;
@@ -394,10 +372,8 @@
   list-style: none;
   align-items: baseline;
 }
-.guide-option summary::-webkit-details-marker {
-  display: none;
-}
-.guide-option summary svg {
+
+.guide-option [data-slot='collapsible-trigger'] svg {
   position: relative;
   top: 3px;
   width: 16px;
@@ -405,10 +381,10 @@
   flex: none;
   color: var(--muted);
 }
-.guide-option details[open] summary svg {
+.guide-option [data-slot='collapsible'][data-open] [data-slot='collapsible-trigger'] svg {
   transform: rotate(90deg);
 }
-.guide-option summary strong {
+.guide-option [data-slot='collapsible-trigger'] strong {
   font-size: 15px;
   font-weight: 600;
 }

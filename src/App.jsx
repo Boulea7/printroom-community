@@ -9,22 +9,15 @@ import {
   useState,
   useLayoutEffect,
 } from 'react'
-import {
-  Bell,
-  ChartNoAxesColumn,
-  CircleCheck,
-  CircleAlert,
-  MessagesSquare,
-  Moon,
-  RefreshCw,
-  Sun,
-  X,
-} from 'lucide-react'
-import { Button, Spinner } from './ui/coss'
+import { CircleAlert, RefreshCw, X } from 'lucide-react'
+import { Button } from './upstream/coss/ui/button'
+import { ToastProvider, toastManager } from './upstream/coss/ui/toast'
+import { Spinner } from './upstream/affect/spinner'
 import { defaultCatalog } from './catalog.mjs'
 import { clearChatSession } from './chat-history.mjs'
 import { api as request } from './api.mjs'
 
+const RoomShell = lazy(() => import('./RoomShell'))
 const Auth = lazy(() => import('./Auth'))
 const pages = {
   home: [lazy(() => import('./Home')), '工作台'],
@@ -89,7 +82,7 @@ function useTheme() {
   const [theme, setTheme] = useState(() => preference() || (systemTheme.matches ? 'dark' : 'light'))
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
-    document.querySelector('meta[name=theme-color]').content = theme === 'dark' ? '#101113' : '#fafafa'
+    document.querySelector('meta[name=theme-color]').content = theme === 'dark' ? '#212121' : '#ffffff'
   }, [theme])
   useEffect(() => {
     const sync = () => setTheme(preference() || (systemTheme.matches ? 'dark' : 'light'))
@@ -114,7 +107,7 @@ function useTheme() {
 function Loading() {
   return (
     <div role="status" className="shell-wait">
-      <Spinner aria-hidden="true" />
+      <Spinner size={16} />
       正在加载
     </div>
   )
@@ -124,7 +117,7 @@ function Retry({ error, retry, label = '重试' }) {
     <div className="shell-wait" role="alert">
       <CircleAlert />
       {error}
-      <Button className="btn sm" onClick={retry}>
+      <Button size="sm" variant="outline" onClick={retry}>
         <RefreshCw />
         {label}
       </Button>
@@ -148,75 +141,11 @@ class Boundary extends Component {
     )
   }
 }
-function Header({ page, user, unread, theme, toggleTheme, openSettings }) {
-  const label = theme === 'dark' ? '切换到浅色' : '切换到深色'
-  return (
-    <header className="shell-header">
-      <a
-        className="shell-skip"
-        href="#content"
-        onClick={(e) => {
-          e.preventDefault()
-          document.getElementById('content')?.focus()
-        }}
-      >
-        跳到内容
-      </a>
-      <div className="shell-width shell-navbar">
-        <a href="#home" className="shell-brand">
-          <img src="/mark.svg" width="30" height="30" alt="" />
-          Printroom
-        </a>
-        <nav aria-label="主导航">
-          {['home', 'chat', 'models', 'queue', 'materials', 'guide'].map((id) => (
-            <a href={'#' + id} key={id} aria-current={page === id ? 'page' : undefined}>
-              {id === 'chat' && <MessagesSquare aria-hidden="true" />}
-              {pages[id][1]}
-            </a>
-          ))}
-        </nav>
-        <div className="shell-actions">
-          <a
-            href="#metrics"
-            aria-current={page === 'metrics' ? 'page' : undefined}
-            className="shell-metrics"
-            aria-label="打印统计"
-          >
-            <ChartNoAxesColumn aria-hidden="true" />
-            统计
-          </a>
-          <Button className="icon-btn shell-theme" onClick={toggleTheme} aria-label={label} title={label}>
-            {theme === 'dark' ? <Sun /> : <Moon />}
-          </Button>
-          <Button
-            className="icon-btn shell-bell"
-            onClick={() => openSettings('notifications')}
-            aria-label={'通知，' + unread + ' 条未读'}
-            title="通知"
-          >
-            <Bell />
-            {unread > 0 && <span />}
-          </Button>
-          <Button
-            className="shell-avatar"
-            aria-current={page === 'settings' ? 'page' : undefined}
-            onClick={() => openSettings('profile')}
-            title={user.username + ' · 账号设置'}
-            aria-label="账号设置"
-          >
-            {Array.from(user.username)[0].toUpperCase()}
-          </Button>
-        </div>
-      </div>
-    </header>
-  )
-}
 function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTheme }) {
   const page = useSyncExternalStore(subscribeRoute, path)
   const [initial, setInitial] = useState({})
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
-  const [toast, setToast] = useState(null)
   const [user, setUser] = useState(session)
   const [ctrl] = useState(() => new AbortController())
   const current = useRef()
@@ -226,7 +155,22 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
   const navigate = useCallback((id) => {
     if (Object.hasOwn(pages, id)) location.hash = id
   }, [])
-  const notify = useCallback((message, type = 'success') => setToast({ message, type }), [])
+  const notify = useCallback(
+    (message, type = 'success') => {
+      if (ctrl.signal.aborted) return
+      const id = toastManager.add({
+        type,
+        title: message,
+        timeout: type === 'error' ? 6500 : 3500,
+        actionProps: {
+          'aria-label': '关闭提示',
+          children: <X aria-hidden="true" />,
+          onClick: () => toastManager.close(id),
+        },
+      })
+    },
+    [ctrl],
+  )
   const api = useCallback(
     async (url, opt = {}) => {
       const signal = ctrl.signal
@@ -325,11 +269,6 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
     }
   }, [refresh, pollDelay])
   useEffect(() => () => ctrl.abort(), [ctrl])
-  useEffect(() => {
-    if (!toast) return
-    const timer = setTimeout(() => setToast(null), toast.type === 'error' ? 6500 : 3500)
-    return () => clearTimeout(timer)
-  }, [toast])
   useLayoutEffect(() => {
     document.title = pages[page][1] + ' · Printroom'
     window.scrollTo(0, 0)
@@ -357,43 +296,39 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
     theme,
     toggleTheme,
   }
-  return (
-    <>
-      <Header
-        {...{ page, user, theme, toggleTheme, openSettings }}
-        unread={data?.notifications.filter((n) => !n.read).length || 0}
-      />
-      <main id="content" data-page={page} className="shell-width shell-main" tabIndex={-1} ref={main}>
-        {error && (
-          <div className={data ? 'shell-stale' : ''}>
-            <Retry
-              error={(data ? '正在显示上次同步的内容。' : '') + error}
-              retry={() => refresh().catch(() => {})}
-            />
-          </div>
-        )}
-        {data ? (
-          <Boundary key={page}>
-            <Suspense fallback={<Loading />}>
-              <div className="shell-entry">
-                <Page {...props} />
-              </div>
-            </Suspense>
-          </Boundary>
-        ) : (
-          !error && <Loading />
-        )}
-      </main>
-      {toast && (
-        <div className="shell-toast" role={toast.type === 'error' ? 'alert' : 'status'}>
-          {toast.type === 'error' ? <CircleAlert /> : <CircleCheck />}
-          {toast.message}
-          <Button className="icon-btn" aria-label="关闭提示" onClick={() => setToast(null)}>
-            <X />
-          </Button>
+  const content = (
+    <div id="content" data-page={page} className="shell-main" tabIndex={-1} ref={main}>
+      {error && (
+        <div className={data ? 'shell-stale' : ''}>
+          <Retry
+            error={(data ? '正在显示上次同步的内容。' : '') + error}
+            retry={() => refresh().catch(() => {})}
+          />
         </div>
       )}
-    </>
+      {data ? (
+        <Boundary key={page}>
+          <Suspense fallback={<Loading />}>
+            <div className="shell-entry">
+              <Page {...props} />
+            </div>
+          </Suspense>
+        </Boundary>
+      ) : (
+        !error && <Loading />
+      )}
+    </div>
+  )
+  return page === 'chat' ? (
+    <main>{content}</main>
+  ) : (
+    <RoomShell
+      {...{ page, user, theme, toggleTheme, openSettings }}
+      title={pages[page][1]}
+      unread={data?.notifications.filter((n) => !n.read).length || 0}
+    >
+      {content}
+    </RoomShell>
   )
 }
 
@@ -488,14 +423,15 @@ export default function App() {
         ) : session === undefined ? (
           <Loading />
         ) : session ? (
-          <Workspace
-            key={session.historyId || session.id}
-            catalog={catalog}
-            session={session}
-            onLogout={onLogout}
-            replaceSession={replaceSession}
-            {...theme}
-          />
+          <ToastProvider key={session.historyId || session.id} position="bottom-center" limit={3}>
+            <Workspace
+              catalog={catalog}
+              session={session}
+              onLogout={onLogout}
+              replaceSession={replaceSession}
+              {...theme}
+            />
+          </ToastProvider>
         ) : (
           <Login catalog={catalog} onLogin={onLogin} toggleTheme={theme.toggleTheme} />
         )}

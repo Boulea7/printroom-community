@@ -1,5 +1,6 @@
+import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from '../upstream/coss/ui/collapsible'
 import { useState } from 'react'
-import { Button } from '@base-ui/react/button'
+import { Button } from '../upstream/beautiful/raw/components/atoms/Button'
 import { ArrowRight, ArrowUpRight, ChevronRight, MessageCircle } from 'lucide-react'
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { filaments, filamentTiers } from '../filaments.mjs'
@@ -22,7 +23,12 @@ const index = filaments.map((f) =>
   ),
 )
 export function findFilaments(q) {
-  return filaments.filter((f, i) => index[i].includes(q))
+  const excluded = []
+  const term = normalized(q).replace(/(?:非|不含|排除|non-?)(pla|petg|tpu|abs|asa)/g, (_, family) => {
+    excluded.push(family)
+    return ''
+  })
+  return filaments.filter((f, i) => !excluded.includes(normalized(f.family)) && index[i].includes(term))
 }
 export default function QuickPick({ data, term, go, device }) {
   const [selected, select] = useState('常用')
@@ -59,8 +65,8 @@ export default function QuickPick({ data, term, go, device }) {
             !h3cOnly && device.support !== 'display' && device.slotDiameters?.includes(f.diameter)
           return (
             <div key={f.id} className="guide-option">
-              <details>
-                <summary>
+              <Collapsible>
+                <CollapsibleTrigger>
                   <ChevronRight />
                   <span>
                     <strong>
@@ -68,30 +74,33 @@ export default function QuickPick({ data, term, go, device }) {
                     </strong>{' '}
                     · {f.diameter} mm<small>{f.use}</small>
                   </span>
-                </summary>
-                <div className="guide-info">
-                  <p>{f.advice}</p>
-                  <p>{h3cOnly ? '先向机主确认是否有专用打印头和适配进料路径。' : f.compatibility}</p>
-                  <p>{f.risk}</p>
-                  <Button
-                    className="guide-ask"
-                    aria-label={'问问 ' + f.material + ' 的用途'}
-                    onClick={() =>
-                      go([
-                        '',
-                        'chat',
-                        { chatDraft: { text: f.material + ' 的用途有哪些？请说明进料要求和注意事项。' } },
-                      ])
-                    }
-                  >
-                    <MessageCircle />
-                    问这种材料
-                  </Button>
-                  <a target="_blank" rel="noopener noreferrer" href={f.source}>
-                    {h3cOnly ? 'H3C 机型参考' : '查阅材料资料'} <ArrowUpRight />
-                  </a>
-                </div>
-              </details>
+                </CollapsibleTrigger>
+                <CollapsiblePanel keepMounted>
+                  <div className="guide-info">
+                    <p>{f.advice}</p>
+                    <p>{h3cOnly ? '先向机主确认是否有专用打印头和适配进料路径。' : f.compatibility}</p>
+                    <p>{f.risk}</p>
+                    <Button
+                      variant="quiet"
+                      className="guide-ask"
+                      aria-label={'问问 ' + f.material + ' 的用途'}
+                      onClick={() =>
+                        go([
+                          '',
+                          'chat',
+                          { chatDraft: { text: f.material + ' 的用途有哪些？请说明进料要求和注意事项。' } },
+                        ])
+                      }
+                    >
+                      <MessageCircle />
+                      问这种材料
+                    </Button>
+                    <a target="_blank" rel="noopener noreferrer" href={f.source}>
+                      {h3cOnly ? 'H3C 机型参考' : '查阅材料资料'} <ArrowUpRight />
+                    </a>
+                  </div>
+                </CollapsiblePanel>
+              </Collapsible>
               {stock.length && supported ? (
                 <Button
                   className="btn sm"

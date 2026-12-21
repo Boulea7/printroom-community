@@ -1,0 +1,238 @@
+/*! Printroom adaptation of Beautiful UI SidebarNav, Shane Levine (2026), MIT.
+ * https://www.beautifului.dev/r/sidebar-nav.json · components/primitives/SidebarNav.tsx
+ * + app/beautifui/sidebar-nav.css. See src/ui/LICENSE.beautiful-ui.
+ * Changed rail dimensions, data and callbacks, recent groups, account & drawer.
+ * Replaced demo actions and Central Icons with coss controls and Lucide.
+ */
+.chat-rail .sidebar-row {
+  width: calc(100% - 16px);
+  transition-duration: var(--sidebar-copy-duration);
+  transition-timing-function: var(--sidebar-easing);
+}
+
+.chat-rail .sidebar-copy {
+  opacity: 1;
+  transform: translateX(0);
+  transition:
+    opacity var(--sidebar-copy-duration) ease-out,
+    transform var(--sidebar-copy-duration) var(--sidebar-easing);
+}
+
+[data-theme='dark'] .chat-rail .sidebar-logo img {
+  filter: invert(1) hue-rotate(180deg);
+}
+.chat-rail .sidebar-logo,
+.chat-rail .sidebar-collapse-control,
+.chat-rail .sidebar-expand-control {
+  transition-duration: var(--sidebar-copy-duration);
+  transition-timing-function: ease-out;
+}
+
+.chat-rail .sidebar-expand-control {
+  pointer-events: none;
+  opacity: 0;
+}
+
+.chat-rail .sidebar-glide-highlight {
+  right: 8px;
+  left: 8px;
+}
+
+.chat-rail[data-sidebar-collapsed='true'] .sidebar-row {
+  width: 40px;
+}
+
+.chat-rail[data-sidebar-collapsed='true'] .sidebar-copy {
+  pointer-events: none;
+  opacity: 0;
+  transform: translateX(calc(var(--sidebar-copy-offset) * -1));
+}
+
+.chat-rail[data-sidebar-collapsed='true'] .sidebar-workspace-control {
+  pointer-events: none;
+}
+
+.chat-rail[data-sidebar-collapsed='true'] .sidebar-logo,
+.chat-rail[data-sidebar-collapsed='true'] .sidebar-collapse-control {
+  pointer-events: none;
+  opacity: 0;
+}
+
+.chat-rail[data-sidebar-collapsed='true'] .sidebar-expand-control {
+  pointer-events: auto;
+  opacity: 1;
+}
+
+.chat-rail[data-sidebar-collapsed='true'] .sidebar-glide-highlight {
+  right: auto;
+  width: 40px;
+}
+
+/* The mobile Drawer lives in a portal, outside the chat shell. */
+.chat-rail-drawer[data-slot='drawer-popup'] {
+  width: min(320px, 88vw);
+  max-width: 88vw;
+  height: 100%;
+  background: var(--chat-sidebar, #f9f9f9);
+  padding: 0;
+}
+:root[data-theme='dark'] .chat-rail-drawer {
+  --chat-sidebar: #171717;
+}
+.chat-rail {
+  --rail-hover: color-mix(in srgb, var(--text) 6%, transparent);
+  background: var(--chat-sidebar, #f9f9f9);
+  color: var(--text);
+  max-width: 100%;
+  height: 100%;
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.chat-rail .sidebar-row {
+  border-radius: 10px;
+  min-height: 38px;
+}
+.chat-rail button.sidebar-row,
+.chat-rail button.sidebar-workspace-control {
+  justify-content: flex-start;
+  gap: 0;
+  padding-inline: 9px;
+}
+.chat-rail button.sidebar-row,
+.chat-rail button.chat-pick,
+.chat-rail button.chat-more {
+  background: transparent;
+}
+.chat-rail button.sidebar-expand-control {
+  width: 40px;
+}
+.chat-rail button svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 1.75;
+  margin-inline: 0;
+  color: var(--text);
+}
+.chat-rail .sidebar-glide-highlight {
+  background: var(--rail-hover);
+  border-radius: 10px;
+}
+.chat-rail .sidebar-row kbd {
+  opacity: 0.8;
+}
+.chat-rail .chat-rail-scroll {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.chat-rail .chat-rail-scroll:hover {
+  scrollbar-color: var(--line) transparent;
+}
+.chat-rail .chat-rail-scroll section + section {
+  margin-top: 14px;
+}
+.chat-rail .chat-rail-scroll h3 {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.chat-rail .chat-rail-scroll p {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+  margin-top: 10px;
+}
+.chat-rail .chat-recent[data-active='true'] {
+  background: var(--rail-hover);
+}
+.chat-rail .chat-recent .chat-pick {
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  font-weight: 400;
+  text-align: left;
+  padding: 0 0 0 9px;
+}
+.chat-rail .chat-pick span {
+  font-weight: 400;
+}
+.chat-rail .chat-more {
+  flex: none;
+  height: 32px;
+  width: 32px;
+  opacity: 0;
+  transition: opacity 0.12s;
+  margin-right: 3px;
+}
+.chat-rail .chat-more svg {
+  width: 16px;
+}
+.chat-rail .chat-recent:is(:hover, :focus-within, [data-active='true']) .chat-more,
+.chat-rail .chat-more[data-popup-open] {
+  opacity: 1;
+}
+.chat-rail .chat-more:hover,
+.chat-rail .chat-more[data-popup-open] {
+  background: var(--rail-hover);
+}
+.chat-rail-account {
+  margin: 6px 8px 8px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.chat-rail-account .sidebar-row.chat-account-btn {
+  width: 100%;
+  padding: 0 5px;
+  gap: 9px;
+  height: 44px;
+  justify-content: flex-start;
+}
+.chat-rail-account .chat-account-btn:hover,
+.chat-rail-account .chat-account-btn[data-popup-open] {
+  background: var(--rail-hover);
+}
+.chat-rail-account .chat-initial {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  color: var(--surface);
+  background: var(--text);
+  border-radius: 50%;
+  font-size: 13px;
+}
+.chat-rail-menu[data-slot='menu-popup'] {
+  min-width: 164px;
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  border-color: var(--line);
+}
+.chat-rail-menu [data-slot='menu-item'] {
+  min-height: 36px;
+  border-radius: 9px;
+  padding-inline: 12px;
+  cursor: pointer;
+}
+@media (hover: none), (pointer: coarse) {
+  .chat-rail .chat-more {
+    opacity: 1;
+    width: 42px;
+    height: 42px;
+  }
+  .chat-rail .sidebar-row {
+    min-height: 44px;
+  }
+  .chat-rail-menu [data-slot='menu-item'] {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-rail,
+  .chat-rail *,
+  .chat-rail-drawer {
+    transition: none !important;
+    animation: none !important;
+  }
+}

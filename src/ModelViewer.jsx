@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, Focus, LoaderCircle, Triangle, ZoomIn, ZoomOut } from 'lucide-react'
-import { SegmentedControl } from './ui/SegmentedControl'
+import { SegmentedControl, SegmentedControlItem } from './upstream/coss/ui/segmented-control'
+import { Button } from './upstream/coss/ui/button'
+import { IconButton } from './upstream/affect/icon-button'
 import './preview-model.css'
 
 export default function ModelViewer({ model, color = '#FF5428', volume, scale = 100 }) {
@@ -73,16 +75,22 @@ export default function ModelViewer({ model, color = '#FF5428', volume, scale = 
         <>
           {volume && (
             <div className="pv-view">
-              <SegmentedControl
-                options={['立体', '正视', '侧视', '俯视']}
-                value={view}
-                onChange={orient}
-                label="模型视角"
-                className="pv-angles"
-              />
+              <SegmentedControl className="pv-angles" role="group" size="sm" aria-label="模型视角">
+                {['立体', '正视', '侧视', '俯视'].map((angle) => (
+                  <SegmentedControlItem
+                    key={angle}
+                    data-pressed={view === angle ? '' : undefined}
+                    aria-pressed={view === angle}
+                    onClick={() => orient(angle)}
+                  >
+                    {angle}
+                  </SegmentedControlItem>
+                ))}
+              </SegmentedControl>
               {controls.current?.hasVolume && (
-                <button
-                  type="button"
+                <Button
+                  variant="outline"
+                  size="sm"
                   className="pv-plate"
                   aria-pressed={plate}
                   onClick={() => {
@@ -91,33 +99,35 @@ export default function ModelViewer({ model, color = '#FF5428', volume, scale = 
                   }}
                 >
                   成型空间
-                </button>
+                </Button>
               )}
             </div>
           )}
           <span className="pv-help">{plate ? '单件比例 · ' + scale + '%' : '拖动旋转 · 缩放查看'}</span>
           <div className="pv-actions">
-            <button
-              type="button"
-              aria-label="线框视图"
-              aria-pressed={wire}
-              title="线框视图"
+            <IconButton
+              size="sm"
+              label="线框视图"
+              icon={<Triangle />}
+              pressed={wire}
               onClick={() => {
                 controls.current?.wire(!wire)
                 setWire(!wire)
               }}
-            >
-              <Triangle />
-            </button>
-            <button type="button" title="缩小" aria-label="缩小" onClick={() => controls.current?.zoom(1.2)}>
-              <ZoomOut />
-            </button>
-            <button type="button" title="放大" aria-label="放大" onClick={() => controls.current?.zoom(0.8)}>
-              <ZoomIn />
-            </button>
-            <button type="button" title="重置视角" aria-label="重置视角" onClick={() => orient()}>
-              <Focus />
-            </button>
+            />
+            <IconButton
+              size="sm"
+              label="缩小"
+              icon={<ZoomOut />}
+              onClick={() => controls.current?.zoom(1.2)}
+            />
+            <IconButton
+              size="sm"
+              label="放大"
+              icon={<ZoomIn />}
+              onClick={() => controls.current?.zoom(0.8)}
+            />
+            <IconButton size="sm" label="重置视角" icon={<Focus />} onClick={() => orient()} />
           </div>
         </>
       ) : (
@@ -137,9 +147,9 @@ export default function ModelViewer({ model, color = '#FF5428', volume, scale = 
                 {model?.dimensions ? 'mm · ' : ''}
                 {model?.triangles?.toLocaleString()} 面
               </span>
-              <button type="button" className="btn sm" onClick={() => setRetry((n) => n + 1)}>
+              <Button size="sm" variant="outline" onClick={() => setRetry((n) => n + 1)}>
                 重新加载
-              </button>
+              </Button>
             </>
           )}
         </div>

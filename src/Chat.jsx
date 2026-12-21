@@ -1,81 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {
-  ArrowDown,
-  ArrowUp,
-  Box,
-  ChevronDown,
-  Clock3,
-  FileBox,
-  Layers,
-  MessageSquarePlus,
-  Paperclip,
-  RotateCcw,
-  SlidersHorizontal,
-  Square,
-  X,
-  Search,
-  PanelLeft,
-  Ellipsis,
-  MessageCircle,
-  Trash2,
-  LockKeyhole,
-  Pencil,
-  Check,
-} from 'lucide-react'
-import { Button, Textarea, ComposerActions, ComposerSubmit, ComposerStatus } from './ui/coss'
-import { Context, Reply, Working, Attachment, MessageActions } from './ui/ChatParts'
-import { createChatHistory } from './chat-history.mjs'
-import { useStickToBottom } from 'use-stick-to-bottom'
-import './Chat.css'
+/*! Adapted from assistant-ui/assistant-ui @ 051af3400680fbbdf0aa84365359320d0f903ac3:
+ examples/with-external-store/app/MyRuntimeProvider.tsx
+ examples/recipe-chat-history/app/page.tsx
+ apps/docs/components/pages/home/demo/thread-shortcuts.ts
+ packages/core/src/adapters/speech.ts
+ MIT License
 
-const sources = { local: '本地规则', codex: 'Codex', claude: 'Claude' }
-
-const examples = [
-  [Box, '生成模型', '做一个 40×18×2 mm 的蓝色标签，孔径 4 mm'],
-  [Layers, '搭配颜色', '有哪些颜色可以打印？现在上盘了哪些？'],
-  [SlidersHorizontal, '调整参数', '用白色 PLA，层高 0.16，填充 20%，打印 2 份，要支撑'],
-  [Clock3, '看看排期', '现在提交任务要排多久？'],
-]
-
-function Slices() {
-  return (
-    <svg viewBox="0 0 88 78" className="prc-layers" aria-hidden="true">
-      {[0, 1, 2, 3].map((n) => (
-        <g key={n} style={{ '--i': n }}>
-          <path
-            transform={'translate(0 ' + (27 - 9 * n) + ')'}
-            d="M7 22 44 4 81 22v4L44 44 7 26Z"
-            fill="var(--surface)"
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinejoin="round"
-          />
-          <path
-            transform={'translate(0 ' + (27 - 9 * n) + ')'}
-            d="M7 22 44 4 81 22 44 40Z"
-            fill={n === 3 ? 'var(--accent)' : 'var(--soft)'}
-            stroke="currentColor"
-            strokeWidth="1.4"
-            strokeLinejoin="round"
-          />
-          {n === 3 && (
-            <path
-              d="m24 22 20-10 20 10-20 10Zm9 0 11-5 11 5-11 5Z"
-              stroke="white"
-              fill="none"
-              strokeWidth="1.4"
-            />
-          )}
-        </g>
-      ))}
-    </svg>
-  )
-}
-
-/*! Adapted from Beautiful UI SidebarNav, Search, PromptBar and ChatComposer. https://www.beautifului.dev/r/{sidebar-nav,search,prompt-bar}.json https://www.beautifului.dev/r/chat-composer.json
-MIT License
-
-Copyright (c) 2026 Shane Levine
+Copyright (c) 2026 AgentbaseAI Inc.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -94,248 +24,180 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-*/
+ */
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from '@assistant-ui/react'
+import { ArrowDown, Box, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { Button } from './upstream/coss/ui/button'
+import {
+  Dialog,
+  DialogClose,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from './upstream/coss/ui/dialog'
+import { getThreadShortcut as assistantShortcut } from './upstream/assistant/thread-shortcuts'
+import { useStickToBottom } from 'use-stick-to-bottom'
+import { createChatHistory } from './chat-history.mjs'
+import Sidebar from './chat/Sidebar'
+import History from './chat/History'
+import Composer from './chat/Composer'
+import Thread from './chat/Thread'
+import Toolbar from './chat/Toolbar'
+import './Chat.css'
 
-const sidebarMotion = {
-  expandedWidth: 242,
-  collapsedWidth: 52,
-  duration: 280,
-  easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
-}
-function Modal({ title, dismiss, children, drawer = false }) {
-  const ref = useRef(null)
+const sources = { local: '本地规则', codex: 'Codex', claude: 'Claude' }
+
+const examples = [
+  [Box, '生成模型', '做一个 40×18×2 mm 的蓝色标签，孔径 4 mm'],
+  [Layers, '搭配颜色', '有哪些颜色可以打印？现在上盘了哪些？'],
+  [SlidersHorizontal, '调整参数', '用白色 PLA，层高 0.16，填充 20%，打印 2 份，要支撑'],
+  [Clock3, '看看排期', '现在提交任务要排多久？'],
+]
+
+// assistant-ui WebSpeechSynthesisAdapter, narrowed to an installed local voice.
+function useLocalSpeech() {
+  const [voice, setVoice] = useState(null)
   useEffect(() => {
-    const el = ref.current
-    el.showModal()
-    el.querySelector('[data-focus]')?.select()
-    return () => el.close()
+    const engine = window.speechSynthesis
+    if (!engine || !window.SpeechSynthesisUtterance) return
+    const update = () =>
+      setVoice(engine.getVoices().find((v) => v.localService && /^zh/i.test(v.lang)) || null)
+    update()
+    engine.addEventListener('voiceschanged', update)
+    return () => engine.removeEventListener('voiceschanged', update)
   }, [])
-  return (
-    <dialog
-      ref={ref}
-      className={drawer ? 'prc-drawer' : 'prc-modal'}
-      aria-label={title}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) dismiss()
-      }}
-      onCancel={(e) => {
-        e.preventDefault()
-        dismiss()
-      }}
-    >
-      {children}
-    </dialog>
+  return useMemo(
+    () => (voice ? { speech: { speak: (text) => speakLocally(voice, text) } } : undefined),
+    [voice],
   )
 }
 
-function HistoryPanel({ store, rows, current, busy, choose, onAction, onSearch, query, close }) {
-  const [searchOpen, setSearchOpen] = useState(Boolean(query))
-  const searchRef = useRef(null)
-  useEffect(() => {
-    if (searchOpen) searchRef.current?.focus()
-  }, [searchOpen])
-  function hideSearch() {
-    onSearch('')
-    setSearchOpen(false)
+function speakLocally(voice, text) {
+  const utterance = new SpeechSynthesisUtterance(text)
+  utterance.voice = voice
+  utterance.lang = voice.lang
+  const subscribers = new Set()
+  function handleEnd(reason, error) {
+    if (res.status.type === 'ended') return
+    res.status = { type: 'ended', reason, error }
+    for (const callback of subscribers) callback()
   }
-  const results = query ? store.list(query) : rows
-  return (
-    <aside className="prc-sidebar" aria-label="对话管理">
-      <div className="prc-row">
-        <Button className="btn prc-new" disabled={busy} onClick={() => choose(null)}>
-          <MessageSquarePlus />
-          新对话
-        </Button>
-        <Button className="icon-btn" aria-label="收起对话列表" onClick={close}>
-          <PanelLeft />
-        </Button>
-      </div>
-      <div className="prc-find">
-        {!searchOpen ? (
-          <>
-            <b>最近对话</b>
-            <Button className="icon-btn" aria-label="搜索对话" onClick={() => setSearchOpen(true)}>
-              <Search />
-            </Button>
-          </>
-        ) : (
-          <div className="prc-finder">
-            <Search />
-            <input
-              value={query}
-              ref={searchRef}
-              placeholder="搜索标题或正文"
-              aria-label="搜索对话记录"
-              onChange={(e) => onSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return
-                if (e.key === 'Escape') {
-                  e.preventDefault()
-                  hideSearch()
-                }
-                if (e.key === 'Enter' && results.length && !busy) {
-                  choose(results[0].id)
-                  hideSearch()
-                }
-              }}
-            />
-            <Button
-              className="icon-btn"
-              aria-label={query ? '清空搜索' : '关闭搜索'}
-              onClick={() => {
-                if (query) {
-                  onSearch('')
-                  searchRef.current.focus()
-                } else hideSearch()
-              }}
-            >
-              <X />
-            </Button>
-          </div>
-        )}
-      </div>
-      <div className="prc-recents">
-        {!results.length && (
-          <div className="prc-placeholder">
-            {query ? (
-              <>
-                <Search />
-                没有匹配的对话
-              </>
-            ) : (
-              <>
-                <MessageCircle />
-                第一轮问答后，
-                <br />
-                记录会保存在这里。
-              </>
-            )}
-          </div>
-        )}
-        {results.map((row) => (
-          <div key={row.id} className="prc-recent" data-current={current === row.id}>
-            <Button
-              disabled={busy}
-              title={row.title}
-              aria-current={current === row.id ? 'true' : undefined}
-              onClick={() => {
-                choose(row.id)
-                hideSearch()
-              }}
-            >
-              <span>{row.title}</span>
-              <small>
-                {new Date(row.updatedAt).toLocaleDateString('zh-CN', { month: 'short', day: 'numeric' })} ·{' '}
-                {row.count} 条消息
-              </small>
-            </Button>
-            <Button
-              className="icon-btn"
-              disabled={busy}
-              onClick={() => onAction({ kind: 'manage', ...row })}
-              aria-label={'管理对话 ' + row.title}
-            >
-              <Ellipsis />
-            </Button>
-          </div>
-        ))}
-      </div>
-      <Button className="prc-privacy" disabled={busy} onClick={() => onAction({ kind: 'privacy' })}>
-        <LockKeyhole />
-        {store.persistent ? '本机保留 30 天' : '仅当前标签页'}
-        <SlidersHorizontal />
-      </Button>
-    </aside>
-  )
+  utterance.addEventListener('end', () => handleEnd('finished'))
+  utterance.addEventListener('error', (e) => handleEnd('error', e.error))
+  const res = {
+    status: { type: 'running' },
+    cancel() {
+      if (res.status.type === 'ended') return
+      window.speechSynthesis.cancel()
+      handleEnd('cancelled')
+    },
+    subscribe(callback) {
+      subscribers.add(callback)
+      if (res.status.type === 'ended') queueMicrotask(() => subscribers.has(callback) && callback())
+      return () => subscribers.delete(callback)
+    },
+  }
+  window.speechSynthesis.speak(utterance)
+  return res
 }
 
-function HistoryAction({ action, store, dismiss, onChange, onAction, hasChats }) {
-  const [label, setLabel] = useState(action.title || '')
-  const { kind } = action
-  const all = kind === 'clear'
-  const title =
-    kind === 'manage'
-      ? '管理对话'
-      : kind === 'privacy'
-        ? '对话隐私'
-        : all
-          ? '清空全部对话？'
-          : '删除这条对话？'
-  return (
-    <Modal title={title} dismiss={dismiss}>
-      <div>
-        <div className="prc-row">
-          <h2>{title}</h2>
-          <Button className="icon-btn" aria-label="关闭" onClick={dismiss}>
-            <X />
-          </Button>
-        </div>
-        {kind === 'manage' ? (
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (label.trim()) onChange('rename', label.trim())
-            }}
-          >
-            <label>
-              对话名称
-              <input data-focus value={label} maxLength={60} onChange={(e) => setLabel(e.target.value)} />
-            </label>
-            <div className="prc-row">
-              <Button className="btn danger sm" onClick={() => onAction({ ...action, kind: 'delete' })}>
-                <Trash2 />
-                删除对话
-              </Button>
-              <Button className="btn primary sm" type="submit" disabled={!label.trim()}>
-                <Check />
-                保存名称
-              </Button>
-            </div>
-          </form>
-        ) : kind === 'privacy' ? (
-          <>
-            <p>默认只在当前标签页保留记录。启用后，此浏览器可恢复最近 30 天的对话。共用设备请保持关闭。</p>
-            <label className="prc-setting">
-              <input
-                type="checkbox"
-                checked={store.persistent}
-                onChange={(e) => onChange('persist', e.target.checked)}
-              />
-              在此设备保留对话
-            </label>
-            <p>
-              最多保存 32 条对话，每条保留最近 80
-              条消息。未发送的内容不会写入浏览器存储。关闭保留后，记录将移到当前标签页。请勿输入密码或密钥。
-            </p>
-            <Button
-              className="btn danger sm"
-              disabled={!hasChats}
-              onClick={() => onAction({ kind: 'clear' })}
-            >
-              <Trash2 />
-              清空全部对话
-            </Button>
-          </>
-        ) : (
-          <>
-            <p>
-              {all ? '此浏览器中你的所有对话' : '「' + action.title + '」'}
-              将被清除，无法恢复。已上传的模型和排队任务不受影响。
-            </p>
-            <div className="prc-row">
-              <Button className="btn sm" onClick={dismiss}>
-                取消
-              </Button>
-              <Button className="btn danger sm" onClick={() => onChange(kind)}>
-                <Trash2 />
-                {all ? '确认清空' : '确认删除'}
-              </Button>
-            </div>
-          </>
-        )}
-      </div>
-    </Modal>
+function getThreadShortcut(event) {
+  if (event.defaultPrevented || event.isComposing || event.repeat) return
+  const shortcut = assistantShortcut(event)
+  if (shortcut) return shortcut
+  if (!event.altKey && (event.metaKey || event.ctrlKey)) {
+    if (event.shiftKey) return { KeyO: 'new', KeyS: 'sidebar' }[event.code]
+    if (event.code === 'KeyK') return 'search'
+  }
+}
+
+function useThreadShortcuts(chat, locked) {
+  useEffect(() => {
+    function handle(event) {
+      const command = getThreadShortcut(event)
+      if (
+        (command === 'next' || command === 'previous') &&
+        event.target?.matches?.('input,textarea,[contenteditable]')
+      )
+        return
+      if (!command || locked || chat.action || document.querySelector('[role="dialog"],dialog[open]')) return
+      const { current, rows, store } = chat
+      const index = rows.findIndex((r) => r.id === current)
+      const active = rows[index]
+      if (['archive', 'rename', 'pin'].includes(command) && !active) return
+      event.preventDefault()
+      switch (command) {
+        case 'sidebar':
+          return chat.mobile ? chat.setDrawer(!chat.drawer) : chat.setCollapsed(!chat.collapsed)
+        case 'composer':
+          return chat.composer.current?.focus()
+        case 'search':
+          return chat.setAction({ kind: 'search' })
+      }
+      if (chat.busy) return
+      switch (command) {
+        case 'new':
+          return chat.newChat()
+        case 'rename':
+          return chat.setAction({ ...active, kind: 'rename' })
+        case 'archive':
+          if (store.archive(current, true)) {
+            chat.syncHistory()
+            chat.newChat()
+          }
+          return
+        case 'pin':
+          store.pin(current, !active.pinned)
+          return chat.syncHistory()
+        case 'previous':
+        case 'next': {
+          const next = rows[index + (command === 'next' ? 1 : -1)]
+          if (next) chat.choose(next.id)
+        }
+      }
+    }
+    window.addEventListener('keydown', handle)
+    return () => window.removeEventListener('keydown', handle)
+  }, [chat, locked])
+}
+
+const convertMessage = (message) => ({
+  id: message.working ? 'working' : 'turn-' + message.key,
+  role: message.role,
+  content: message.working ? [] : [{ type: 'text', text: message.content }],
+  ...(message.working ? { status: { type: 'running' } } : {}),
+})
+
+// One external store owns the entire active thread. A new scope resets assistant-ui's
+// message repository so older branches and temporary turns cannot reappear.
+function RuntimeProvider({ chat, children }) {
+  const { messages, pending, send, stop, adapters } = chat
+  const turns = useMemo(
+    () => (pending ? [...messages, pending, { role: 'assistant', working: true }] : messages),
+    [messages, pending],
   )
+  const onNew = async (message) => {
+    if (message.content.length !== 1 || message.content[0]?.type !== 'text')
+      return chat.setError('请使用文字描述需求，模型请从附件入口选择。')
+    await send(undefined, message.content[0].text)
+  }
+  const runtime = useExternalStoreRuntime({
+    messages: turns,
+    isRunning: !!pending,
+    onNew,
+    onCancel: stop,
+    convertMessage,
+    adapters,
+  })
+  return <AssistantRuntimeProvider runtime={runtime}>{children}</AssistantRuntimeProvider>
+}
+
+function latestPreview(messages) {
+  const last = messages?.at(-1)
+  return last?.role === 'assistant' && (last.modelId || last.sourceModelId) ? last.key : null
 }
 
 function printContext(settings) {
@@ -344,13 +206,64 @@ function printContext(settings) {
   return values.length ? Object.fromEntries(values) : undefined
 }
 
-function Conversation({ data, api, user, refresh, navigate, initial, setInitial }) {
+// The editor changes on every keystroke. Keep the message tree separate, while
+// action callbacks always use the latest editor state (including unsent drafts).
+function useMessageList(chat) {
+  const actions = useRef(chat)
+  useLayoutEffect(() => {
+    actions.current = chat
+  }, [chat])
+  const { current, messages, pending, temporary, preview, setPreview, busy, data, provider, speechReady } =
+    chat
+  return useMemo(() => {
+    const thread = {
+      current,
+      messages,
+      pending,
+      temporary,
+      preview,
+      setPreview,
+      busy,
+      data,
+      provider,
+      sources,
+      speechReady,
+      notify: (...args) => actions.current.notify(...args),
+      apply: (entry) => actions.current.apply(entry),
+      edit: (entry) => actions.current.edit(entry),
+      retry: (index) => actions.current.retry(index),
+      fork: (index) => actions.current.fork(index),
+    }
+    return <Thread chat={thread} />
+  }, [current, messages, pending, temporary, preview, setPreview, busy, data, provider, speechReady])
+}
+
+function Conversation(props) {
+  const { data, api, user, refresh, navigate, initial, setInitial } = props
+  const adapters = useLocalSpeech()
+  const [mobile, setMobile] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width:768px)').matches,
+  )
+  const [temporary, setTemporary] = useState(false)
+  const [leaving, setLeaving] = useState(null)
+  const [scope, setScope] = useState(0)
+  useEffect(() => {
+    const query = window.matchMedia('(max-width:768px)')
+    const change = () => {
+      setMobile(query.matches)
+      setDrawer(false)
+    }
+    query.addEventListener('change', change)
+    return () => query.removeEventListener('change', change)
+  }, [])
   const [store] = useState(() => createChatHistory(user.historyId))
-  const [rows, setRows] = useState(() => store.list())
+  const [rows, setRows] = useState(() => store.list().filter((r) => !r.archived))
+  function syncHistory() {
+    setRows(store.list().filter((r) => !r.archived))
+  }
   const [action, setAction] = useState(null)
   const [collapsed, setCollapsed] = useState(false)
   const [drawer, setDrawer] = useState(false)
-  const [query, setQuery] = useState('')
   const [boot] = useState(() =>
     initial?.chatDraft || initial?.model || initial?.message || initial?.draft
       ? null
@@ -361,13 +274,11 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
   const [model, setModel] = useState(initial?.model || boot?.model || null)
   const [file, setFile] = useState(initial?.chatDraft?.file || null)
   const [text, setText] = useState(initial?.chatDraft?.text || initial?.message || '')
-  const [menuIndex, setMenuIndex] = useState(0)
-  const [dismissed, setDismissed] = useState(false)
   const [notice, setNotice] = useState('')
   const [drafts] = useState(() => new Map())
   // Keep the submit form intact when reading a different conversation.
   const [context, setContext] = useState(() => ({ ...initial, message: '', chatDraft: undefined }))
-  const title = rows.find((r) => r.id === current)?.title || '新对话'
+  const title = temporary ? '临时对话' : rows.find((r) => r.id === current)?.title || '新对话'
   useEffect(() => {
     if (initial?.chatDraft || initial?.message)
       setInitial((prev) => ({ ...prev, message: '', chatDraft: undefined }))
@@ -380,9 +291,7 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   // Only the active response mounts ModelViewer, including when a thread is restored.
-  const [preview, setPreview] = useState(() =>
-    boot?.messages.at(-1)?.modelId ? boot.messages.at(-1).key : null,
-  )
+  const [preview, setPreview] = useState(() => latestPreview(boot?.messages))
   const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState(null)
   const { scrollRef, contentRef, scrollToBottom, stopScroll, isAtBottom, isNearBottom } = useStickToBottom({
@@ -394,31 +303,33 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
   const focusAfter = useRef(false)
   const request = useRef(null)
   const composer = useRef(null)
-  const chat = useRef(null)
+  const rootRef = useRef(null)
   useEffect(() => {
     const viewport = window.visualViewport
-    const root = chat.current
+    const root = rootRef.current
     if (!viewport || !root) return
     // Mobile browsers can resize the visual viewport alone when the keyboard opens.
     function resize() {
       const typing = viewport.scale === 1 && window.innerHeight - viewport.height > 110
       root.toggleAttribute('data-keyboard', typing)
-      if (typing) root.style.setProperty('--prc-screen', viewport.height + 'px')
-      else root.style.removeProperty('--prc-screen')
+      if (typing) root.style.setProperty('--chat-screen', viewport.height + 'px')
+      else root.style.removeProperty('--chat-screen')
     }
     resize()
     viewport.addEventListener('resize', resize)
     return () => viewport.removeEventListener('resize', resize)
   }, [])
 
-  const upload = useRef(null)
   const apiRef = useRef(api)
   apiRef.current = api
-  const models = [
-    ...new Map(
-      [model, ...localModels, ...(data.models || [])].filter(Boolean).map((x) => [x.id, x]),
-    ).values(),
-  ]
+  const models = useMemo(
+    () => [
+      ...new Map(
+        [model, ...localModels, ...(data.models || [])].filter(Boolean).map((x) => [x.id, x]),
+      ).values(),
+    ],
+    [model, localModels, data.models],
+  )
   const empty = !messages.length && !pending
 
   useEffect(() => {
@@ -447,12 +358,6 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
     },
     [],
   )
-  useEffect(() => {
-    const el = composer.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = Math.min(el.scrollHeight, 150) + 'px'
-  }, [text, empty])
   function latest() {
     void scrollToBottom({ animation: 'instant' })
   }
@@ -484,7 +389,6 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
     Promise.resolve(refresh()).catch(() => setError('模型已保存，库存刷新失败。'))
   }
 
-  const saved = !!user.historyId
   const [unresolved, setUnresolved] = useState(boot?.missingModel ? boot.modelId : null)
   // A hash navigation can mount this page before the model list arrives.
   useEffect(() => {
@@ -510,63 +414,84 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
         : prev,
     )
   }, [data.models, unresolved])
-  function choose(id, forget = false) {
+
+  // Temporary threads stay out of the browser history store, including unsent drafts.
+  function protect(callback) {
+    if (temporary && (messages.length || file || text.trim())) {
+      setAction(null)
+      setDrawer(false)
+      setLeaving(() => callback)
+    } else callback()
+  }
+  function choose(id, nextTemporary = false, confirmed = false) {
     if (request.current) return
+    if (!confirmed && temporary) return protect(() => choose(id, nextTemporary, true))
     setDrawer(false)
     setAction(null)
-    setQuery('')
     if (id && current === id) return
-    if (!forget && current !== id) drafts.set(current, { file, text, model, unresolved, context })
-    if (!current && !id) drafts.delete(null)
     const next = id ? store.get(id, models) : null
-    const savedDraft = drafts.get(id)
+    if (id && !next) {
+      syncHistory()
+      return props.notify('这条对话已不存在。', 'error')
+    }
+    if (!temporary && (current !== id || nextTemporary) && (!current || store.get(current))) {
+      drafts.set(current, { file, text, model, unresolved, context })
+    }
+    if (!temporary && !nextTemporary && !current && !id) drafts.delete(null)
+    const savedDraft = nextTemporary ? null : drafts.get(id)
     setModel(savedDraft ? savedDraft.model : next?.model || null)
     setUnresolved(savedDraft ? savedDraft.unresolved : next?.missingModel ? next.modelId : null)
     setMessages(next?.messages || [])
-    if (next?.messages.length) requestAnimationFrame(latest)
-    store.select(id)
+    setTemporary(!!nextTemporary)
+    if (!nextTemporary) store.select(id)
+    setScope((v) => v + 1)
     setCurrent(id)
     setText(savedDraft?.text || '')
     setFile(savedDraft?.file || null)
     setContext(savedDraft?.context || {})
     setProvider(providers.includes('local') ? 'local' : '')
-    const last = next?.messages.at(-1)
-    setPreview(last?.modelId ? last.key : null)
+    setPreview(latestPreview(next?.messages))
     setError('')
     setNotice('')
-    setDismissed(false)
-    setMenuIndex(0)
-    if (!window.matchMedia('(pointer: coarse)').matches) composer.current?.focus()
+    requestAnimationFrame(() => {
+      if (next?.messages.length) latest()
+      if (!mobile) composer.current?.focus({ preventScroll: true })
+    })
   }
-  function changeHistory(kind, label) {
-    const id = action.id
-    if (kind === 'rename') store.rename(id, label)
-    if (kind === 'persist') store.setPersistent(label)
-    if (kind === 'delete') {
-      store.remove(id)
-      drafts.delete(id)
-      if (id === current) choose(null, true)
-    }
-    if (kind === 'clear') {
-      store.clear()
-      drafts.clear()
-      if (current) choose(null, true)
-    }
-    setRows(store.list())
-    setAction(null)
+  function newChat(isTemporary = false) {
+    choose(null, isTemporary === true)
   }
-  const historyProps = {
-    store,
-    rows,
-    current,
-    busy: !!busy,
-    choose,
-    onSearch: setQuery,
-    query,
-    onAction: setAction,
+  function discard(id) {
+    if (id) drafts.delete(id)
+    else drafts.clear()
+  }
+  function fork(index, id = current) {
+    if (!id || request.current) return
+    protect(() => {
+      const saved = store.get(id)
+      // The browser store keeps only the newest 80 turns. Never branch at the wrong message.
+      const offset = id === current && saved ? messages.length - saved.messages.length : 0
+      const until = index == null ? undefined : index - offset
+      if (until < 0) return props.notify('这条消息已超过本机历史保留范围。', 'error')
+      const branch = store.fork(id, until)
+      if (!branch) return props.notify(store.warning || '未能创建分支，请检查本机历史。', 'error')
+      syncHistory()
+      choose(branch, false, true)
+    })
+  }
+  function stop() {
+    request.current?.abort()
+  }
+  function retryProvider() {
+    setProviderError(false)
+    setAttempt((n) => n + 1)
+  }
+  function retry(index) {
+    edit(messages[index - 1])
   }
   const attached = file || model
-  const inlineModel = !!model && !file && messages.at(-1)?.model?.id === model.id
+  const lastReply = messages.at(-1)
+  const inlineModel = !!model && !file && (lastReply?.model || lastReply?.sourceModel)?.id === model.id
   const choices = examples.map(([Icon, label, prompt], i) =>
     i === 0 && attached ? [Icon, '调整模型', '等比改到宽 48 mm，保留原文件'] : [Icon, label, prompt],
   )
@@ -575,20 +500,13 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
     [Layers, '常用材料', '常用的非 PLA 材料有哪些？'],
     [Clock3, '时间成本', '如何查看打印时间和成本？'],
   ]
-  const options =
-    !dismissed && /^\/[^\s/]*$/.test(text)
-      ? commands.filter(([, label]) => label.includes(text.slice(1)))
-      : []
   function pick(prompt) {
     setText(prompt)
-    setDismissed(false)
     composer.current?.focus()
   }
   function edit(turn) {
     if (!turn) return
     setText(turn.content)
-    setDismissed(true)
-    setMenuIndex(0)
     setModel(turn.model || null)
     setFile(null)
     setUnresolved(turn.missingModel ? turn.modelId : null)
@@ -606,9 +524,9 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
     setFile(f)
     setNotice('')
   }
-  async function send(e) {
-    e.preventDefault()
-    const content = text.trim() || (file ? '请检查模型尺寸，给出打印建议。' : '')
+  async function send(e, submittedText) {
+    e?.preventDefault?.()
+    const content = (submittedText ?? text).trim() || (file ? '请检查模型尺寸，给出打印建议。' : '')
     if (!content || request.current || !providers.includes(provider) || unresolved) return
     if (content.length > 2000) return setError('请输入不超过 2000 字的消息。')
     const control = new AbortController()
@@ -617,7 +535,6 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
     setError('')
     setNotice('')
     setText('')
-    setDismissed(false)
     focusAfter.current = true
     const turn = { role: 'user', content, model: file || model, provider, key: messages.length }
     setPending(turn)
@@ -671,12 +588,14 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
           settings: result.settings,
         },
       ]
-      setPreview(result.model ? turn.key + 1 : null)
+      setPreview(result.model || source ? turn.key + 1 : null)
       setMessages(next)
-      const id = store.save({ id: current, messages: next, model: result.model || source })
-      setCurrent(id)
-      setRows(store.list())
-      drafts.delete(current)
+      if (!temporary) {
+        const id = store.save({ id: current, messages: next, model: result.model || source })
+        setCurrent(id)
+        syncHistory()
+        drafts.delete(current)
+      }
     } catch (err) {
       setText(content)
       setError(
@@ -692,6 +611,9 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
     }
   }
   function apply(entry) {
+    protect(() => openDraft(entry))
+  }
+  function openDraft(entry) {
     const next = entry.model || entry.sourceModel || model
     const draft = context.draft ? { ...context.draft } : undefined
     if (draft && (next?.id !== context.model?.id || Object.keys(entry.settings || {}).length)) {
@@ -707,20 +629,84 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
     })
     navigate('submit')
   }
+
+  const chat = {
+    ...props,
+    user,
+    navigate: (...args) => protect(() => navigate(...args)),
+    mobile,
+    collapsed,
+    setCollapsed,
+    drawer,
+    setDrawer,
+    store,
+    rows,
+    current,
+    title,
+    action,
+    setAction,
+    choose,
+    newChat,
+    syncHistory,
+    discard,
+    fork,
+    temporary,
+    context,
+    provider,
+    setProvider,
+    providers,
+    sources,
+    codexMode,
+    providerError,
+    retryProvider,
+    messages,
+    pending,
+    busy,
+    preview,
+    setPreview,
+    apply,
+    edit,
+    retry,
+    scrollRef,
+    contentRef,
+    latest,
+    isAtBottom,
+    empty,
+    file,
+    model,
+    models,
+    unresolved,
+    inlineModel,
+    attach,
+    stage,
+    text,
+    setText,
+    composer,
+    pick,
+    choices,
+    commands,
+    send,
+    stop,
+    error,
+    setError,
+    notice,
+    setNotice,
+    adapters,
+    speechReady: !!adapters?.speech,
+  }
+  useThreadShortcuts(chat, !!leaving)
+  const messageList = useMessageList(chat)
   return (
     <section
-      className={'prc-chat ' + (empty ? 'prc-empty' : 'prc-active')}
+      className="prc-chat bui-theme"
+      data-empty={empty}
+      data-collapsed={collapsed}
+      ref={rootRef}
       aria-label="打印对话"
-      ref={chat}
-      style={{
-        '--rail': (collapsed ? sidebarMotion.collapsedWidth : sidebarMotion.expandedWidth) + 'px',
-        '--rail-time': sidebarMotion.duration + 'ms',
-        '--rail-curve': sidebarMotion.easing,
-      }}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
-          setDragging(true)
+          if (!busy) setDragging(true)
         }
       }}
       onDragLeave={(e) => {
@@ -733,379 +719,107 @@ function Conversation({ data, api, user, refresh, navigate, initial, setInitial 
         else stage(e.dataTransfer.files[0])
       }}
     >
-      {dragging && <div className="prc-drop">松开以添加模型，发送时上传</div>}
-
-      <div className="prc-rail">
-        {collapsed ? (
-          <div className="prc-fold">
-            <Button className="icon-btn" aria-label="展开对话列表" onClick={() => setCollapsed(false)}>
-              <PanelLeft />
-            </Button>
-            <Button className="icon-btn" aria-label="新对话" disabled={!!busy} onClick={() => choose(null)}>
-              <MessageSquarePlus />
-            </Button>
-          </div>
-        ) : (
-          <HistoryPanel {...historyProps} close={() => setCollapsed(true)} />
-        )}
-      </div>
-      {drawer && (
-        <Modal title="对话列表" drawer dismiss={() => setDrawer(false)}>
-          <HistoryPanel {...historyProps} close={() => setDrawer(false)} />
-        </Modal>
-      )}
-      {action && (
-        <HistoryAction
-          key={action.kind}
-          {...{ action, store }}
-          dismiss={() => setAction(null)}
-          onChange={changeHistory}
-          onAction={setAction}
-          hasChats={!!rows.length}
-        />
-      )}
-      <div className="prc-main">
-        <div className="prc-top">
-          <Button className="icon-btn prc-small" aria-label="打开对话列表" onClick={() => setDrawer(true)}>
-            <PanelLeft />
-          </Button>
-          <h1 title={title}>{title}</h1>
-          {current && (
-            <Button
-              className="icon-btn prc-manage"
-              aria-label="管理当前对话"
-              disabled={!!busy}
-              onClick={() => setAction({ kind: 'manage', id: current, title })}
-            >
-              <Pencil />
-            </Button>
-          )}
-          {context.fromSubmit && (
-            <Button className="btn sm" disabled={!!busy} onClick={() => navigate('submit')}>
-              返回参数
-            </Button>
-          )}
-          <div className="prc-spacer" />
-          <Context data={data} />
-          <Button
-            className="icon-btn prc-small"
-            aria-label="新对话"
-            disabled={!!busy}
-            onClick={() => choose(null)}
-          >
-            <MessageSquarePlus />
-          </Button>
-        </div>
-        {empty ? (
-          <header className="prc-hero">
-            <Slices />
-            <h2>今天想打印什么？</h2>
-            <p>从一句话开始设计，或上传模型一起调整。</p>
-          </header>
-        ) : (
-          <div className="prc-scroll" ref={scrollRef} role="log" aria-label="对话记录" tabIndex={0}>
-            <div className="prc-thread" ref={contentRef}>
-              {[...messages, ...(pending ? [pending] : [])].map((entry, i) =>
-                entry.role === 'user' ? (
-                  <article key={entry.key} className="prc-user">
-                    <div className="prc-bubble">
-                      {(entry.model || entry.missingModel) && (
-                        <span>
-                          <FileBox />
-                          {entry.model?.name || '原附件不可用'}
-                        </span>
-                      )}
-                      <p className="prc-text" dir="auto">
-                        {entry.content}
-                      </p>
-                    </div>
-                    {entry !== pending && (
-                      <MessageActions text={entry.content} disabled={!!busy} onEdit={() => edit(entry)} />
-                    )}
-                  </article>
-                ) : (
-                  <Reply
-                    key={(current || 'new') + entry.key}
-                    {...{ entry, apply, preview, setPreview }}
-                    materials={data.materials || []}
-                    busy={!!busy}
-                    onRetry={messages[i - 1]?.role === 'user' ? () => edit(messages[i - 1]) : undefined}
-                  />
-                ),
-              )}
-              {pending && (
-                <ComposerStatus>
-                  <Working label={busy === 'upload' ? '正在上传模型' : '等待' + sources[provider] + '响应'} />
-                </ComposerStatus>
-              )}
-            </div>
-          </div>
-        )}
-        <div className="prc-dock">
-          {!isAtBottom && !isNearBottom && !empty && (
-            <Button className="prc-jump" onClick={latest}>
-              <ArrowDown />
-              跳到最新
-            </Button>
-          )}
-          {error && (
-            <div role="alert" className="prc-warning">
-              {error}
-            </div>
-          )}
-          {store.warning && (
-            <div role="status" className="prc-warning">
-              {store.warning}
-            </div>
-          )}
-          {providerError && (
-            <Button
-              className="btn sm"
-              onClick={() => {
-                setProviderError(false)
-                setAttempt((a) => a + 1)
-              }}
-            >
-              <RotateCcw />
-              重新连接助手
-            </Button>
-          )}
-          {provider && provider !== 'local' && (
-            <p className="prc-warning">
-              发送后，{sources[provider]}
-              {provider === 'codex' && codexMode === 'cli' ? ' CLI' : ''}{' '}
-              将收到文字、该渠道的对话、材料与队列摘要和模型尺寸，不传模型文件。
-            </p>
-          )}
-          {notice && (
-            <small role="status" className="prc-convert">
-              {notice}
-            </small>
-          )}
-          <form className="prc-composer" onSubmit={send}>
-            {options.length > 0 && (
-              <div className="prc-commands" role="listbox" id="prc-commands" aria-label="快捷提示">
-                {options.map(([Icon, label, prompt], i) => (
-                  <Button
-                    role="option"
-                    key={label}
-                    id={'prc-command-' + i}
-                    aria-selected={menuIndex === i}
-                    onMouseEnter={() => setMenuIndex(i)}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => pick(prompt)}
-                  >
-                    <Icon />
-                    {label}
-                    <small>{prompt}</small>
-                  </Button>
-                ))}
-              </div>
+      <Sidebar chat={chat} />
+      <RuntimeProvider key={scope} chat={chat}>
+        <ThreadPrimitive.Root asChild>
+          <section className="prc-main" aria-label={title}>
+            <Toolbar chat={chat} />
+            {!empty && (
+              <ThreadPrimitive.Viewport asChild autoScroll={false}>
+                <div className="prc-scroll" ref={scrollRef} role="log" aria-label="对话记录" tabIndex={0}>
+                  <div className="prc-thread" ref={contentRef}>
+                    {messageList}
+                  </div>
+                </div>
+              </ThreadPrimitive.Viewport>
             )}
-            {unresolved && (
-              <div className="prc-row">
-                找不到原模型，请重新选择或移除。
-                <Button onClick={() => attach(null)} className="btn sm">
-                  移除
+            <div className="prc-dock">
+              {empty && (
+                <header className="prc-hero">
+                  <h1>
+                    {temporary ? '临时对话' : model || file ? '想怎样调整这个模型？' : '今天想打印什么？'}
+                  </h1>
+                </header>
+              )}
+              {!isAtBottom && !isNearBottom && !empty && (
+                <Button
+                  className="prc-jump"
+                  size="icon"
+                  variant="outline"
+                  onClick={latest}
+                  aria-label="跳到最新"
+                  title="跳到最新"
+                >
+                  <ArrowDown />
                 </Button>
-              </div>
-            )}
-            {!pending && attached && !inlineModel && (
-              <Attachment
-                model={attached}
-                onRemove={() => attach(null)}
-                disabled={!!busy}
-                onApply={model ? () => apply({ model }) : undefined}
-              />
-            )}
-            {file && !pending && (
-              <p className="prc-convert">发送时上传 · {(file.size / 1048576).toFixed(2)} MB</p>
-            )}
-            {model && model.format?.toLowerCase() !== 'stl' && (
-              <p className="prc-convert">调整后将导出 STL，原有颜色和装配信息不会保留。</p>
-            )}
-            <Textarea
-              ref={composer}
-              value={text}
-              disabled={!!busy}
-              rows={1}
-              maxLength={2000}
-              aria-label="输入打印需求"
-              aria-controls={options.length ? 'prc-commands' : undefined}
-              aria-activedescendant={options.length ? 'prc-command-' + menuIndex : undefined}
-              onBlur={(e) => {
-                if (!e.relatedTarget?.closest?.('.prc-commands')) setDismissed(true)
-              }}
-              onFocus={() => setDismissed(false)}
-              onChange={(e) => {
-                setText(e.target.value)
-                setMenuIndex(0)
-                setDismissed(false)
-                setNotice('')
-              }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing || e.keyCode === 229) return
-                if (options.length) {
-                  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                    e.preventDefault()
-                    const i = (menuIndex + (e.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length
-                    setMenuIndex(i)
-                    document.getElementById('prc-command-' + i)?.scrollIntoView({ block: 'nearest' })
-                    return
-                  }
-                  if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'Tab') {
-                    e.preventDefault()
-                    pick(options[menuIndex][2])
-                    return
-                  }
-                  if (e.key === 'Escape') {
-                    e.preventDefault()
-                    setDismissed(true)
-                    return
-                  }
-                }
-                if (
-                  e.key === 'Enter' &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing &&
-                  e.keyCode !== 229 &&
-                  !window.matchMedia('(pointer: coarse)').matches
-                ) {
-                  e.preventDefault()
-                  e.currentTarget.form.requestSubmit()
-                }
-              }}
-              placeholder={
-                attached ? '想调整哪里，或需要怎样的打印效果？' : '描述模型、询问耗材，或输入 / 选择提示…'
-              }
-            />
-            <ComposerActions className="prc-actions">
-              <input
-                type="file"
-                ref={upload}
-                hidden
-                accept=".stl,.obj,.3mf"
-                aria-label="选择模型文件"
-                onChange={(e) => {
-                  const f = e.target.files[0]
-                  e.target.value = ''
-                  stage(f)
-                }}
-              />
-              <Button
-                type="button"
-                className="icon-btn"
-                disabled={!!busy}
-                onClick={() => upload.current.click()}
-                aria-label="上传模型"
-                title="上传 STL、OBJ、3MF，最大 80 MB"
-              >
-                <Paperclip />
-              </Button>
-              {models.length > 0 && (
-                <div className={'prc-picker' + (model ? ' prc-chosen' : '')}>
-                  <Box />
-                  <span title={model?.name}>
-                    {inlineModel ? '沿用此模型' : model ? '当前模型' : '我的模型'}
-                  </span>
-                  <ChevronDown />
-                  <select
-                    aria-label="我的模型"
-                    value={model?.id || ''}
-                    disabled={!!busy}
-                    onChange={(e) =>
-                      e.target.value === '$library'
-                        ? navigate('models')
-                        : attach(models.find((m) => m.id === e.target.value) || null)
-                    }
-                  >
-                    <option value="">不附加模型</option>
-                    {models.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name}
-                      </option>
-                    ))}
-                    {!file && !text && <option value="$library">打开模型库…</option>}
-                  </select>
+              )}
+              {error && (
+                <div role="alert" className="prc-warning">
+                  {error}
                 </div>
               )}
-              {inlineModel && (
-                <Button
-                  className="icon-btn prc-clear"
-                  disabled={!!busy}
-                  aria-label="移除附件"
-                  title="移除附件"
-                  onClick={() => attach(null)}
-                >
-                  <X />
+              {!temporary && store.warning && (
+                <div role="status" className="prc-warning">
+                  {store.warning}
+                </div>
+              )}
+              {providerError && (
+                <Button className="prc-retry" size="sm" variant="outline" onClick={retryProvider}>
+                  <RotateCcw />
+                  重新连接助手
                 </Button>
               )}
-              <div className="prc-spacer" />
-              {text.length > 1750 && <small>{text.length}/2000</small>}
-              <div className="prc-picker">
-                <span>
-                  {providers.length ? sources[provider] || '选择助手' : providerError ? '离线' : '连接中'}
-                </span>
-                <ChevronDown />
-                <select
-                  aria-label="选择助手"
-                  disabled={!!busy || !providers.length}
-                  value={provider}
-                  onChange={(e) => setProvider(e.target.value)}
-                >
-                  {!provider && <option value="">选择助手</option>}
-                  {providers.map((id) => (
-                    <option value={id} key={id}>
-                      {sources[id]}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {pending ? (
-                <Button
-                  key="stop"
-                  type="button"
-                  className="prc-send"
-                  aria-label="停止等待"
-                  onClick={() => request.current?.abort()}
-                >
-                  <Square fill="currentColor" />
-                </Button>
-              ) : (
-                <ComposerSubmit
-                  key="send"
-                  type="submit"
-                  className="prc-send"
-                  disabled={
-                    (!text.trim() && !file) || !!busy || !!unresolved || !providers.includes(provider)
-                  }
-                  aria-label="发送"
-                >
-                  <ArrowUp />
-                </ComposerSubmit>
+              {notice && (
+                <p role="status" className="prc-status">
+                  {notice}
+                </p>
               )}
-            </ComposerActions>
-          </form>
-
-          {empty && (
-            <div className="prc-examples">
-              {choices.map(([Icon, label, prompt]) => (
-                <Button key={label} onClick={() => pick(prompt)}>
-                  <Icon />
-                  {label}
-                </Button>
-              ))}
+              {provider && provider !== 'local' && (
+                <p className="prc-warning">
+                  {sources[provider]}
+                  {provider === 'codex' && codexMode === 'cli' ? ' CLI' : ''}{' '}
+                  将收到本条文字、该渠道最近的对话、材料与队列摘要和模型尺寸，不传模型文件。
+                </p>
+              )}
+              {temporary && <p className="prc-status">此对话不记入历史。上传和生成的模型仍保存在模型库。</p>}
+              <Composer chat={chat} />
             </div>
-          )}
-          <p className="prc-note">
-            {saved ? (store.persistent ? '本机保留 30 天' : '仅当前标签页保留对话') : '离开页面后清空对话'} ·
-            确认后才排队
-          </p>
-        </div>
-      </div>
+            <p className="prc-note">{temporary ? '临时对话' : '请核对模型与打印参数'} · 确认后才加入队列</p>
+          </section>
+        </ThreadPrimitive.Root>
+      </RuntimeProvider>
+      <History chat={chat} />
+      {dragging && <div className="prc-drop">松开以添加模型，发送时上传</div>}
+      <Dialog
+        open={!!leaving}
+        onOpenChange={(open) => {
+          if (!open) setLeaving(null)
+        }}
+      >
+        <DialogPopup className="overflow-y-auto overscroll-contain">
+          <DialogHeader>
+            <DialogTitle>离开临时对话？</DialogTitle>
+            <DialogDescription>
+              此处的消息和草稿无法恢复。已上传或生成的模型仍保留在模型库。
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>继续对话</DialogClose>
+            <Button
+              onClick={() => {
+                setLeaving(null)
+                leaving?.()
+              }}
+            >
+              离开
+            </Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
     </section>
   )
 }
+
 export default function Chat(props) {
   return <Conversation key={props.user.historyId ?? props.user.id} {...props} />
 }

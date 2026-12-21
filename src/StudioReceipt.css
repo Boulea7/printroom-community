@@ -1,64 +1,62 @@
 .studio-receipt {
   display: grid;
-  gap: 10px;
-  width: 100%;
-  padding: 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--control-radius);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.55;
-  font-variant-numeric: tabular-nums;
-}
-.studio-receipt .studio-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.studio-receipt strong,
-.studio-receipt dd {
-  color: var(--text);
-  font-weight: 600;
-}
-.studio-receipt dl {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
 }
+.studio-receipt .studio-top,
 .studio-receipt label,
 .studio-receipt .studio-warning,
-.studio-receipt .studio-top span {
+.studio-top > span {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
-.studio-receipt .studio-warning {
-  color: var(--danger);
-}
-.studio-receipt svg {
-  flex: none;
+.studio-top {
+  flex-wrap: wrap;
+  justify-content: space-between;
 }
 .studio-receipt label {
   cursor: pointer;
-  min-height: 34px;
 }
-.studio-receipt input {
-  accent-color: var(--text);
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-.studio-receipt .btn {
-  min-height: 36px;
-  height: auto;
-  white-space: normal;
-}
-.studio-receipt small {
-  font-size: 12px;
+.studio-top > span {
+  color: var(--green);
 }
 .studio-receipt [role='status']:empty {
   display: none;
+}
+.studio-receipt [role='status'],
+.studio-receipt > span,
+.studio-receipt > small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.studio-receipt .studio-warning {
+  background: var(--orange-tint);
+  border-radius: 10px;
+  padding: 10px 12px;
+  align-items: flex-start;
+}
+.studio-warning svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.studio-receipt table {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.studio-receipt :is(th, td) {
+  padding: 9px 3px;
+  font-weight: 400;
+}
+.studio-receipt thead th {
+  color: var(--muted);
+}
+.studio-receipt [data-slot='button'] {
+  min-height: 34px;
+  white-space: normal;
 }

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { writeClipboard } from './upstream/arc/use-copy-feedback'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -17,9 +18,14 @@ import {
   Search,
   Terminal,
   Wrench,
-  X,
 } from 'lucide-react'
-import { Button } from '@base-ui/react/button'
+import { Button } from './upstream/beautiful/raw/components/atoms/Button'
+import GlideMenu from './upstream/beautiful/raw/components/primitives/GlideMenu'
+import { Checkbox } from './upstream/coss/ui/checkbox'
+import { Progress } from './upstream/arc/progress'
+import { EmptyState } from './upstream/affect/empty-state'
+import { SearchField } from './guides/SearchField'
+import RecommendationCard from './guides/RecommendationCard'
 import { guideTopics } from './guides/topics.mjs'
 import { h3c } from './catalog.mjs'
 import QuickPick, { findFilaments } from './guides/QuickPick'
@@ -64,6 +70,8 @@ function Steps({ topic, steps, onChange }) {
           {steps.length} / {checks.length}
         </span>
         <Button
+          variant="quiet"
+          size="xs"
           className="icon-btn"
           aria-label="重置本清单"
           title="重置本清单"
@@ -73,19 +81,20 @@ function Steps({ topic, steps, onChange }) {
           <RotateCcw />
         </Button>
       </div>
-      <div className="guide-progress">
-        <div style={{ width: (100 * steps.length) / checks.length + '%' }} />
-      </div>
+      <Progress
+        className="guide-progress"
+        label={list + '完成度'}
+        showValue
+        value={steps.length}
+        max={checks.length}
+      />
       {checks.map((line, i) => (
         <label key={line}>
-          <input
-            type="checkbox"
+          <Checkbox
             checked={steps.includes(i)}
-            onChange={(e) => onChange(e.target.checked ? [...steps, i] : steps.filter((x) => x !== i))}
+            onCheckedChange={(v) => onChange(v ? [...steps, i] : steps.filter((x) => x !== i))}
+            aria-label={line}
           />
-          <span className="guide-check">
-            <Check />
-          </span>
           <span>{line}</span>
         </label>
       ))}
@@ -118,59 +127,51 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
   }
   const copy = async (line) => {
     try {
-      await navigator.clipboard.writeText(line)
+      await writeClipboard(line)
       notify('已复制命令')
     } catch {
       notify('请手动选择命令并复制', 'error')
     }
   }
   return (
-    <div className="pr-guide" ref={panel}>
+    <div className="pr-guide bui-theme" ref={panel}>
       <div className="page-heading">
         <h1>打印指南</h1>
-        <div className="guide-search">
-          <Search aria-hidden="true" />
-          <input
-            aria-label="搜索指南"
-            type="search"
-            value={query}
-            placeholder="搜索首层、取件、TPU…"
-            maxLength={180}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setQuery('')
-            }}
-          />
-          {query && (
-            <Button className="icon-btn" aria-label="清空搜索" onClick={() => setQuery('')}>
-              <X />
-            </Button>
-          )}
-        </div>
+        <SearchField
+          className="guide-search"
+          labels={{ ariaLabel: '搜索指南', placeholder: '搜索首层、取件、TPU…' }}
+          maxLength={180}
+          query={query}
+          setQuery={setQuery}
+        />
       </div>
       <div className="guide-layout">
         <nav aria-label="指南主题">
           <span aria-live="polite" className="guide-index">
             {term ? matches.length + ' 个结果' : '主题索引'}
           </span>
-          {matches.map((t) => {
-            const Icon = symbols[t.id]
-            return (
-              <Button
-                key={t.id}
-                aria-current={topic.id === t.id ? 'page' : undefined}
-                onClick={() => setActive(t.id)}
-              >
-                <Icon />
-                {t.title}
-                {t.checks && checked[device.id + t.id]?.length === t.checks.length ? (
-                  <Check />
-                ) : (
-                  <ChevronRight />
-                )}
-              </Button>
-            )
-          })}
+          <GlideMenu className="guide-menu" highlightClassName="inset-x-0 rounded-[10px] bg-hover">
+            {matches.map((t) => {
+              const Icon = symbols[t.id]
+              return (
+                <Button
+                  key={t.id}
+                  data-menu-row
+                  variant="quiet"
+                  aria-current={topic.id === t.id ? 'page' : undefined}
+                  onClick={() => setActive(t.id)}
+                >
+                  <Icon />
+                  {t.title}
+                  {t.checks && checked[device.id + t.id]?.length === t.checks.length ? (
+                    <Check />
+                  ) : (
+                    <ChevronRight />
+                  )}
+                </Button>
+              )
+            })}
+          </GlideMenu>
           {term && (
             <Button className="guide-reset" onClick={() => setQuery('')}>
               <RotateCcw />
@@ -180,15 +181,25 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
         </nav>
         {!topic ? (
           <article className="guide-empty">
-            <Search />
-            <h2>没有找到相关内容</h2>
-            <p>试试「卡料」「支撑」或「隐私」。</p>
-            <Button className="btn" onClick={() => setQuery('')}>
-              浏览全部主题
-            </Button>
-            <Button className="btn" onClick={() => go(['', 'chat', { chatDraft: { text: query.trim() } }])}>
-              在对话中提问 <ArrowRight />
-            </Button>
+            <EmptyState
+              bare
+              icon={<Search />}
+              title="没有找到相关内容"
+              text="试试「卡料」「支撑」或「隐私」。"
+              action={
+                <>
+                  <Button className="btn" onClick={() => setQuery('')}>
+                    浏览全部主题
+                  </Button>
+                  <Button
+                    className="btn"
+                    onClick={() => go(['', 'chat', { chatDraft: { text: query.trim() } }])}
+                  >
+                    在对话中提问 <ArrowRight />
+                  </Button>
+                </>
+              }
+            />
           </article>
         ) : (
           <article key={topic.id}>
@@ -205,12 +216,39 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
                 onChange={(v) => setChecked((c) => ({ ...c, [device.id + topic.id]: v }))}
               />
             )}
+            {topic.id === 'start' && (
+              <RecommendationCard
+                options={['filament', 'design', 'handoff'].map((key, i) => {
+                  const t = topics.find((x) => x.id === key)
+                  return {
+                    key,
+                    body: t.intro,
+                    short: t.heading,
+                    signal: i + 1,
+                    tone: 'var(--text)',
+                    label: '步骤 ' + (i + 1),
+                    cta: t.title,
+                  }
+                })}
+                onAction={(key) => {
+                  setQuery('')
+                  setActive(key)
+                  panel.current?.scrollIntoView({ block: 'start' })
+                }}
+              />
+            )}
             {topic.commands && (
               <div className="guide-commands">
                 {topic.commands.map((line) => (
                   <div key={line}>
                     <code>{line}</code>
-                    <Button className="icon-btn" aria-label={'复制 ' + line} onClick={() => copy(line)}>
+                    <Button
+                      variant="quiet"
+                      size="xs"
+                      className="icon-btn"
+                      aria-label={'复制 ' + line}
+                      onClick={() => copy(line)}
+                    >
                       <Copy />
                     </Button>
                   </div>
@@ -246,7 +284,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
             )}
             <footer>
               {topic.action && (
-                <Button className="btn primary" onClick={() => go(topic.action)}>
+                <Button variant="primary" className="btn primary" onClick={() => go(topic.action)}>
                   {topic.action[0]}
                   <ArrowRight />
                 </Button>

@@ -1,10 +1,27 @@
 import { memo, useEffect, useRef, useState } from 'react'
-import { Button, Input, Separator, Spinner } from './ui/coss'
-import { Meter as MeterPrimitive } from '@base-ui/react/meter'
+// MIT sources in src/upstream and src/ui/LICENSE.*
+// coss p-card-3 + p-input-9; Beautiful UI CredentialSetup; Arc PasswordStrength; affectUI IconButton.
+import { Button } from './upstream/coss/ui/button'
+import { Alert, AlertDescription } from './upstream/coss/ui/alert'
+import { Card, CardDescription, CardFooter, CardHeader, CardPanel, CardTitle } from './upstream/coss/ui/card'
+import { Checkbox } from './upstream/coss/ui/checkbox'
+import { Field, FieldLabel, FieldDescription } from './upstream/coss/ui/field'
+import { Form } from './upstream/coss/ui/form'
+import { Input } from './upstream/coss/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from './upstream/coss/ui/input-group'
+import { Label } from './upstream/coss/ui/label'
+import { Select, SelectTrigger, SelectPopup, SelectItem, SelectValue } from './upstream/coss/ui/select'
+import { Separator } from './upstream/coss/ui/separator'
+import { Spinner } from './upstream/coss/ui/spinner'
+import { Tooltip, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
+import { Button as CredentialButton } from './upstream/beautiful/raw/components/atoms/Button'
+import { Shimmer } from './upstream/beautiful/raw/components/atoms/Shimmer'
+import { IconButton } from './upstream/affect/icon-button'
+import { PasswordStrength } from './upstream/arc/password-strength'
 import { defaultCatalog } from './catalog.mjs'
 import {
+  ArrowLeft,
   ArrowRight,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -52,33 +69,53 @@ const googleMessages = {
   expired: '授权请求已过期，请重新登录。',
 }
 
-function strength(value) {
-  if (!value) return null
-  if (value.length < 12) return { score: 1, label: '至少还需 ' + (12 - value.length) + ' 个字符' }
-  if (new Set(value).size < 6 || /^(?:123456|qwerty|password)/i.test(value))
-    return { score: 1, label: '较弱，建议使用不重复的长口令' }
-  return value.length < 16
-    ? { score: 2, label: '中等，增加长度更好' }
-    : { score: 3, label: '较强，避免与其他网站共用' }
-}
-
-// Adapted from coss ui registry/default/ui/meter.tsx (MIT, ui/LICENSE.coss).
-function PasswordMeter({ meter }) {
+// CredentialSetup's folding region. Keep the original inert boundary and easing.
+// This site only checks user input through its own auth API. No demo credentials or timers.
+const EASE = 'cubic-bezier(0.23,1,0.32,1)'
+function Fold({ open, ms = 260, children }) {
   return (
-    <MeterPrimitive.Root
-      className="pr-auth-strength"
-      data-score={meter.score}
-      value={meter.score}
-      max={3}
-      aria-label="密码强度参考"
-      aria-valuetext={meter.label}
+    <div
+      inert={!open}
+      className="pr-auth-fold grid"
+      style={{
+        gridTemplateRows: open ? '1fr' : '0fr',
+        opacity: open ? 1 : 0,
+        transition:
+          'grid-template-rows ' + ms + 'ms ' + EASE + ', opacity ' + (open ? ms : 120) + 'ms ease-out',
+      }}
     >
-      <MeterPrimitive.Track data-slot="meter-track">
-        <MeterPrimitive.Indicator data-slot="meter-indicator" />
-      </MeterPrimitive.Track>
-      <span role="status">{meter.label}</span>
-    </MeterPrimitive.Root>
+      <div className="min-h-0 overflow-hidden">{children}</div>
+    </div>
   )
+}
+const countCharacters = (value) => value.length
+const passwordRules = [
+  {
+    id: 'length',
+    label: '至少 12 个字符',
+    test: (v) => v.length >= 12,
+    remaining: (v) => Math.max(0, 12 - v.length),
+  },
+  { id: 'distinct', label: '至少两种字符', test: (v) => !!v.trim() && new Set(v).size >= 2 },
+  { id: 'long', label: '建议 16 位以上', test: (v) => v.length >= 16 && new Set(v).size >= 6 },
+  {
+    id: 'variety',
+    label: '建议混合字母、数字等',
+    test: (v) =>
+      new Set(v).size >= 6 && [/\p{L}/u, /\p{N}/u, /[^\p{N}\p{L}\s]/u].filter((re) => re.test(v)).length >= 2,
+  },
+]
+const messages = {
+  levels: { tooShort: '过短', weak: '较弱', fair: '一般', good: '良好', strong: '较强' },
+  showPassword: '显示密码',
+  meterLabel: '密码强度参考',
+  noPassword: '未输入密码',
+  rulesLabel: '密码要求和建议',
+  ruleMet: '，已满足',
+  ruleNotMet: '，未满足',
+  remainingPrefix: '还差',
+  remainingSuffix: '位',
+  summary: ({ label, met, total }) => '密码强度' + label + '，满足 ' + met + ' / ' + total + ' 项',
 }
 
 // A product illustration, independent of account, inventory and telemetry.
@@ -106,27 +143,37 @@ const Exhibit = memo(function Exhibit({ catalog }) {
       </div>
       <div className="pr-auth-caption" aria-live="polite">
         <span>{profile.brand}</span>
-        <strong className={profile.model.length > 5 ? 'pr-auth-wide' : ''}>
-          {profile.model}
-          <span>.</span>
-          {multiple && <ChevronDown aria-hidden="true" />}
-        </strong>
-        {multiple && (
-          <>
-            <small>{profile.id === catalog.activeId ? '本机' : '仅展示'}</small>
-            <select
-              aria-label="选择展示机型"
-              value={profile.id}
-              onChange={(e) => setSelection(e.target.value)}
-            >
+        {multiple ? (
+          <Select
+            items={catalog.models.map((p) => ({ value: p.id, label: p.brand + ' ' + p.model }))}
+            value={profile.id}
+            onValueChange={(id) => {
+              if (id) setSelection(id)
+            }}
+          >
+            <SelectTrigger className="pr-auth-model" aria-label={'选择展示机型，当前为 ' + profile.model}>
+              <SelectValue>
+                <strong className={profile.model.length > 5 ? 'pr-auth-wide' : ''}>
+                  {profile.model}
+                  <span>.</span>
+                </strong>
+              </SelectValue>
+            </SelectTrigger>
+            <SelectPopup className="pr-auth-models" alignItemWithTrigger={false} sideOffset={8}>
               {catalog.models.map((p) => (
-                <option key={p.id} value={p.id}>
+                <SelectItem key={p.id} value={p.id} label={p.brand + ' ' + p.model}>
                   {p.brand} {p.model}
-                  {p.id === catalog.activeId ? ' · 本机' : ' · 仅展示'}
-                </option>
+                  <span className="pr-auth-model-flag">{p.id === catalog.activeId ? '本机' : '仅展示'}</span>
+                </SelectItem>
               ))}
-            </select>
-          </>
+            </SelectPopup>
+            <small>{profile.id === catalog.activeId ? '本机' : '仅展示'}</small>
+          </Select>
+        ) : (
+          <strong className={profile.model.length > 5 ? 'pr-auth-wide' : ''}>
+            {profile.model}
+            <span>.</span>
+          </strong>
         )}
       </div>
       {multiple && (
@@ -141,15 +188,11 @@ const Exhibit = memo(function Exhibit({ catalog }) {
             }
           }}
         >
-          <Button type="button" aria-label="上一款机型" onClick={() => step(-1)}>
-            <ChevronLeft />
-          </Button>
+          <IconButton label="上一款机型" icon={<ChevronLeft />} onClick={() => step(-1)} />
           <span>
             {index + 1} / {total}
           </span>
-          <Button type="button" aria-label="下一款机型" onClick={() => step(1)}>
-            <ChevronRight />
-          </Button>
+          <IconButton label="下一款机型" icon={<ChevronRight />} onClick={() => step(1)} />
         </div>
       )}
       <div className="pr-auth-device">
@@ -170,7 +213,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
   const [google, setGoogle] = useState('loading')
   const [retry, setRetry] = useState(0)
   const [invalid, setInvalid] = useState('')
-  const [meter, setMeter] = useState(null)
+
   const formNode = useRef(null)
   const lock = useRef(false)
   useEffect(() => {
@@ -229,11 +272,11 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
     const fields = formNode.current.elements
     setRestored({
       username: fields.namedItem('username').value,
-      remember: fields.namedItem('remember').checked,
+      remember: new FormData(formNode.current).has('remember'),
     })
     changingMode.current = true
     setInvalid('')
-    setMeter(null)
+
     setError('')
     setForgot(false)
     setHasEmail(false)
@@ -338,6 +381,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
     setCaps(e.getModifierState('CapsLock'))
   }
 
+  const visibilityLabel = visible ? '隐藏密码' : '显示密码'
   return (
     <main className={registering ? 'pr-auth pr-auth-join' : 'pr-auth'}>
       <header className="pr-auth-header">
@@ -354,232 +398,300 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
           {toChat ? '工作台' : '进入对话'}
         </a>
         {toggleTheme && (
-          <Button className="pr-auth-theme" aria-label="切换深浅色" onClick={toggleTheme}>
-            <Sun />
-            <Moon />
-          </Button>
+          <IconButton
+            className="pr-auth-theme"
+            label="切换深浅色"
+            onClick={toggleTheme}
+            icon={
+              <>
+                <Sun />
+                <Moon />
+              </>
+            }
+          />
         )}
       </header>
       <Exhibit catalog={catalog || defaultCatalog} />
       <div className="pr-auth-main">
-        <section className="pr-auth-box" aria-labelledby="pr-auth-title">
-          <form
-            key={registering ? 'signup' : 'signin'}
-            noValidate
-            ref={formNode}
-            onSubmit={submit}
-            method="post"
-            autoComplete="on"
-            aria-busy={!!busy}
-            onInput={(e) => {
-              if (error && (!invalid || invalid === e.target.name)) clearError()
-            }}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                setVisible(false)
-                setForgot(false)
-              }
-            }}
-          >
-            <div className="pr-auth-heading">
-              <h1 id="pr-auth-title" aria-live="polite">
-                {registering
-                  ? toChat
-                    ? '注册后进入对话'
-                    : '加入打印工作台'
-                  : toChat
-                    ? '登录后进入对话'
-                    : '登录工作台'}
-              </h1>
-              <p>
-                {registering
-                  ? '使用管理员提供的邀请码创建账号。'
-                  : toChat
-                    ? '描述想法或上传模型，与助手一起调整打印方案。'
-                    : '上传模型，选择耗材，跟进打印进度。'}
-              </p>
-            </div>
-            <fieldset disabled={!!busy}>
-              {registering && (
-                <label className="pr-auth-field">
-                  <span>邀请码</span>
-                  <Input
-                    nativeInput
-                    {...field('invite')}
-                    required
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    maxLength={128}
-                    placeholder="粘贴邀请码"
-                  />
-                  {fieldError('invite')}
-                </label>
-              )}
-              {google === 'on' && (
-                <div className="pr-auth-social">
-                  <Button
-                    type="button"
-                    className="pr-auth-google"
-                    disabled={!!busy}
-                    onClick={(event) => submit(event, true)}
-                  >
-                    {busy === 'google' ? <Spinner size={18} /> : <GoogleMark />}
-                    {busy === 'google'
-                      ? '正在前往 Google'
-                      : registering
-                        ? '使用 Google 注册'
-                        : '使用 Google 登录'}
-                  </Button>
-                  <div className="pr-auth-or">
-                    <Separator orientation="horizontal" />
-                    <span>或</span>
-                    <Separator orientation="horizontal" />
-                  </div>
-                </div>
-              )}
-              <label className="pr-auth-field">
-                <span>用户名</span>
-                <Input
-                  nativeInput
-                  required
-                  defaultValue={restored.username}
-                  {...field('username')}
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  maxLength={32}
-                  placeholder={registering ? '2–32 位中英文、数字或 . _ -' : '输入用户名'}
-                />
-                {fieldError('username')}
-              </label>
-              <div className="pr-auth-field">
-                <div className="pr-auth-row">
-                  <label htmlFor="pr-auth-password">密码</label>
-                  {!registering && (
-                    <Button
-                      className="pr-auth-help"
-                      type="button"
-                      aria-controls="pr-auth-reset"
-                      aria-expanded={forgot}
-                      onClick={() => setForgot(!forgot)}
-                    >
-                      {forgot ? '收起说明' : '忘记密码？'}
-                    </Button>
-                  )}
-                </div>
-                <div className="pr-auth-password">
-                  <Input
-                    nativeInput
-                    id="pr-auth-password"
-                    {...field('password')}
-                    required
-                    type={visible ? 'text' : 'password'}
-                    autoComplete={registering ? 'new-password' : 'current-password'}
-                    placeholder={registering ? '12–128 个字符' : '输入密码'}
-                    minLength={registering ? 12 : undefined}
-                    maxLength={128}
-                    spellCheck={false}
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    onInput={registering ? (e) => setMeter(strength(e.currentTarget.value)) : undefined}
-                    onKeyDown={checkCaps}
-                    onKeyUp={checkCaps}
-                    onBlur={() => setCaps(false)}
-                  />
-                  <Button
-                    type="button"
-                    aria-controls="pr-auth-password"
-                    aria-label={visible ? '隐藏密码' : '显示密码'}
-                    onClick={() => setVisible(!visible)}
-                  >
-                    {visible ? <EyeOff /> : <Eye />}
-                  </Button>
-                </div>
-                {fieldError('password')}
-                {registering && meter && !invalid && <PasswordMeter meter={meter} />}
-                {caps && <small role="status">大写锁定已开启</small>}
-                {!registering && (
-                  <p id="pr-auth-reset" hidden={!forgot} role="status">
-                    请联系管理员重置密码。登录后，前往「设置 → 我的账号」修改密码。
-                    {google === 'on' && '已绑定 Google 的账号也可直接使用 Google 登录。'}
-                  </p>
-                )}
-              </div>
-              {registering && (
-                <>
-                  <label className="pr-auth-field">
-                    <span>
-                      邮箱 <small>选填</small>
-                    </span>
+        <Card className="pr-auth-box bui-theme" aria-labelledby="pr-auth-title" render={<section />}>
+          <CardHeader className="pr-auth-heading">
+            <CardTitle render={<h1 />} id="pr-auth-title" aria-live="polite">
+              {registering
+                ? toChat
+                  ? '注册后进入对话'
+                  : '加入打印工作台'
+                : toChat
+                  ? '登录后进入对话'
+                  : '登录工作台'}
+            </CardTitle>
+            <CardDescription render={<p />}>
+              {registering
+                ? '使用管理员提供的邀请码创建账号。'
+                : toChat
+                  ? '描述想法或上传模型，与助手一起调整打印方案。'
+                  : '上传模型，选择耗材，跟进打印进度。'}
+            </CardDescription>
+          </CardHeader>
+          <CardPanel>
+            <Form
+              className="flex w-full flex-col gap-4"
+              key={registering ? 'signup' : 'signin'}
+              ref={formNode}
+              onSubmit={submit}
+              method="post"
+              autoComplete="on"
+              aria-busy={!!busy}
+              onInput={(e) => {
+                if (error && (!invalid || invalid === e.target.name)) clearError()
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  setVisible(false)
+                  setForgot(false)
+                }
+              }}
+            >
+              <fieldset disabled={!!busy}>
+                {registering && (
+                  <Field className="pr-auth-field" invalid={invalid === 'invite'}>
+                    <FieldLabel htmlFor="pr-auth-invite">邀请码</FieldLabel>
                     <Input
                       nativeInput
-                      {...field('email')}
-                      type="email"
-                      maxLength={254}
+                      id="pr-auth-invite"
+                      {...field('invite')}
+                      required
+                      autoComplete="off"
+                      autoCapitalize="none"
                       spellCheck={false}
-                      autoComplete="email"
-                      onChange={(e) => setHasEmail(!!e.currentTarget.value.trim())}
-                      placeholder="name@example.com"
+                      maxLength={128}
+                      placeholder="粘贴邀请码"
                     />
-                    {fieldError('email')}
-                    <small>可稍后添加。邮件提醒需站点开启发信并验证邮箱。</small>
-                  </label>
-                  {hasEmail && (
-                    <label className="pr-auth-remember">
-                      <input name="notify" type="checkbox" /> 验证后接收打印进度邮件
-                    </label>
-                  )}
-                </>
-              )}
-              <label className="pr-auth-remember">
-                <input name="remember" type="checkbox" defaultChecked={restored.remember} />
-                在此设备上保持登录 30 天
-              </label>
-              {error && !invalid && (
-                <p id="pr-auth-error" className="pr-auth-error" role="alert" ref={errorNode} tabIndex={-1}>
-                  <CircleAlert />
-                  {error}
-                </p>
-              )}
-              <Button type="submit" className="pr-auth-submit" disabled={!!busy}>
-                {busy === 'password' ? (
-                  <>
-                    <Spinner size={18} />
-                    {registering ? '正在注册' : '正在登录'}
-                  </>
+                    {fieldError('invite')}
+                  </Field>
+                )}
+                {google === 'on' && (
+                  <div className="pr-auth-social">
+                    <Button
+                      variant="outline"
+                      type="button"
+                      className="pr-auth-google"
+                      disabled={!!busy}
+                      onClick={(event) => submit(event, true)}
+                    >
+                      {busy === 'google' ? <Spinner size={18} /> : <GoogleMark />}
+                      {busy === 'google'
+                        ? '正在前往 Google'
+                        : registering
+                          ? '使用 Google 注册'
+                          : '使用 Google 登录'}
+                    </Button>
+                    <div className="pr-auth-or">
+                      <Separator />
+                      <span>或</span>
+                      <Separator />
+                    </div>
+                  </div>
+                )}
+                <Field className="pr-auth-field" invalid={invalid === 'username'}>
+                  <FieldLabel htmlFor="pr-auth-username">用户名</FieldLabel>
+                  <Input
+                    nativeInput
+                    required
+                    id="pr-auth-username"
+                    defaultValue={restored.username}
+                    {...field('username')}
+                    autoComplete="username"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={32}
+                    placeholder={registering ? '2–32 位中英文、数字或 . _ -' : '输入用户名'}
+                  />
+                  {fieldError('username')}
+                </Field>
+                {registering ? (
+                  <div className="pr-auth-create-password">
+                    <PasswordStrength
+                      name="password"
+                      label="密码"
+                      id="pr-auth-password"
+                      autoComplete="new-password"
+                      placeholder="12–128 个字符"
+                      required
+                      minLength={12}
+                      maxLength={128}
+                      shortLength={12}
+                      countCharacters={countCharacters}
+                      rules={passwordRules}
+                      messages={messages}
+                      revealed={visible}
+                      onRevealedChange={setVisible}
+                      error={invalid === 'password' ? error : undefined}
+                      onKeyDown={checkCaps}
+                      onKeyUp={checkCaps}
+                      onBlur={() => setCaps(false)}
+                    />
+                    {caps && <small role="status">大写锁定已开启</small>}
+                  </div>
                 ) : (
+                  <Field className="pr-auth-field" invalid={invalid === 'password'}>
+                    <div className="pr-auth-row">
+                      <FieldLabel htmlFor="pr-auth-password">密码</FieldLabel>
+                      <Button
+                        variant="link"
+                        className="pr-auth-help"
+                        type="button"
+                        aria-controls="pr-auth-reset"
+                        aria-expanded={forgot}
+                        onClick={() => setForgot(!forgot)}
+                      >
+                        {forgot ? '收起说明' : '忘记密码？'}
+                      </Button>
+                    </div>
+                    <InputGroup className="pr-auth-password">
+                      <InputGroupInput
+                        nativeInput
+                        id="pr-auth-password"
+                        {...field('password')}
+                        required
+                        type={visible ? 'text' : 'password'}
+                        autoComplete="current-password"
+                        placeholder="输入密码"
+                        maxLength={128}
+                        spellCheck={false}
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        onKeyDown={checkCaps}
+                        onKeyUp={checkCaps}
+                        onBlur={() => setCaps(false)}
+                      />
+                      <InputGroupAddon align="inline-end">
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                type="button"
+                                aria-label={visibilityLabel}
+                                aria-controls="pr-auth-password"
+                                onClick={() => setVisible(!visible)}
+                                size="icon-xs"
+                                variant="ghost"
+                              />
+                            }
+                          >
+                            {visible ? <EyeOff /> : <Eye />}
+                          </TooltipTrigger>
+                          <TooltipPopup>{visibilityLabel}</TooltipPopup>
+                        </Tooltip>
+                      </InputGroupAddon>
+                    </InputGroup>
+                    {fieldError('password')}
+                    {caps && <small role="status">大写锁定已开启</small>}
+                    <div id="pr-auth-reset">
+                      <Fold open={forgot}>
+                        <FieldDescription role="status">
+                          请联系管理员重置密码。登录后，前往「设置 → 我的账号」修改密码。
+                          {google === 'on' && '已绑定 Google 的账号也可直接使用 Google 登录。'}
+                        </FieldDescription>
+                      </Fold>
+                    </div>
+                  </Field>
+                )}
+                {registering && (
                   <>
-                    {registering ? '创建账号' : '登录'}
-                    <ArrowRight />
+                    <Field className="pr-auth-field" invalid={invalid === 'email'}>
+                      <FieldLabel htmlFor="pr-auth-email">
+                        邮箱 <small>选填</small>
+                      </FieldLabel>
+                      <Input
+                        id="pr-auth-email"
+                        nativeInput
+                        {...field('email')}
+                        type="email"
+                        maxLength={254}
+                        spellCheck={false}
+                        autoComplete="email"
+                        onChange={(e) => setHasEmail(!!e.currentTarget.value.trim())}
+                        placeholder="name@example.com"
+                      />
+                      {fieldError('email')}
+                      <FieldDescription>可稍后添加。邮件提醒需站点开启发信并验证邮箱。</FieldDescription>
+                    </Field>
+                    {hasEmail && (
+                      <Label className="pr-auth-remember">
+                        <Checkbox name="notify" disabled={!!busy} /> 验证后接收打印进度邮件
+                      </Label>
+                    )}
                   </>
                 )}
+                <Label className="pr-auth-remember">
+                  <Checkbox name="remember" disabled={!!busy} defaultChecked={restored.remember} />
+                  在此设备上保持登录 30 天
+                </Label>
+                {error && !invalid && (
+                  <Alert
+                    id="pr-auth-error"
+                    variant="error"
+                    className="pr-auth-error"
+                    ref={errorNode}
+                    tabIndex={-1}
+                  >
+                    <CircleAlert />
+                    <AlertDescription>{error}</AlertDescription>
+                  </Alert>
+                )}
+                <CredentialButton
+                  variant="primary"
+                  type="submit"
+                  className="pr-auth-submit w-full"
+                  disabled={!!busy}
+                >
+                  {busy === 'password' ? (
+                    <>
+                      <Spinner size={18} />
+                      <Shimmer>{registering ? '正在注册' : '正在登录'}</Shimmer>
+                    </>
+                  ) : (
+                    <>
+                      {registering ? '创建账号' : '登录'}
+                      <ArrowRight />
+                    </>
+                  )}
+                </CredentialButton>
+              </fieldset>
+            </Form>
+          </CardPanel>
+          <CardFooter className="border-t">
+            <div className="pr-auth-switch">
+              {!registering && '还没有账号？'}
+              <Button variant="link" type="button" onClick={switchMode} disabled={!!busy}>
+                {registering ? (
+                  <>
+                    <ArrowLeft />
+                    返回登录
+                  </>
+                ) : (
+                  '使用邀请码注册'
+                )}
               </Button>
-            </fieldset>
-          </form>
-          <div className="pr-auth-switch">
-            {registering ? '已有账号？' : '还没有账号？'}
-            <Button type="button" onClick={switchMode} disabled={!!busy}>
-              {registering ? '返回登录' : '使用邀请码注册'}
-            </Button>
-          </div>
-          {google !== 'on' && (
-            <div className="pr-auth-provider" role="status">
-              {google === 'loading' ? (
-                '正在检查登录方式…'
-              ) : google === 'off' ? (
-                '此工作台尚未启用 Google 登录。'
-              ) : (
-                <>
-                  未能检查 Google 登录状态。
-                  <Button type="button" onClick={() => setRetry((n) => n + 1)}>
-                    重试
-                  </Button>
-                </>
-              )}
             </div>
-          )}
-        </section>
+            {google !== 'on' && (
+              <div className="pr-auth-provider" role="status">
+                {google === 'loading' ? (
+                  '正在检查登录方式…'
+                ) : google === 'off' ? (
+                  '此工作台尚未启用 Google 登录。'
+                ) : (
+                  <>
+                    未能检查 Google 登录状态。
+                    <Button variant="link" type="button" onClick={() => setRetry((n) => n + 1)}>
+                      重试
+                    </Button>
+                  </>
+                )}
+              </div>
+            )}
+          </CardFooter>
+        </Card>
       </div>
     </main>
   )

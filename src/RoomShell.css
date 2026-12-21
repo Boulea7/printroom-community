@@ -1,0 +1,193 @@
+/* Printroom sizing and palette over the coss sidebar and its portaled sheet. */
+.room-shell,
+[data-sidebar='sidebar'][data-mobile] {
+  --room-side: #f9f9f9;
+  --room-hover: #efefef;
+  --room-current: #e8e8e8;
+  --room-border: #0000000e;
+}
+[data-theme='dark'] :is(.room-shell, [data-sidebar='sidebar'][data-mobile]) {
+  --room-side: #171717;
+  --room-hover: #242424;
+  --room-current: #303030;
+  --room-border: #ffffff0c;
+}
+.room-main {
+  background: var(--bg);
+  min-width: 0;
+}
+.room-skip {
+  position: fixed;
+  inset: 10px auto auto 10px;
+  z-index: 50;
+  padding: 8px;
+  background: var(--surface);
+  transform: translateY(-150%);
+}
+.room-skip:focus {
+  transform: none;
+}
+.room-sidebar {
+  border-color: var(--room-border);
+  height: 100dvh;
+}
+.room-sidebar [data-sidebar='sidebar'],
+[data-sidebar='sidebar'][data-mobile] {
+  background: var(--room-side);
+  color: var(--text);
+}
+[data-sidebar='sidebar'][data-mobile] {
+  max-width: min(88vw, 320px);
+  padding: 0;
+}
+.room-top {
+  flex-direction: row;
+  align-items: center;
+  gap: 0;
+  min-height: 60px;
+  padding: max(10px, env(safe-area-inset-top)) 10px 10px;
+}
+.room-brand {
+  margin-inline: 9px auto;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  font-weight: 610;
+  letter-spacing: -0.045em;
+  font-size: 18px;
+  min-height: 38px;
+}
+[data-theme='dark'] .room-brand img {
+  filter: grayscale(1) brightness(0) invert(1);
+}
+.room-routes [data-sidebar='group'],
+.room-bottom {
+  padding: 8px 10px;
+}
+.room-routes [data-sidebar='group-label'] {
+  padding-inline: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.room-bottom {
+  padding-bottom: max(12px, env(safe-area-inset-bottom));
+}
+:is(.room-routes, .room-bottom) [data-sidebar='menu'] {
+  gap: 2px;
+}
+:is(.room-routes, .room-bottom) [data-sidebar='menu-button'],
+.room-top [data-sidebar='trigger'],
+.room-mobile [data-sidebar='trigger'],
+.room-mobile a:not(.room-brand) {
+  border-radius: 10px;
+  height: 40px;
+  gap: 12px;
+  padding-inline: 10px;
+  font-size: 14px;
+  transition: background-color 120ms var(--ease-out);
+}
+.room-top [data-sidebar='trigger'],
+.room-mobile [data-sidebar='trigger'],
+.room-mobile a:not(.room-brand) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  color: var(--muted);
+}
+:is(.room-routes, .room-bottom, .room-mobile, .room-top) svg.lucide {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.65;
+}
+:is(.room-routes, .room-bottom) [data-sidebar='menu-button']:hover,
+:is(.room-top, .room-mobile) [data-sidebar='trigger']:hover,
+.room-mobile a:not(.room-brand):hover {
+  background: var(--room-hover);
+  color: var(--text);
+}
+:is(.room-routes, .room-bottom) [data-sidebar='menu-button'][data-active='true'] {
+  background: var(--room-current);
+}
+.room-bottom [data-sidebar='menu-badge'] {
+  top: 10px;
+  right: 10px;
+  background: var(--room-current);
+}
+.room-bottom .room-account[data-sidebar] {
+  padding-inline: 5px 10px;
+  height: 48px;
+  gap: 9px;
+}
+.room-account > span:not([data-slot]) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-right: auto;
+  font-weight: 550;
+}
+.room-account [data-slot='avatar-fallback'] {
+  background: var(--text);
+  color: var(--bg);
+}
+.room-account svg {
+  color: var(--muted);
+}
+/* Coss fixes icon buttons to 32px with Tailwind important utilities.
+   Keep a 40px target centred within the 60px rail and let ScrollArea scroll. */
+@layer base {
+  [data-collapsible='icon'] :is(.room-routes, .room-bottom) [data-sidebar='menu-button'] {
+    width: 40px !important;
+    height: 40px !important;
+    padding: 0 !important;
+  }
+}
+[data-collapsible='icon'] :is(.room-routes, .room-bottom) [data-sidebar='menu-button'] {
+  justify-content: center;
+}
+.room-sidebar [data-sidebar='content'] {
+  overflow: visible;
+}
+[data-collapsible='icon'] [data-sidebar='menu-button'] > :is(span:not([data-slot]), .room-account svg) {
+  display: none;
+}
+[data-collapsible='icon'] .room-unread::after {
+  content: '';
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  top: 6px;
+  right: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.room-mobile {
+  position: sticky;
+  z-index: 25;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--shell-height);
+  padding: 0 9px;
+  background: color-mix(in srgb, var(--bg) 92%, transparent);
+  backdrop-filter: blur(18px);
+  font-size: 16px;
+  font-weight: 550;
+}
+.room-mobile .room-brand {
+  margin: 0;
+  gap: 7px;
+  font-size: 16px;
+  min-height: 44px;
+}
+.room-mobile .room-brand img {
+  width: 20px;
+  height: 20px;
+}
+@media (width < 800px) {
+  :is(.room-routes, .room-bottom) [data-sidebar='menu-button'] {
+    min-height: 44px;
+    font-size: 15px;
+  }
+}

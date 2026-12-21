@@ -1,0 +1,684 @@
+{
+  "license": {
+    "spdx": "MIT",
+    "url": "https://www.beautifului.dev/license",
+    "path": "LICENSE",
+    "sha256": "dcd98784bcd83e727fad4612bfdd20d1363860149e2ca6829f546273b2f8d063"
+  },
+  "items": [
+    {
+      "name": "agent-ask",
+      "title": "Agent Ask",
+      "description": "The agent asks for one thing; the rest wait behind it.",
+      "url": "https://www.beautifului.dev/r/agent-ask.json",
+      "sha256": "d422e2cec0f24e35702aea1871e7db63275273f97b4ba7f95536765995428ab6",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json",
+        "https://www.beautifului.dev/r/shimmer.json",
+        "https://www.beautifului.dev/r/tool-logo.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/AgentAsk.tsx",
+          "sha256": "b5f54cbe37cbb8e849804a9e69a4bca6a0b03c1c356b16d7bb2a361d57a6ac7b"
+        }
+      ]
+    },
+    {
+      "name": "agent-avatar",
+      "title": "Agent Avatar",
+      "description": "A glass marble grown from the agent's name.",
+      "url": "https://www.beautifului.dev/r/agent-avatar.json",
+      "sha256": "1efe85c94e496a39f6ba8c8d6255b0b25202ac910e8994fbbcff5c1ce943367b",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json",
+        "https://www.beautifului.dev/r/segmented-control.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/AgentAvatar.tsx",
+          "sha256": "5a526be90402ec43580ed47d42603ba7a75ccbd088ee9c059b4857dd52bfb514"
+        }
+      ]
+    },
+    {
+      "name": "agent-screen",
+      "title": "Agent Screen",
+      "description": "Watch an agent's screen — open, teach a task, record.",
+      "url": "https://www.beautifului.dev/r/agent-screen.json",
+      "sha256": "ec8ff2df4ed3b441f01d7f1c72cb75781b7566b70199d5f72c0d2d460937cfb9",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/AgentScreen.tsx",
+          "sha256": "c03c3eb958db7a5359dbd06d859b6920a2e27b73823a2bb16f15cbbe158f41b8"
+        }
+      ]
+    },
+    {
+      "name": "approval-card",
+      "title": "Approval Card",
+      "description": "Human-in-the-loop questions the agent asks before acting.",
+      "url": "https://www.beautifului.dev/r/approval-card.json",
+      "sha256": "b10c4670c04c6510c4364561d06cc5a670317993a0fd1473b1af254de64b244e",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json",
+        "https://www.beautifului.dev/r/glide-menu.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/ApprovalCard.tsx",
+          "sha256": "5e90ba19b79f4d385a34e9cf703b15e819c72df93d70a72c8c01aa85d500ca95"
+        }
+      ]
+    },
+    {
+      "name": "approval-expired",
+      "title": "Expired Approval",
+      "description": "An unanswered request lapses with one way forward.",
+      "url": "https://www.beautifului.dev/r/approval-expired.json",
+      "sha256": "ff972e04010596cc48277aedfde38de6db886d239fa8bb72ded0883a2db783a9",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json",
+        "https://www.beautifului.dev/r/shimmer.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/ApprovalExpired.tsx",
+          "sha256": "c6ad97bf806a34b8462a3adff81c6adcd241fa42aa5c473848a10de90fecc371"
+        }
+      ]
+    },
+    {
+      "name": "automation-sentence",
+      "title": "Automation Sentence",
+      "description": "Write an automation as a sentence of editable tags.",
+      "url": "https://www.beautifului.dev/r/automation-sentence.json",
+      "sha256": "1b6d607ba85aef8a27f3a288290240bfe63158e8c6ea9a749aef20696d378ccd",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json",
+        "https://www.beautifului.dev/r/switch.json",
+        "https://www.beautifului.dev/r/tool-logo.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/AutomationSentence.tsx",
+          "sha256": "bfae0afff968daa6c96d9eb995bbc0be89b984d7fa27fb6ccbfe7223259fed7a"
+        }
+      ]
+    },
+    {
+      "name": "button",
+      "title": "Button",
+      "description": "Shared building block used by other Beautiful UI components.",
+      "url": "https://www.beautifului.dev/r/button.json",
+      "sha256": "feeba4ab22801751b949c211594274ed37a5c29112c74cee0adfe9bc8e4b0bb8",
+      "dependencies": [
+        "class-variance-authority"
+      ],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/atoms/Button.tsx",
+          "sha256": "94324a03426a3003133ee910d9ad9d95a267ad62912fec3cec94a30ac2811d10"
+        }
+      ]
+    },
+    {
+      "name": "chat-composer",
+      "title": "Chat",
+      "description": "Tabbed chat panel with reasoning replies and a composer.",
+      "url": "https://www.beautifului.dev/r/chat-composer.json",
+      "sha256": "d5b6d46c629b4664dd46f33b46726942bc28aa68ea43a0f95b06f19a41c07e05",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/ChatComposer.tsx",
+          "sha256": "b9f5c7e4243dbbeccc49a6ae890cabb3fa148050172fb3ff18da2e99ede05b28"
+        }
+      ]
+    },
+    {
+      "name": "code-block",
+      "title": "Code Block",
+      "description": "A line-numbered listing and a unified diff.",
+      "url": "https://www.beautifului.dev/r/code-block.json",
+      "sha256": "ffc7dabbef3aafe076320101f5dc61ef9549592c2535ad45bce17cffc97939e2",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/CodeBlock.tsx",
+          "sha256": "8a6226378fae2334cc3070abf3b768cc09c99e47f711cca4db013a3441b5abe5"
+        }
+      ]
+    },
+    {
+      "name": "context-cards",
+      "title": "Context Cards",
+      "description": "Retrieved knowledge chunks with their sources.",
+      "url": "https://www.beautifului.dev/r/context-cards.json",
+      "sha256": "0fb69d5d800ce99bc954ef74eb340b14209fb905e73506a7e180fd71b6667d96",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/ContextCards.tsx",
+          "sha256": "b8e81bf3a29e2a545cd813c1b41a2cd53846f204c1f89f6e3a9c86d4f1811aff"
+        }
+      ]
+    },
+    {
+      "name": "credential-setup",
+      "title": "Credential Setup",
+      "description": "Paste two keys in any order, then connect.",
+      "url": "https://www.beautifului.dev/r/credential-setup.json",
+      "sha256": "7c7360bdacb7da0ce63fed083f7ce77dd420780ba1d11d02cbb6848d4ff9688f",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json",
+        "https://www.beautifului.dev/r/shimmer.json",
+        "https://www.beautifului.dev/r/tool-logo.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/CredentialSetup.tsx",
+          "sha256": "19c83bcb33416fb22b8f02bda43e17cfade6feb1ba9cf2acedcc820fe9de7ad3"
+        }
+      ]
+    },
+    {
+      "name": "diff-table",
+      "title": "Diff Table",
+      "description": "AI-proposed edits sweeping through tabular data.",
+      "url": "https://www.beautifului.dev/r/diff-table.json",
+      "sha256": "e365ce434e4963d4fedb7c7dcbb11cb69eb61680e2745e47452f4470e4781ddf",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/DiffTable.tsx",
+          "sha256": "40a480909aa2fdf16725cd59a4c0032b638a162084d6be190fce7d801d935397"
+        }
+      ]
+    },
+    {
+      "name": "entity-chip",
+      "title": "EntityChip",
+      "description": "Shared building block used by other Beautiful UI components.",
+      "url": "https://www.beautifului.dev/r/entity-chip.json",
+      "sha256": "2575a4995808154e91acdf0ce94d7185e8c5dab1cddb099f224c3aa64d115390",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/atoms/EntityChip.tsx",
+          "sha256": "d8c194f2adf0a48af9ab20c70361cd3ba4f89636f267200ef6263a32af432e52"
+        }
+      ]
+    },
+    {
+      "name": "filter-table",
+      "title": "Filter Table",
+      "description": "Status chips that reorganize live data.",
+      "url": "https://www.beautifului.dev/r/filter-table.json",
+      "sha256": "92a895c0c38d533c7f4f794b2ac4cfe1abe185aae93b1268def812082fa04a03",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/FilterTable.tsx",
+          "sha256": "7075a6ff652f2a539f835a4ed77e4357404906aff4ba5fb786255965d7aefa74"
+        }
+      ]
+    },
+    {
+      "name": "fine-tune-card",
+      "title": "Fine-tune Card",
+      "description": "The agent adjusts design properties in an inspector.",
+      "url": "https://www.beautifului.dev/r/fine-tune-card.json",
+      "sha256": "2bfcb0277ab73e4a79ed169f128820f8b395a263d4a09de5ec0b15c272c1e371",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/glide-menu.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/FineTuneCard.tsx",
+          "sha256": "fb8df4d8c5aabbb399d115b143af39fcf3bf8a00b77bd7375a01a77ee8e93c24"
+        }
+      ]
+    },
+    {
+      "name": "flowchart",
+      "title": "Flowchart",
+      "description": "Workflow trigger and condition steps on a dotted canvas.",
+      "url": "https://www.beautifului.dev/r/flowchart.json",
+      "sha256": "e63ecaca58d5254899772523ef6681ff6220b986cc186ade82563cf5885aa1e9",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/Flowchart.tsx",
+          "sha256": "2f1a0e7c29df38916a06cdbc00f6d1ce043bf9052bc2bb3e780beaa339077d23"
+        }
+      ]
+    },
+    {
+      "name": "foundation",
+      "title": "Beautiful UI foundation",
+      "description": "Design tokens (:root/.dark), the @theme mapping, base rules, the primitive-* spacing utilities, and shared keyframes every component needs. Then add `@import \"./beautifui/foundation.css\";` to your app's globals.css.",
+      "url": "https://www.beautifului.dev/r/foundation.json",
+      "sha256": "f63cff60075c07ae3dac56c22843d1576ab42718059a76e2c1e381cc8b6b0b38",
+      "dependencies": [],
+      "registryDependencies": [],
+      "files": [
+        {
+          "path": "raw/app/beautifui/foundation.css",
+          "sha256": "53cd9bd44d89b68cc7dd898f1bc760e1307f28ad82ed6c737c9bbf9624afde50"
+        }
+      ]
+    },
+    {
+      "name": "glide-menu",
+      "title": "GlideMenu",
+      "description": "Shared building block used by other Beautiful UI components.",
+      "url": "https://www.beautifului.dev/r/glide-menu.json",
+      "sha256": "8ca85bd9719332b57c5a16306cbb7548ac1c17ad5b9e0061358d231b60a30462",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/GlideMenu.tsx",
+          "sha256": "2b8b64092740dad23aed3367b1e7eaa3e15a8bc0a2ed559c3dec13bb4ba2e00f"
+        }
+      ]
+    },
+    {
+      "name": "insight-cards",
+      "title": "Insight Cards",
+      "description": "Paged agent insights with scrub-ready live charts.",
+      "url": "https://www.beautifului.dev/r/insight-cards.json",
+      "sha256": "0f9d3a3d939cd7256db3bda546eb4ec8aa13e60df03b09bfedc54eeb6b39a757",
+      "dependencies": [
+        "liveline"
+      ],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/InsightCards.tsx",
+          "sha256": "d4c2bc80355dbd388bf780c5e323df260db7fde8483bb9b585c809f214cd7d55"
+        }
+      ]
+    },
+    {
+      "name": "loading-state",
+      "title": "Loading State",
+      "description": "Pixel-grid loader with shimmer and elapsed time.",
+      "url": "https://www.beautifului.dev/r/loading-state.json",
+      "sha256": "a418ce72d2d3aa17ab72dbcea0a396610a8c42946af4c21b0b9b21f4effcfaab",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/LoadingState.tsx",
+          "sha256": "eb1bdcddcd2dbdfe1232b3bf3d7dfd0912ef9b6e0fb1a9b095cb423778e8a8d1"
+        }
+      ]
+    },
+    {
+      "name": "prompt-bar",
+      "title": "Prompt Bar",
+      "description": "Composer with @ sources, / commands, model picker, and dictation.",
+      "url": "https://www.beautifului.dev/r/prompt-bar.json",
+      "sha256": "eaa533f91a3ba8b44582b6e5a69164568763882e68ed23371ccdff9afd39cac9",
+      "dependencies": [
+        "glimm"
+      ],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/PromptBar.tsx",
+          "sha256": "21eaf25ff407e21151051934af8757c0235faf8108cf0d5b38fbb38473e6baae"
+        }
+      ]
+    },
+    {
+      "name": "recommendation-card",
+      "title": "Recommendation Card",
+      "description": "Agent suggestion with a confidence meter and actions.",
+      "url": "https://www.beautifului.dev/r/recommendation-card.json",
+      "sha256": "e9f2c36fe408c3e82b4c2349f10108509498b0bad86dad96320aecb1b52725a8",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json",
+        "https://www.beautifului.dev/r/entity-chip.json",
+        "https://www.beautifului.dev/r/value-pill.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/RecommendationCard.tsx",
+          "sha256": "55325a0c12822b7bd47efdb6d820018d6239167f35bdf1ef30c93c730326dce2"
+        }
+      ]
+    },
+    {
+      "name": "records-table",
+      "title": "Records Table",
+      "description": "CRM-style grid with tags, sorting, and relationship status. Then add `@import \"./beautifui/records-table.css\";` to your app's globals.css.",
+      "url": "https://www.beautifului.dev/r/records-table.json",
+      "sha256": "df83d28730ddda2dc915c691ecde2d3d90049d09aa59fed72358a84f0a73b62f",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/glide-menu.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/RecordsTable.tsx",
+          "sha256": "afd76c17fc4a634d01da6474ab16d3708df426433e5d33dab1b468f6e0aaa054"
+        },
+        {
+          "path": "raw/app/beautifui/records-table.css",
+          "sha256": "635dfc0d2a73b1a3b4930c35b20986b35f3dfbc4abdd86ab8e03490eb4dc90bf"
+        }
+      ]
+    },
+    {
+      "name": "search",
+      "title": "Search",
+      "description": "Command search with live filtering and an empty state.",
+      "url": "https://www.beautifului.dev/r/search.json",
+      "sha256": "22993a95c0d0cf35ed65eb2c94b0cb4e6f4393a00a35c9b4283efe95500425c5",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/glide-menu.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/SearchList.tsx",
+          "sha256": "9fdb3720c5bc06f62915317f967f7ae0fe340e4f9c6181731794558e2248b3bf"
+        }
+      ]
+    },
+    {
+      "name": "segmented-control",
+      "title": "SegmentedControl",
+      "description": "Shared building block used by other Beautiful UI components.",
+      "url": "https://www.beautifului.dev/r/segmented-control.json",
+      "sha256": "e1db35c36426906edc7fe11579fa816e990124dbe3547e02084c5893222a2857",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/atoms/SegmentedControl.tsx",
+          "sha256": "15feddaeba3a8a482d3e4e4d0715138b5e76d37ade0957179fd5a04988d3397c"
+        }
+      ]
+    },
+    {
+      "name": "selection-actions",
+      "title": "Selection Actions",
+      "description": "Highlight a passage and hand it to the agent to rewrite.",
+      "url": "https://www.beautifului.dev/r/selection-actions.json",
+      "sha256": "a87632a111eb5e7a71ad1ca1240671342c837e2cf72d37b977dc98cb6ef93599",
+      "dependencies": [
+        "iconoir-react"
+      ],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json",
+        "https://www.beautifului.dev/r/shimmer.json",
+        "https://www.beautifului.dev/r/stream-text.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/SelectionActions.tsx",
+          "sha256": "14a42885e2b220a0008af4774bb8299b7433ec7de3fb8e38aadfc1ae8c36fa86"
+        }
+      ]
+    },
+    {
+      "name": "shimmer",
+      "title": "Shimmer",
+      "description": "Shared building block used by other Beautiful UI components.",
+      "url": "https://www.beautifului.dev/r/shimmer.json",
+      "sha256": "3f7e02ba2ad044b8a717d162a69f48efbdb7bb22f3eaeb576eb349cd72619a8e",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/atoms/Shimmer.tsx",
+          "sha256": "f93280df5726018b9efec117ea9fe90e6e128d0b530250553bf4a4aee9363c28"
+        }
+      ]
+    },
+    {
+      "name": "sidebar-nav",
+      "title": "Sidebar Nav",
+      "description": "Collapsible workspace and chat navigation with gliding hover states. Then add `@import \"./beautifui/sidebar-nav.css\";` to your app's globals.css.",
+      "url": "https://www.beautifului.dev/r/sidebar-nav.json",
+      "sha256": "781db083928201d1327fecf0b41620140ec8a0874ba53b0904ea20b68095fd31",
+      "dependencies": [
+        "@central-icons-react/round-outlined-radius-2-stroke-2"
+      ],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/glide-menu.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/SidebarNav.tsx",
+          "sha256": "bfc4623491c755826e1aca60f3712adef31634c4596d204af2cf6dd6977e7b7d"
+        },
+        {
+          "path": "raw/app/beautifui/sidebar-nav.css",
+          "sha256": "bd159b23d48bbe7eb4c3b2cf59599b54a9c32bb82e099c9cbca55b698270f4ae"
+        }
+      ]
+    },
+    {
+      "name": "stream-text",
+      "title": "StreamText",
+      "description": "Shared building block used by other Beautiful UI components.",
+      "url": "https://www.beautifului.dev/r/stream-text.json",
+      "sha256": "99b82b8960aacc752c20f359b4258c2b1a07f5e211448cf7d55e067c2195621b",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/atoms/StreamText.tsx",
+          "sha256": "a98d273d90965b7691e97520e12f6f32df7555ccf08ea60e3eed1b24966bae6f"
+        }
+      ]
+    },
+    {
+      "name": "streaming-text",
+      "title": "Streaming Text",
+      "description": "Streamed answer with inline sources, actions, and follow-ups.",
+      "url": "https://www.beautifului.dev/r/streaming-text.json",
+      "sha256": "f2dd3322858f99a92c19f92ce1f4dad7162237f176d3775e7320f857363fcba8",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/StreamingText.tsx",
+          "sha256": "8b17569fbc9c75aef1f82a5310f2402209cc8ab1b13f65fdd71251cb1e1f14d3"
+        }
+      ]
+    },
+    {
+      "name": "switch",
+      "title": "Switch",
+      "description": "Shared building block used by other Beautiful UI components.",
+      "url": "https://www.beautifului.dev/r/switch.json",
+      "sha256": "d7a7b129907302c4f9d3072dd016e20c1452155c67c58fdd0bf6935438c76762",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/atoms/Switch.tsx",
+          "sha256": "a8760ed29cfc604190c718f17480449269b2d3cde103468a96e128fefa3c3f39"
+        }
+      ]
+    },
+    {
+      "name": "task-rows-plan",
+      "title": "Task Plan",
+      "description": "Approve a plan, then watch the same card run it.",
+      "url": "https://www.beautifului.dev/r/task-rows-plan.json",
+      "sha256": "f5cbd78c380381438aabd8fcad9c7264a33e84f45f940146c26453834b0bfadf",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json",
+        "https://www.beautifului.dev/r/button.json",
+        "https://www.beautifului.dev/r/shimmer.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/TaskRowsPlan.tsx",
+          "sha256": "c7dcd1132821bcf477b91db9a102e498fbc3ad467f7936023e70a25e490d02ae"
+        }
+      ]
+    },
+    {
+      "name": "task-rows",
+      "title": "Task Rows",
+      "description": "Live agent task status — running, failed, completed.",
+      "url": "https://www.beautifului.dev/r/task-rows.json",
+      "sha256": "a195e9caa440f795fb42d11001e00d29066b78a353850b054069fd32236742ef",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/TaskRows.tsx",
+          "sha256": "7a81c2a264528405826b8ac9db9e92d4c14ef6fa3fcdb39010022df3cf4c0920"
+        }
+      ]
+    },
+    {
+      "name": "thinking-state",
+      "title": "Thinking",
+      "description": "Expandable traces — steps, reasoning, search, coding.",
+      "url": "https://www.beautifului.dev/r/thinking-state.json",
+      "sha256": "ac29d8e0227c581b74d164dc20cccc5c41902cb9cce80f3df5737d844d9c0f82",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/ThinkingState.tsx",
+          "sha256": "3d73617406120fad93fd15c67054a59debb9e43ccd385a21e2f48a7fb4036e24"
+        }
+      ]
+    },
+    {
+      "name": "tool-chips",
+      "title": "Tool Chips",
+      "description": "Code edits and tool calls as compact chips.",
+      "url": "https://www.beautifului.dev/r/tool-chips.json",
+      "sha256": "5b6fb76f82d0dad8c9a0c65f683a31fae12535fd0b389eeaca17ead7ce322cc9",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/primitives/ToolChips.tsx",
+          "sha256": "b1aeed407f3e86aa66ea6c560fb285b728d7aa1a7fd4ede46bd717c80259f589"
+        }
+      ]
+    },
+    {
+      "name": "tool-logo",
+      "title": "ToolLogo",
+      "description": "Shared building block used by other Beautiful UI components.",
+      "url": "https://www.beautifului.dev/r/tool-logo.json",
+      "sha256": "4fc9a7c59144dc63dc5150ef45113ebe4de999e848dc633dc0ebca6c60f45b19",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/atoms/ToolLogo.tsx",
+          "sha256": "51d3f6129e65e551a0a7d41100e3dc95391a8c7f93c0255970414c9547d96d36"
+        }
+      ]
+    },
+    {
+      "name": "value-pill",
+      "title": "ValuePill",
+      "description": "Shared building block used by other Beautiful UI components.",
+      "url": "https://www.beautifului.dev/r/value-pill.json",
+      "sha256": "070958ca2f12154a943733d65d781931ed51260fffcb0f2c7d52a632dff5e2c8",
+      "dependencies": [],
+      "registryDependencies": [
+        "https://www.beautifului.dev/r/foundation.json"
+      ],
+      "files": [
+        {
+          "path": "raw/components/atoms/ValuePill.tsx",
+          "sha256": "685ca5fba3cccfc1bc23bc6203c066567c200809e83d5d81d3c3491d0a4c9a0a"
+        }
+      ]
+    }
+  ]
+}

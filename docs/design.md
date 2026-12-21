@@ -15,15 +15,28 @@
 
 MCP 的[资源](https://modelcontextprotocol.io/specification/2025-06-18/server/resources)适合承载状态快照，[工具](https://modelcontextprotocol.io/specification/2025-06-18/server/tools)适合表达上传与排队等动作。无论客户端怎样展示，成员可见范围都由服务端决定。私密单照常占用时间。其他成员可以知道前面还有多久，无法据此下载模型。公开标题也不要填写姓名、电话或地址。
 
+## 从旧页面迁移时检查什么
+
+先沿一条真实任务路径检查，再追溯每个控件的来源。参见[原件、适配层与许可](components.md)。仅把第三方源码放入仓库，或重写 CSS 模仿示例，都不能证明复用了该交互。
+
+| 原有入口 | 迁移目标 | 回归时观察 |
+| --- | --- | --- |
+| 工作台、独立对话和登录 | 用统一的导航、抽屉和菜单连接页面 | 桌面收窄到手机时打开和关闭菜单，检查焦点归还、路由和滚动位置 |
+| 侧栏和对话历史 | 沿用上游菜单、搜索与键盘交互，保留本地隐私设置 | 输入中文搜索消息正文，确认选词不会误提交。切换用户后旧记录不出现 |
+| 附件、消息和输入区 | 让对话运行时管理消息视图，任务数据仍由站点提供 | 上传 → 追问 → 参数草稿 → 提交复核。停止、重试和编辑都不应直接生成排队任务 |
+| 模型、耗材和打印参数 | 统一筛选、分段选项、数值调节和空态 | 用键盘或触屏切换颜色，验证缺货、线径不符、离线和超尺寸提示 |
+| 队列、统计和设置 | 用实机、交接单、统计接口和成员权限驱动状态 | 只填备注时仍待补记，实填零值可入账，私密任务不显示其他成员的标题或编号 |
+
 ## 交互组件怎么选
 
 | 项目和一手材料 | 用在哪 | 引入边界 |
 | --- | --- | --- |
-| [Kaze](https://kaze.build/) | 页面标题、短说明、主动作和产品图之间的留白 | 仅作视觉参考 |
+| [Kaze](https://kaze.build/) | 页面标题、短说明、主动作和产品图之间的留白 | 仅作视觉参考。官网链接至[公开仓库](https://github.com/jackwener/Kaze)，未确认适用于所需网站代码或素材的再分发许可 |
+| [Dribbble](https://dribbble.com/terms) 和 [Mobbin](https://mobbin.com/terms) | 比较桌面与手机的层级。通过 Dribbble 作品发现 Horizon UI 和 Flowbite Icons | 只接入两个作者独立 MIT 仓库中的消息样式和图标路径。见[源码与范围](components.md#授权与分发)，不打包作品截图或设计文件 |
 | [Base UI](https://base-ui.com/react/overview/quick-start) · [MIT](https://github.com/mui/base-ui) | 已在登录按钮和队列对话框使用，与现有主题共用焦点、禁用和加载样式 | 继续用同一套组件基础。弹框按 [WAI-ARIA 模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)验证 Tab 循环、Esc 和关闭后归还焦点 |
-| [coss Chat](https://coss.com/ui/docs/chat) · [注册表](https://coss.com/ui/r/chat.json) | 对话页沿用输入框、发送操作区和状态播报，与 Beautiful UI 的会话组件组合 | 独立 [cosscom/ui 许可证](https://raw.githubusercontent.com/cosscom/ui/main/LICENSE)为 MIT。线上注册表本次声明 Base UI 1.8 和 Motion 14，还依赖多个组件。整包覆盖前要逐份核对源码版本与授权，避免降级现有组件 |
+| [coss UI](https://github.com/cosscom/ui/tree/30e2d2bc4fdfa71087dd9d14cb309323023e7fd2/apps/ui/registry/default) | 工作区导航、头像、对话框、菜单、字段和按钮 | [项目副本](../src/upstream/coss)配合 Base UI 使用，主题映射单独维护 |
 | [Beautiful UI](https://www.beautifului.dev/#approval-card) | 参数差异、待确认、过期和执行回执的区分 | 直接适配[MIT 组件](https://www.beautifului.dev/license)，覆盖对话、队列、选材、参数、统计和设置。详见[源码与使用位置](components.md) |
-| [assistant-ui Thread](https://www.assistant-ui.com/docs/primitives/thread) · [MIT](https://github.com/assistant-ui/assistant-ui) | 长对话视口、空状态和滚动跟随。需要跨设备历史和分支时再评估接入 | 当前对话沿用站点 API 和 React 状态，避免额外引入一个会话运行时 |
+| [assistant-ui Thread](https://www.assistant-ui.com/docs/primitives/thread) · [MIT](https://github.com/assistant-ui/assistant-ui) | [消息流](../src/chat/Thread.jsx)、Markdown、[输入](../src/chat/Composer.jsx)和操作栏直接使用 React primitives | 打印草稿、附件权限、设备状态和确认入队仍由站点处理 |
 | [OpenAI ChatKit JS](https://github.com/openai/chatkit-js) · Apache-2.0 | 可选的嵌入式聊天方案，适合已有配套后端的部署方 | 本项目需要离线规则、可切换服务和专用模型操作卡，未捆绑托管客户端。SDK 授权不涵盖其他服务的网页代码与品牌 |
 | [Open WebUI 许可](https://github.com/open-webui/open-webui/blob/main/LICENSE) | 参考自托管会话体验 | 现行许可涉及品牌条件，未复制其前端或资产 |
 

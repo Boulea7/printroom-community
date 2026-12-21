@@ -1,6 +1,6 @@
 # Printroom
 
-**[Open chat](http://127.0.0.1:38164/#chat) · [Model library](http://127.0.0.1:38164/#models)** after starting the local server.
+**v0.3.0 · [Open chat](http://127.0.0.1:38164/#chat) · [Model library](http://127.0.0.1:38164/#models)** after starting the local server.
 
 [中文](README.md) · [Operations](docs/operations.md) · [CLI](docs/cli.md) · [MCP](docs/mcp.md) · [Architecture](docs/architecture.md)
 
@@ -42,7 +42,7 @@ On subsequent starts, set the same `PRINTROOM_DATA` and run `npm start`. Bootstr
 ## Share the printer
 
 1. Set up HTTPS on a dedicated hostname. Set `PRINTROOM_ORIGIN` to the exact external origin including any nonstandard port. Keep the app on loopback behind the proxy. Preserve Host, replace forwarded headers and enable `PRINTROOM_TRUST_PROXY=1` only for a single trusted hop. See [server configuration](docs/server.md) and [.env.example](.env.example). The server does not load this example automatically.
-2. Create a limited or unlimited invitation in Settings. Members can sign up, choose a 30-day session and optionally verify an email address for notifications. In-app messages work without SMTP.
+2. Select your avatar at the bottom of the sidebar, then 邀请码 (Invitations). Create a limited or unlimited invitation. Members can sign up, choose a 30-day session and optionally verify an email address for notifications. In-app messages work without SMTP.
 3. Upload an STL, OBJ or geometry-only 3MF up to 80 MiB. Check dimensions and settings. By default the other members can see the job title, username and basic parameters. Private jobs show only an anonymous queue placeholder and estimates to other members. The owner and operator can access the file in either mode.
 4. The operator can hold a job while waiting for supplies. Hand off the approved first job, inspect the model, re-slice and send in the appropriate slicer. Confirm the physical start in Printroom. Both success and failure require clearing the bed before dispatching the next job. Pickup or shipping is tracked separately. Arrange addresses and charges outside the site.
 5. Back up the complete private data directory while the service is stopped. It includes SQLite, uploads and handoff records. Preserve any external inventory and deployment settings separately. Restore to an isolated directory and verify the queue against the physical printer before resuming.
@@ -57,13 +57,14 @@ Browse [25 filament profiles](docs/filaments.md) in the guide. Check inventory f
 
 [![Printroom chat and print settings](docs/preview/chat.webp)](http://127.0.0.1:38164/#chat)
 
-1. Preview a file in your model library and open it in [chat](docs/agent.md). Ask which colors are loaded, what is in stock and how much work is ahead of you.
-2. Try “用白色 PLA，层高 0.16，打两份” (two in white PLA at 0.16 mm), then “改成蓝色，再加一份” (switch to blue and add one). On the same model, adjustments preserve unchanged settings. Review the draft and visibility before submitting. Chats stay in the current tab by default. Saving recent chats in this browser for 30 days is optional.
-3. For supported H3C handoffs, the operator can [run a local Studio slice](docs/printer.md), refresh the receipt in the queue, check the settings and adopt the new time estimate. The estimate can feed a cost calculation. This neither consumes stock nor starts the printer.
+1. Select 对话 (Chat) in the left sidebar. On mobile, open navigation at the top left. Inside chat, the sidebar shows history, the model library and a link back to the dashboard.
+2. Type `/` in an empty composer for prompts, or `@` followed by a filename to attach one of your models. The **+** menu offers the same actions and file uploads. Compatible browsers offer opt-in Chinese dictation. Your browser may send audio to its speech service. [Voice and privacy details](docs/agent.md#输入和隐私).
+3. Try “用白色 PLA，层高 0.16，打两份” (two in white PLA at 0.16 mm), then “改成蓝色，再加一份” (switch to blue and add one). On the same model, adjustments preserve unchanged settings. Review the draft and visibility before submitting. Chats stay in the current tab by default. Saving recent chats in this browser for 30 days is optional.
+4. For supported H3C handoffs, the operator can [run a local Studio slice](docs/printer.md), refresh the receipt in the queue, check the settings and adopt the new time estimate. The estimate can feed a cost calculation. This neither consumes stock nor starts the printer.
 
 ## Terminal and agents
 
-Download CLI 0.2.0 and MCP from Settings after signing in. MCP offers 16 tools, including job details, notifications and provider discovery. Substitute the actual site and username below. Only the CLI package is needed for terminal use.
+Download CLI 0.2.0 and MCP 0.2.0 from 账号设置 → CLI 与技能 (Account settings → CLI and skills). MCP offers 16 tools, including job details, notifications and provider discovery. Substitute the actual site and username below. Only the CLI package is needed for terminal use.
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz

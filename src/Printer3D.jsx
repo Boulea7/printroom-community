@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { LoaderCircle, Rotate3D, RotateCcw } from 'lucide-react'
+import { LoaderCircle } from 'lucide-react'
+import { Button } from './upstream/coss/ui/button'
+import { Tooltip, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
+import { PrinterViewIcon } from './ui/PrinterViewIcons'
 import './Printer3D.css'
 
 // The GLB is expressed in millimetres and Y is up. Match the Cycles portrait
@@ -240,8 +243,10 @@ function StudioPortrait({ printer, materials = [] }) {
   const request = () => setMode((m) => (m === 'still' ? 'loading' : m))
   const paint = () => draw.current?.(angle.current, live.current.colors, live.current.state)
   function rotate(delta) {
+    if (mode === 'fallback') return
     request()
-    angle.current = delta === null ? 0 : angle.current + delta
+    const turn = delta === null ? 0 : angle.current + delta
+    angle.current = Math.atan2(Math.sin(turn), Math.cos(turn))
     setRotated(Math.abs(angle.current) > 0.001)
     paint()
   }
@@ -283,7 +288,7 @@ function StudioPortrait({ printer, materials = [] }) {
       : mode === 'loading'
         ? '正在载入三维模型'
         : rotated
-          ? '恢复正视角度'
+          ? '恢复初始视角'
           : '旋转查看设备'
   const caption = colors.size && mode === 'ready' ? '按设备上报颜色示意，灰色表示未知' : '料卷配色为示意'
   return (
@@ -292,7 +297,7 @@ function StudioPortrait({ printer, materials = [] }) {
         className="pr-machine"
         title={caption + ' · 横向拖动旋转，双击复位'}
         onPointerDown={(e) => {
-          if (e.button !== 0 || mode === 'fallback') return
+          if (!e.isPrimary || e.button !== 0 || mode === 'fallback') return
           gesture.current = { id: e.pointerId, x: e.clientX }
           e.currentTarget.setPointerCapture(e.pointerId)
         }}
@@ -305,8 +310,8 @@ function StudioPortrait({ printer, materials = [] }) {
             from.x = e.clientX
           }
         }}
-        onLostPointerCapture={() => {
-          gesture.current = null
+        onLostPointerCapture={(e) => {
+          if (gesture.current?.id === e.pointerId) gesture.current = null
         }}
         onDoubleClick={() => {
           if (rotated) rotate(null)
@@ -315,30 +320,48 @@ function StudioPortrait({ printer, materials = [] }) {
         <img src="/h3c-studio.webp" draggable={false} alt={'H3C 与 AMS 3H 外观模型，' + caption} />
         <canvas ref={canvas} aria-hidden="true" />
       </div>
-      <button
-        type="button"
-        aria-label={message}
-        title={message + ' · 可用左右键旋转，Home 复位'}
-        className="pr-device-command"
-        disabled={mode === 'fallback'}
-        onClick={() => rotate(rotated ? null : -0.79)}
-        onKeyDown={(e) => {
-          if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) {
-            e.preventDefault()
-            rotate(e.key === 'Home' ? null : e.key === 'ArrowRight' ? 0.3 : -0.3)
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-lg"
+              className="pr-device-command"
+              aria-label={message}
+              aria-description={
+                mode === 'fallback' ? undefined : '可横向拖动设备或使用左右方向键旋转，按 Home 键复位'
+              }
+              aria-keyshortcuts={mode === 'fallback' ? undefined : 'ArrowLeft ArrowRight Home'}
+              disabled={mode === 'fallback'}
+              aria-busy={mode === 'loading'}
+              onClick={() => rotate(rotated ? null : -0.79)}
+              onKeyDown={(e) => {
+                if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
+                if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  rotate(e.key === 'Home' ? null : e.key === 'ArrowRight' ? 0.3 : -0.3)
+                }
+              }}
+            />
           }
-        }}
-      >
-        {mode === 'fallback' ? (
-          '2D'
-        ) : mode === 'loading' ? (
-          <LoaderCircle />
-        ) : rotated ? (
-          <RotateCcw />
-        ) : (
-          <Rotate3D />
-        )}
-      </button>
+        >
+          {mode === 'fallback' ? (
+            '2D'
+          ) : mode === 'loading' ? (
+            <LoaderCircle aria-hidden="true" />
+          ) : (
+            <PrinterViewIcon reset={rotated} />
+          )}
+        </TooltipTrigger>
+        <TooltipPopup sideOffset={7}>
+          {message}
+          {mode === 'ready' || mode === 'still' ? (
+            <div className="pr-device-shortcuts">拖动或按 ← → 旋转 · Home 复位</div>
+          ) : null}
+        </TooltipPopup>
+      </Tooltip>
       <span className="pr-device-hint" aria-live="polite">
         {message}
       </span>

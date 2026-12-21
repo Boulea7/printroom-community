@@ -1,12 +1,68 @@
 import { useEffect, useState } from 'react'
 import { Check, RefreshCw, TriangleAlert } from 'lucide-react'
-import { Button } from './ui/coss'
+import { Button } from './upstream/coss/ui/button'
+import { Label } from './upstream/coss/ui/label'
+import { Checkbox } from './upstream/coss/ui/checkbox'
+import { ValuePill } from './upstream/beautiful/raw/components/atoms/ValuePill'
 import './StudioReceipt.css'
 
 export default function StudioReceipt(props) {
   return <Receipt key={props.job.handoffId} {...props} />
 }
 
+// Beautiful UI DiffTable (MIT). Keep the table and diff styling, never fake selections.
+// Only time can be applied. A comparison of the remaining inputs is informational.
+function DiffTable({ job, entry }) {
+  const rows = [
+    ['预计用时', job.durationMin, entry.durationMin, '分钟'],
+    ['预计用料', null, entry.grams, 'g'],
+    ['层高', job.settings?.layerHeight, entry.layerHeight, 'mm'],
+    ['喷嘴', job.settings?.nozzle, entry.nozzle, 'mm'],
+  ]
+  const format = (v, unit) => (v == null ? '—' : v + ' ' + unit)
+  return (
+    <table aria-label="预切参数对照" className="w-full table-fixed border-collapse text-left">
+      <colgroup>
+        <col className="w-[34%]" />
+        <col className="w-[30%]" />
+        <col className="w-[36%]" />
+      </colgroup>
+      <thead>
+        <tr className="border-b border-line">
+          {['核对项', '当前任务', '预切回执'].map((h) => (
+            <th scope="col" key={h} className="primitive-table-cell text-[12px] font-medium text-ink-3">
+              {h}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([label, before, after, unit]) => {
+          const changed = before != null && after != null && Number(before) !== Number(after)
+          return (
+            <tr
+              key={label}
+              className="border-b border-line transition-[background-color,filter,opacity] duration-150 last:border-0"
+            >
+              <th scope="row">{label}</th>
+              <td>{format(before, unit)}</td>
+              <td>
+                {changed ? (
+                  <ValuePill tone={label === '预计用时' ? 'neutral' : 'orange'}>
+                    <span className="sr-only">与任务不同，</span>
+                    {format(after, unit)}
+                  </ValuePill>
+                ) : (
+                  format(after, unit)
+                )}
+              </td>
+            </tr>
+          )
+        })}
+      </tbody>
+    </table>
+  )
+}
 function Receipt({ job, api, refresh, notify, onEstimate }) {
   const [entry, setEntry] = useState(null)
   const [problem, setProblem] = useState('')
@@ -42,6 +98,8 @@ function Receipt({ job, api, refresh, notify, onEstimate }) {
         method: 'POST',
         body: { handoffId: job.handoffId, version: entry.version, confirmed: true },
       })
+      if (receipt?.handoffId !== job.handoffId || receipt.version !== entry.version || !receipt.acceptedAt)
+        throw new Error('回执已变化。')
       setEntry(receipt)
       notify('已更新预计时长，未发送打印')
       try {
@@ -57,10 +115,10 @@ function Receipt({ job, api, refresh, notify, onEstimate }) {
     }
   }
   return (
-    <section className="studio-receipt" aria-label="Bambu Studio 预切回执">
+    <section className="studio-receipt bui-theme" aria-label="Bambu Studio 预切回执">
       <div className="studio-top">
         <strong>Studio 预切</strong>
-        <Button className="btn sm" disabled={busy} onClick={() => setAttempt((n) => n + 1)}>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => setAttempt((n) => n + 1)}>
           <RefreshCw size={14} />
           刷新回执
         </Button>
@@ -75,19 +133,7 @@ function Receipt({ job, api, refresh, notify, onEstimate }) {
       </div>
       {entry && (
         <>
-          <dl>
-            {[
-              ['预计用时', entry.durationMin + ' 分钟'],
-              ['预计用料', entry.grams + ' g'],
-              ['层高', entry.layerHeight + ' mm'],
-              ['喷嘴', entry.nozzle + ' mm'],
-            ].map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <DiffTable job={job} entry={entry} />
           <span>PLA Basic · 纹理 PEI · {new Date(entry.createdAt).toLocaleString('zh-CN')}</span>
           {entry.warning && (
             <div className="studio-warning">
@@ -101,7 +147,8 @@ function Receipt({ job, api, refresh, notify, onEstimate }) {
                 <Check size={15} /> 已采用预估
               </span>
               <Button
-                className="btn sm"
+                size="sm"
+                variant="outline"
                 onClick={() => onEstimate({ grams: entry.grams, durationMin: entry.durationMin })}
               >
                 填入成本试算
@@ -109,16 +156,21 @@ function Receipt({ job, api, refresh, notify, onEstimate }) {
             </div>
           ) : (
             <>
-              <label>
-                <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+              <Label>
+                <Checkbox
+                  aria-label="已在 Studio 核对摆放、材料、参数和诊断"
+                  checked={checked}
+                  onCheckedChange={setChecked}
+                  disabled={busy}
+                />
                 已在 Studio 核对摆放、材料、参数和诊断
-              </label>
-              <Button className="btn sm" disabled={!checked || busy} onClick={adopt}>
-                将队列用时从 {job.durationMin} 改为 {entry.durationMin} 分钟
+              </Label>
+              <Button size="sm" loading={busy} disabled={!checked} onClick={adopt}>
+                采用预估 · {entry.durationMin} 分钟
               </Button>
             </>
           )}
-          <small>仅更新预估，不扣料、不开打。</small>
+          <small>只更新预计用时。请在 Studio 核对参数差异，手动发送打印。</small>
         </>
       )}
     </section>

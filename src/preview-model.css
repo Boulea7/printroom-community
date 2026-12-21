@@ -9,7 +9,7 @@
   place-items: center;
   background:
     radial-gradient(color-mix(in srgb, var(--muted) 15%, transparent) 0.7px, transparent 1px) 50% / 18px 18px,
-    var(--soft);
+    radial-gradient(ellipse at 50% 30%, var(--bg), var(--soft));
   border-radius: var(--radius);
 }
 .pv-host,
@@ -54,23 +54,17 @@
   padding: 3px;
   gap: 1px;
 }
-.pv-actions button {
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  background: none;
-  border: 0;
-  color: var(--muted);
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-.pv-actions button:hover,
-.pv-actions [aria-pressed='true'] {
-  background: var(--soft);
+.pv-actions button.ui-icb {
   color: var(--text);
+  border-radius: 8px;
+}
+.pv-actions,
+.pv-view .pv-angles,
+.pv-view .pv-plate {
+  box-shadow: var(--shadow);
+}
+.pv-actions button[aria-pressed='true'] {
+  background: var(--soft);
 }
 .pv-help {
   position: absolute;
@@ -149,8 +143,17 @@
   }
 }
 @media (pointer: coarse) {
-  .pv-actions button {
+  .pv-actions button.ui-icb[data-size='sm'] {
     width: 40px;
     height: 40px;
+  }
+}
+
+@container (max-width:310px) {
+  .pv-view .pv-angles button {
+    padding-inline: 4px;
+  }
+  .pv-view .pv-plate {
+    padding-inline: 4px;
   }
 }

@@ -1,145 +1,46 @@
-/*! Adapted from https://www.beautifului.dev/r/{chat-composer,context-cards,entity-chip,diff-table,approval-card}.json
- * MIT © 2026 Shane Levine · LICENSE.beautiful-ui
- * and https://www.affectui.com/r/{message-actions,thinking-loader}.json
- * MIT © 2026 Florian Höller (adfects) · LICENSE.affect
- */
-import { lazy, Suspense, useEffect, useState } from 'react'
-import { Popover } from '@base-ui/react/popover'
-import {
-  ArrowRight,
-  Box,
-  ChevronDown,
-  Clock3,
-  Download,
-  FileBox,
-  Layers,
-  Pencil,
-  Printer,
-  Settings2,
-  Wrench,
-  X,
-} from 'lucide-react'
-import { Button } from './coss'
+/*! Printroom data adapters. See src/upstream/{beautiful,coss,affect}/ for MIT component sources. */
+import { forwardRef, lazy, Suspense, useState } from 'react'
+import { ArrowRight, Box, ChevronDown, Download, FileBox, Settings2, X } from 'lucide-react'
+import { ContextCards, EntityChip } from '../upstream/beautiful/Chat'
+import { Spinner } from '../upstream/affect/spinner'
+import { Button } from '../upstream/coss/ui/button'
+import { Card } from '../upstream/coss/ui/card'
+import { Checkbox } from '../upstream/coss/ui/checkbox'
+import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '../upstream/coss/ui/table'
+import { Popover, PopoverTrigger, PopoverPopup, PopoverTitle, PopoverClose } from '../upstream/coss/ui/popover'
+import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from '../upstream/coss/ui/tooltip'
 import './ChatParts.css'
 
-const ModelViewer = lazy(() => import('../ModelViewer'))
-const sources = { local: '本地规则', codex: 'Codex', claude: 'Claude' }
-const RAYS = Array.from({ length: 8 }, (_, i) => i)
+// assistant-ui tooltip-icon-button.tsx (MIT, see LICENSE.assistant-ui).
+export const TooltipIconButton = forwardRef(({ children, tooltip, side = 'top', className, ...rest }, ref) => {
+  return (
+    <TooltipProvider>
+      <Tooltip>
+        <TooltipTrigger
+          data-slot={rest['data-slot'] ?? 'button'}
+          render={
+            <Button aria-label={tooltip} variant="ghost" size="icon" {...rest} className={className} ref={ref} />
+          }
+        >
+          {children}
+          <span className="aui-sr-only sr-only">{tooltip}</span>
+        </TooltipTrigger>
+        <TooltipContent side={side}>{tooltip}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  )
+})
 
-// affectUI ThinkingLoader: one real request, no automatic demo phases.
-export function Working({ label = '正在生成回复' }) {
+TooltipIconButton.displayName = 'TooltipIconButton'
+const ModelViewer = lazy(() => import('../ModelViewer'))
+export function Working({ label = '正在生成回复', indicator }) {
   return (
     <span className="bcp-working" role="status" aria-live="polite">
-      <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16">
-        {RAYS.map((i) => (
-          <line
-            key={i}
-            x1="8"
-            y1="1.75"
-            x2="8"
-            y2="4.75"
-            transform={`rotate(${i * 45} 8 8)`}
-            style={{ animationDelay: `${(i - 8) * 100}ms` }}
-          />
-        ))}
-      </svg>
+      {indicator ?? <Spinner size={16} />}
       {label}
     </span>
   )
 }
-
-// affectUI MessageActions, using the copy and regeneration controls.
-const Glyph = ({ d }) => (
-  <svg
-    viewBox="0 0 24 24"
-    width="18"
-    height="18"
-    fill="none"
-    stroke="currentColor"
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    strokeWidth="1.8"
-    aria-hidden="true"
-  >
-    <path d={d} />
-  </svg>
-)
-const icons = {
-  copy: 'M9 9.5A1.5 1.5 0 0 1 10.5 8h8A1.5 1.5 0 0 1 20 9.5v9a1.5 1.5 0 0 1-1.5 1.5h-8A1.5 1.5 0 0 1 9 18.5zM15 8V5.5A1.5 1.5 0 0 0 13.5 4h-8A1.5 1.5 0 0 0 4 5.5v9A1.5 1.5 0 0 0 5.5 16H9',
-  check: 'M5.5 12.5l4.2 4.2L18.5 7.8',
-  redo: 'M19.5 12a7.5 7.5 0 1 1-2.2-5.3L19.5 9M19.5 4.5V9H15',
-}
-export function MessageActions({ text, onEdit, onRetry, disabled = false }) {
-  const [status, setStatus] = useState('')
-  const [copied, setCopied] = useState(0)
-  useEffect(() => {
-    if (!copied) return
-    const t = window.setTimeout(() => {
-      setCopied(0)
-      setStatus('')
-    }, 1600)
-    return () => window.clearTimeout(t)
-  }, [copied])
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text)
-      setStatus('已复制')
-      setCopied(Date.now())
-    } catch {
-      setCopied(0)
-      setStatus('请选中文字复制')
-    }
-  }
-  return (
-    <div className="bcp-actions flex items-center gap-0.5">
-      {onEdit && (
-        <Button aria-label="编辑问题" title="编辑问题" disabled={disabled} onClick={onEdit}>
-          <Pencil size={16} />
-        </Button>
-      )}
-      <Button aria-label={onEdit ? '复制问题' : '复制回复'} title="复制" disabled={!text} onClick={copy}>
-        <Glyph d={copied ? icons.check : icons.copy} />
-      </Button>
-      {onRetry && (
-        <Button aria-label="重新生成" title="重新生成" disabled={disabled} onClick={onRetry}>
-          <Glyph d={icons.redo} />
-        </Button>
-      )}
-      <span role="status">{status}</span>
-    </div>
-  )
-}
-
-// Beautiful UI EntityChip with the actual registered filament as the swatch.
-function EntityChip({ name, color }) {
-  return (
-    <span className="bcp-pill mx-0.5 inline-flex items-center gap-1 rounded-full py-px pl-[3px] pr-1.5 align-middle">
-      <span className="size-4 shrink-0 rounded-full" style={{ backgroundColor: color }} />
-      <span className="text-[12px] font-medium">{name}</span>
-    </span>
-  )
-}
-
-// Beautiful UI ContextCards with live, manually registered and inventory sources kept separate.
-function ContextCards({ chunks }) {
-  return (
-    <div className="flex w-full flex-col gap-2">
-      {chunks.map(({ title, chars, body, Icon }, i) => (
-        <div key={title} className="bcp-panel overflow-hidden" style={{ animationDelay: i * 35 + 'ms' }}>
-          <div className="bcp-bar flex items-center gap-2.5">
-            <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-medium">
-              <Icon size={15} />
-              {title}
-            </span>
-            <span className="bcp-muted ml-auto text-[12px] tabular-nums">{chars}</span>
-          </div>
-          <div className="bcp-muted px-3 py-2 text-[12.5px] leading-relaxed">{body}</div>
-        </div>
-      ))}
-    </div>
-  )
-}
-
 const printerStates = {
   idle: '空闲',
   printing: '打印中',
@@ -151,17 +52,19 @@ export function Context({ data }) {
   const { printer, materials = [], manualSlots = [], tools = [], jobs = [] } = data
   const device = data.catalog?.active
   const name = device?.model || printer?.model || '打印机'
-  const active = jobs.filter((j) =>
-    ['ready', 'queued', 'printing', 'paused', 'awaiting_clear'].includes(j.status),
-  )
-  const state = printer?.connected ? printerStates[printer.state] || '状态待核' : '离线'
+  const active = jobs.filter((j) => ['ready', 'queued', 'printing', 'paused', 'awaiting_clear'].includes(j.status))
+  const state = printer?.connected
+    ? printerStates[printer.state] || '状态待核'
+    : import.meta.env?.VITE_PRINTROOM_PENDING?.trim() || '离线'
   const stock = materials.filter((m) => m.available)
   const loaded = materials.filter((m) => m.loaded?.length)
   const chunks = [
     {
       title: name,
       chars: state,
-      Icon: Printer,
+      source: '设备配置',
+      badge: '3D',
+      tone: 'bg-zinc-500',
       body:
         [
           device?.volume?.length && device.volume.join(' × ') + ' mm',
@@ -174,7 +77,9 @@ export function Context({ data }) {
     {
       title: '队列',
       chars: active.length + ' 项未结束',
-      Icon: Clock3,
+      source: '当前队列',
+      badge: 'Q',
+      tone: 'bg-blue-500',
       body:
         (Number.isFinite(data.waitMin)
           ? '前方工作量约 ' + Math.max(0, Math.ceil(data.waitMin)) + ' 分钟'
@@ -183,7 +88,9 @@ export function Context({ data }) {
     {
       title: '实机上料',
       chars: printer?.connected ? '设备反馈' : '未连接',
-      Icon: Layers,
+      source: '打印机反馈',
+      badge: 'P',
+      tone: 'bg-teal-600',
       body:
         printer?.connected && loaded.length
           ? loaded.map((m) => m.loaded.join('/') + ' 号 ' + m.material + ' ' + m.color).join('、')
@@ -194,7 +101,9 @@ export function Context({ data }) {
     chunks.push({
       title: '手工登记',
       chars: '仅供参考',
-      Icon: Layers,
+      source: '机主记录',
+      badge: 'M',
+      tone: 'bg-amber-600',
       body: manualSlots
         .map((s) => {
           const m = materials.find((x) => x.id === s.materialId)
@@ -205,19 +114,23 @@ export function Context({ data }) {
   chunks.push({
     title: '可选耗材',
     chars: data.connected ? stock.length + ' 款' : '库存未连接',
-    Icon: Box,
+    source: '耗材清单',
+    badge: 'F',
+    tone: 'bg-purple-500',
     body: !data.connected ? (
       '请稍后重新查看库存。'
     ) : stock.length ? (
-      <div className="flex flex-wrap gap-y-1.5">
+      <span className="flex flex-wrap gap-y-1.5">
         {stock.map((m) => (
           <EntityChip
+            monogram=""
+            className="bcp-pill"
             key={m.id}
             color={m.hex}
             name={m.material + ' ' + m.color + (m.verified ? '' : ' · 待验收')}
           />
         ))}
-      </div>
+      </span>
     ) : (
       '暂无可选耗材'
     ),
@@ -226,30 +139,28 @@ export function Context({ data }) {
     chunks.push({
       title: '设备与工具',
       chars: tools.length + ' 种',
-      Icon: Wrench,
+      source: '配件清单',
+      badge: 'T',
+      tone: 'bg-zinc-500',
       body: tools.map((t) => t.name + (t.verified ? '' : '（待核）')).join('、'),
     })
   return (
-    <Popover.Root>
-      <Popover.Trigger className="bcp-trigger" aria-label={name + ' · ' + state + '，查看队列与库存'}>
+    <Popover>
+      <PopoverTrigger className="bcp-trigger" aria-label={name + ' · ' + state + '，查看队列与库存'}>
         <span className="bcp-dot" data-online={!!printer?.connected} />
         {name} · {state}
         <ChevronDown size={14} />
-      </Popover.Trigger>
-      <Popover.Portal>
-        <Popover.Positioner align="end" sideOffset={8} collisionPadding={12} className="bcp-position">
-          <Popover.Popup className="bcp-popup">
-            <div className="flex items-center justify-between px-1 pb-2">
-              <Popover.Title className="text-sm font-semibold">打印环境</Popover.Title>
-              <Popover.Close className="icon-btn" aria-label="关闭打印环境">
-                <X size={17} />
-              </Popover.Close>
-            </div>
-            <ContextCards chunks={chunks} />
-          </Popover.Popup>
-        </Popover.Positioner>
-      </Popover.Portal>
-    </Popover.Root>
+      </PopoverTrigger>
+      <PopoverPopup align="end" sideOffset={8} className="bcp-popup bui-theme">
+        <div className="flex items-center justify-between px-1 pb-2">
+          <PopoverTitle className="text-sm font-semibold">打印环境</PopoverTitle>
+          <PopoverClose render={<TooltipIconButton tooltip="关闭打印环境" />}>
+            <X size={17} />
+          </PopoverClose>
+        </div>
+        <ContextCards chunks={chunks} labels={{ header: '数据来源', count: String(chunks.length) }} />
+      </PopoverPopup>
+    </Popover>
   )
 }
 
@@ -272,31 +183,24 @@ export function Attachment({ model, onRemove, onApply, disabled, download = fals
         </div>
       </div>
       {download && model.id && (
-        <a
-          className="icon-btn"
+        <TooltipIconButton
+          render={<a />}
           href={'/api/models/' + encodeURIComponent(model.id) + '/download'}
           download
-          aria-label="下载模型"
-          title="下载模型"
+          tooltip="下载模型"
         >
           <Download size={16} />
-        </a>
+        </TooltipIconButton>
       )}
       {onApply && (
-        <Button className="btn sm" onClick={onApply} disabled={disabled}>
+        <Button size="sm" onClick={onApply} disabled={disabled}>
           去设置
         </Button>
       )}
       {onRemove && (
-        <Button
-          className="icon-btn"
-          onClick={onRemove}
-          aria-label="移除附件"
-          title="移除附件"
-          disabled={disabled}
-        >
+        <TooltipIconButton onClick={onRemove} tooltip="移除附件" disabled={disabled}>
           <X size={16} />
-        </Button>
+        </TooltipIconButton>
       )}
     </div>
   )
@@ -313,9 +217,10 @@ const fields = {
   notes: ['备注', ''],
 }
 
-// Beautiful UI ApprovalCard + DiffTable. No simulated approval, every selection is passed to the setup form.
-function DraftCard({ entry, materials = [], apply, preview, setPreview, busy }) {
-  const { model, settings, warning, missingModel, missingSourceModel } = entry
+// The 3D preview and hand-off keep the exact parameters selected on this draft.
+export function DraftCard({ entry, materials = [], apply, preview, setPreview, busy, volume }) {
+  const { settings, warning, missingModel, missingSourceModel } = entry
+  const model = entry.model || (!missingModel && entry.sourceModel)
   const [edits, setEdits] = useState({})
   const [details, setDetails] = useState(false)
   const toggleEdit = (key) => setEdits((current) => ({ ...current, [key]: !current[key] }))
@@ -328,11 +233,11 @@ function DraftCard({ entry, materials = [], apply, preview, setPreview, busy }) 
       value: selected.map((m, i) =>
         m ? (
           <EntityChip
+            monogram=""
+            className="bcp-pill"
             key={i}
             color={m.hex}
-            name={
-              m.material + ' ' + m.color + (!m.available ? ' · 暂不可用' : !m.verified ? ' · 待验收' : '')
-            }
+            name={m.material + ' ' + m.color + (!m.available ? ' · 暂不可用' : !m.verified ? ' · 待验收' : '')}
           />
         ) : (
           <span key={i}>材料已变更</span>
@@ -368,19 +273,17 @@ function DraftCard({ entry, materials = [], apply, preview, setPreview, busy }) 
     .filter(Boolean)
     .join(' · ')
   return (
-    <div className="bcp-draft bcp-panel relative overflow-hidden">
+    <Card className="bcp-draft bcp-panel relative overflow-hidden bui-theme">
       {model && (
         <div className="bcp-heading">
           <Attachment model={model} download />
-          <Button
-            className="icon-btn"
-            aria-label={opened ? '收起预览' : '预览模型'}
-            title={opened ? '收起预览' : '预览模型'}
+          <TooltipIconButton
+            tooltip={opened ? '收起预览' : '预览模型'}
             onClick={() => setPreview(opened ? null : entry.key)}
             aria-expanded={opened}
           >
             {opened ? <ChevronDown /> : <Box />}
-          </Button>
+          </TooltipIconButton>
         </div>
       )}
       {opened && (
@@ -388,47 +291,48 @@ function DraftCard({ entry, materials = [], apply, preview, setPreview, busy }) 
           <Suspense fallback={<Working label="正在加载预览" />}>
             <ModelViewer
               model={model}
+              volume={volume}
+              scale={selectedKeys.has('scale') ? settings.scale : 100}
               color={selectedKeys.has('materialIds') ? selected[0]?.hex : undefined}
             />
           </Suspense>
         </div>
       )}
       {details && !!rows.length && (
-        <table aria-label="建议打印参数" className="w-full table-fixed border-collapse text-left">
+        <Table aria-label="建议打印参数" className="w-full table-fixed border-collapse text-left">
           <colgroup>
             <col className="w-[23%]" />
             <col className="w-[57%]" />
             <col className="w-[20%]" />
           </colgroup>
-          <thead>
-            <tr>
+          <TableHeader>
+            <TableRow>
               {['参数', '建议值', '带入'].map((h) => (
-                <th key={h} className="bcp-muted text-xs font-medium">
+                <TableHead key={h} className="bcp-muted text-xs font-medium">
                   {h}
-                </th>
+                </TableHead>
               ))}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((row) => (
-              <tr key={row.key} data-omitted={row.unavailable || !!edits[row.key]}>
-                <td>{row.label}</td>
-                <td className="tabular-nums">{row.value}</td>
-                <td>
+              <TableRow key={row.key} data-omitted={row.unavailable || !!edits[row.key]}>
+                <TableCell>{row.label}</TableCell>
+                <TableCell className="tabular-nums">{row.value}</TableCell>
+                <TableCell>
                   <label>
-                    <input
-                      type="checkbox"
+                    <Checkbox
                       aria-label={'带入' + row.label}
                       checked={!row.unavailable && !edits[row.key]}
                       disabled={busy || row.unavailable}
-                      onChange={() => toggleEdit(row.key)}
+                      onCheckedChange={() => toggleEdit(row.key)}
                     />
                   </label>
-                </td>
-              </tr>
+                </TableCell>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
+          </TableBody>
+        </Table>
       )}
       {rows.some((row) => row.unavailable) && (
         <p className="bcp-note">库存已变化，本次不带入耗材选择。请在打印设置中重新选料。</p>
@@ -438,7 +342,13 @@ function DraftCard({ entry, materials = [], apply, preview, setPreview, busy }) 
       )}
       <div className="bcp-footer">
         {!!rows.length && (
-          <Button className="bcp-summary" aria-expanded={details} onClick={() => setDetails(!details)}>
+          <Button
+            className="bcp-summary"
+            variant="ghost"
+            size="sm"
+            aria-expanded={details}
+            onClick={() => setDetails(!details)}
+          >
             <Settings2 />
             <span>
               参数 {included.length}/{rows.length}
@@ -448,7 +358,8 @@ function DraftCard({ entry, materials = [], apply, preview, setPreview, busy }) 
           </Button>
         )}
         <Button
-          className="btn primary sm"
+          className="bcp-confirm"
+          size="sm"
           disabled={busy || missing || (!model && !included.length)}
           onClick={submit}
         >
@@ -456,24 +367,6 @@ function DraftCard({ entry, materials = [], apply, preview, setPreview, busy }) 
           <ArrowRight size={16} />
         </Button>
       </div>
-    </div>
-  )
-}
-
-// Beautiful UI ChatComposer / Section, using real messages only.
-export function Reply({ entry, materials, apply, preview, setPreview, busy, onRetry }) {
-  return (
-    <article className="bcp-reply flex w-full flex-col gap-1.5">
-      <div className="bcp-author bcp-muted flex items-center gap-1.5 text-xs leading-[1.3]">
-        <img src="/mark.svg" alt="" width={18} height={18} />
-        <span className="font-medium">Printroom</span>
-        <span>{sources[entry.provider] || entry.provider}</span>
-        <MessageActions text={entry.content} onRetry={onRetry} disabled={busy} />
-      </div>
-      <p dir="auto" className="bcp-body">
-        {entry.content}
-      </p>
-      <DraftCard {...{ entry, materials, apply, preview, setPreview, busy }} />
-    </article>
+    </Card>
   )
 }

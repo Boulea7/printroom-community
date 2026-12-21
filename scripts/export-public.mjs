@@ -28,10 +28,13 @@ const allow = new Set(
     'mcp/.gitignore mcp/main.mjs mcp/package.json mcp/package-lock.json mcp/pack.mjs mcp/LICENSE skills/printroom/SKILL.md ' +
     'scripts/printer-gallery.py scripts/reel.py scripts/agent-codex.mjs scripts/blender-worker.py scripts/bundle.mjs scripts/export-public.mjs scripts/h3c-studio.py scripts/printer-snapshot.mjs scripts/printer-studio.mjs ' +
     'docs/preview/chat.webp public/mark.svg public/h3c-studio.glb public/h3c-studio.webp public/refill-black.png public/refill-white.png public/spool-black.png public/spool-white.png ' +
+    'scripts/sync-beautiful.mjs scripts/sync-coss.mjs src/RoomShell.jsx src/RoomShell.css src/ui/LICENSE.assistant-ui ' +
+    'src/upstream/beautiful/ApprovalCard.tsx src/upstream/beautiful/Chat.tsx src/upstream/beautiful/theme.css src/upstream/beautiful/README.md ' +
     'src/chat-history.mjs src/ui/ChatParts.jsx src/ui/ChatParts.css src/ui/SegmentedControl.jsx src/ui/SegmentedControl.css ' +
     'server/studio-receipt.mjs src/StudioReceipt.jsx src/StudioReceipt.css ' +
     'src/ui/ModelLibrary.jsx src/ui/ModelLibrary.css ' +
     'src/ui/LICENSE.beautiful-ui src/ui/LICENSE.affect src/ui/LICENSE.arc ' +
+    'src/guides/SearchField.jsx src/guides/SearchField.css src/guides/FilterTable.jsx src/guides/RecommendationCard.tsx src/guides/SelectionActions.jsx ' +
     'src/ui/coss.jsx src/ui/LICENSE.coss src/catalog.mjs src/filaments.mjs src/estimate-cost.mjs src/api.mjs src/base.css src/main.jsx src/preview-canvas.mjs src/preview-model.css src/preview-scene.mjs src/preview-settings.mjs src/guides/QuickPick.jsx src/guides/topics.mjs'
   ).split(' '),
 )
@@ -66,6 +69,68 @@ for (const printer of 'a1-mini a1 p3c p2s p1s p1p x1 x1e x1c h2d h2d-pro h2s h2c
   allow.add('public/printers/' + printer + '.webp')
 }
 
+// A reviewed registry is pinned here, not trusted solely because it is in Git.
+// Re-review changed files and license terms before updating a manifest digest.
+const pinned = new Map()
+function pin(path, sha) {
+  if (!/^[0-9a-f]{64}$/.test(sha) || pinned.has(path)) throw Error('组件清单重复或摘要无效')
+  pinned.set(path, sha)
+  allow.add(path)
+}
+pin(
+  'src/chat/Thread.Horizon.LICENSE',
+  '07fe65d8e50b8c706b382dde3f1e9a83b28e8017388ada0d7ef43e8b3f0738ae',
+)
+pin('src/ui/LICENSE.flowbite-icons', 'b3282d91fbf0ac51c848c7f18fc82b67a1ffbcfaada35af81cfa0fd8966101d3')
+allow.add('src/ui/PrinterViewIcons.jsx')
+
+function registry(name, expected, count, rule) {
+  const base = 'src/upstream/' + name + '/'
+  const key = base + 'manifest.json'
+  const bytes = readFileSync(join(root, key))
+  if (digest(bytes) !== expected) throw Error('先复核第三方清单变更 ' + key)
+  pin(key, expected)
+  const manifest = JSON.parse(bytes)
+  const files = manifest.files ?? manifest.items.flatMap((item) => item.files)
+  if (files.length !== count) throw Error('来源文件数不匹配 ' + key)
+  for (const f of files) {
+    if (!rule.test(f.path)) throw Error('组件路径未核准 ' + key)
+    pin(base + f.path, f.sha256)
+  }
+  if (manifest.license.path === 'LICENSE') pin(base + 'LICENSE', manifest.license.sha256)
+}
+registry(
+  'beautiful',
+  '57c3b68b558a18cbd471aa478fc9fa3d6f92a1315c7263dc0a36b81f3963ae3d',
+  39,
+  /^raw\/(?:components\/(?:atoms|primitives)\/[A-Za-z]+\.tsx|app\/beautifui\/[a-z-]+\.css)$/,
+)
+registry(
+  'coss',
+  '932d5a7a7672a97785e512ec02e62551cc7aec1d769521553024de8407a0e06c',
+  65,
+  /^(?:(?:ui|lib|hooks)\/[a-z-]+\.tsx?|theme\.css)$/,
+)
+for (const name of ['Sidebar', 'Thread', 'Composer', 'History', 'Toolbar']) {
+  allow.add('src/chat/' + name + '.jsx')
+  allow.add('src/chat/' + name + '.css')
+}
+for (const name of 'badge button dropdown-menu empty-state icon-button kbd message-actions notification-stack otp-input segmented-control skeleton spinner switch text-area text-field'.split(
+  ' ',
+)) {
+  allow.add('src/upstream/affect/' + name + '.tsx')
+}
+for (const name of 'animated-counter file-dropzone gauge password-strength progress sparkline status-dot'.split(
+  ' ',
+)) {
+  allow.add('src/upstream/arc/' + name + '.tsx')
+  allow.add('src/upstream/arc/' + name + '.module.css')
+}
+allow.add('src/upstream/arc/motion-tokens.ts')
+allow.add('src/upstream/arc/use-copy-feedback.ts')
+allow.add('src/upstream/assistant/thread-shortcuts.ts')
+allow.add('src/upstream/assistant/useStartOfToday.ts')
+
 const risks = [
   /(?:^|[\s"'(=])(?:\/Users\/[^/\s]+\/|\/home\/[^/\s]+\/|[A-Z]:\\Users\\)/m,
   /[\w.+%-]+@(?!example\.(?:test|org|com|net)\b)[\w.-]+\.[a-z]{2,}/i,
@@ -77,6 +142,8 @@ const risks = [
 ]
 export function checkFile(name, bytes, blocked = []) {
   if (!allow.has(name)) throw Error('路径未纳入公开许可清单，请独立审阅')
+  if (pinned.has(name) && pinned.get(name) !== digest(bytes))
+    throw Error('上游文件与已核准版本不一致 ' + name)
   const binary = /\.(png|webp|glb)$/.test(name)
   if (binary) {
     const ok = name.endsWith('.png')
@@ -99,10 +166,17 @@ export function checkFile(name, bytes, blocked = []) {
       )
     if (assigned) throw Error('示例配置中不得写入登录或凭据字段值')
   }
+  // The unmodified upstream example declares a synthetic signing secret. Only
+  // this exact verified blob can hide this one assignment from heuristic scans.
+  // The operator's block list still checks every byte of the original file.
+  const inspected =
+    pinned.get(name) === '19c83bcb33416fb22b8f02bda43e17cfade6feb1ba9cf2acedcc820fe9de7ad3'
+      ? text.replace(/^const DEMO_SECRET = "[a-f0-9]{32}";$/m, '')
+      : text
   const lower = text.toLowerCase()
   if (
     (!binary && text.includes('\0')) ||
-    risks.some((pattern) => pattern.test(text)) ||
+    risks.some((pattern) => pattern.test(inspected)) ||
     blocked.some((term) => bytes.includes(Buffer.from(term)) || lower.includes(term.toLowerCase()))
   )
     throw Error('内容需人工检查 ' + name + '。已隐藏命中值')
@@ -132,11 +206,14 @@ function snapshot(blocked) {
     if (!entries.has(key)) throw Error('快照缺少 ' + key)
   }
   if (!entries.get('LICENSE').bytes.toString().startsWith('MIT License')) throw Error('需核实许可证')
-  if (
-    entries.has('src/ui/coss.jsx') &&
-    !entries.get('src/ui/LICENSE.coss')?.bytes.toString().includes('MIT License')
-  )
-    throw Error('发布组件前请保留原作者许可')
+  for (const key of pinned.keys()) {
+    if (!entries.has(key)) throw Error('上游快照不完整 ' + key)
+  }
+  for (const file of ['coss', 'assistant-ui', 'beautiful-ui', 'affect', 'arc']) {
+    const license = entries.get('src/ui/LICENSE.' + file)?.bytes.toString()
+    if (!license?.includes('MIT License') || !license.includes('Copyright'))
+      throw Error('请保留原作者许可 ' + file)
+  }
   return entries
 }
 

@@ -96,6 +96,8 @@ function thread(raw) {
     id: raw.id,
     title,
     updatedAt: raw.updatedAt,
+    pinned: raw.pinned === true,
+    archived: raw.archived === true,
     messages,
     modelId: reference(raw.model?.id ?? raw.modelId),
   }
@@ -147,39 +149,61 @@ export function createChatHistory(userId, options = {}) {
     } catch {
       last = null
     }
-    persistent = last !== null
-    try {
-      const raw = last ?? session?.getItem(key)
-      if (raw == null) return
-      if (raw.length > maxChars) throw Error()
-      const data = JSON.parse(raw)
-      if (data?.owner !== key || !Array.isArray(data.rows)) throw Error()
-      const seen = new Set()
-      const time = now()
-      for (const candidate of data.rows.slice(0, maxThreads)) {
-        const row = thread(candidate)
-        if (!row || row.updatedAt <= time - lifetime || row.updatedAt > time || seen.has(row.id)) continue
-        seen.add(row.id)
-        rows.push(row)
+    // A damaged or foreign snapshot cannot stand in for consent. Leave it
+    // untouched, and try the current tab before falling back to an empty list.
+    if (last !== null) {
+      try {
+        read(last, true)
+        return
+      } catch {
+        warning = '无法读取本机对话，已切换到当前标签页。'
       }
-      active = find(data.active)?.id ?? null
-      if (rows.length !== data.rows.length) persist()
+    }
+    try {
+      const raw = session?.getItem(key)
+      if (raw != null) read(raw, false)
     } catch {
       warning = '无法读取本机对话历史，可以开始新对话。'
     }
   }
 
+  function read(raw, durable) {
+    if (raw.length > maxChars) throw Error()
+    const data = JSON.parse(raw)
+    if (data?.owner !== key || !Array.isArray(data.rows)) throw Error()
+    const restored = []
+    const seen = new Set()
+    const time = now()
+    for (const candidate of data.rows.slice(0, maxThreads)) {
+      const row = thread(candidate)
+      if (!row || row.updatedAt <= time - lifetime || row.updatedAt > time || seen.has(row.id)) continue
+      seen.add(row.id)
+      restored.push(row)
+    }
+    rows = restored
+    persistent = durable
+    const selected = find(data.active)
+    active = selected && !selected.archived ? selected.id : null
+    if (rows.length !== data.rows.length) persist()
+  }
+
   function persist() {
     if (!valid()) return false
     warning = ''
-    rows = rows.slice(0, maxThreads)
+    // The active thread always survives pruning; evict the oldest unpinned thread first.
+    const evict = () => {
+      const i = rows.findLastIndex((row) => !row.pinned && row.id !== active)
+      const index = i < 0 ? rows.findLastIndex((row) => row.id !== active) : i
+      return rows.splice(index, 1)[0]
+    }
+    if (rows.length > maxThreads) evict()
     const encode = () => JSON.stringify({ owner: key, active, rows })
     let raw = encode()
     if (raw.length > maxChars) {
       // Count lengths once instead of serializing the whole history for each eviction.
       let size = raw.length
       while (size > maxChars && rows.length > 1) {
-        size -= JSON.stringify(rows.pop()).length + 1
+        size -= JSON.stringify(evict()).length + 1
       }
       while (size > maxChars && rows[0].messages.length > 2) {
         const removed = rows[0].messages.splice(0, 2)
@@ -219,7 +243,13 @@ export function createChatHistory(userId, options = {}) {
       const match = (text) => text.normalize('NFKC').toLowerCase().includes(q)
       return rows
         .filter((r) => !q || match(r.title) || r.messages.some((m) => match(m.content)))
-        .map(({ id, title, updatedAt, messages }) => ({ id, title, updatedAt, count: messages.length }))
+        .map(({ id, title, updatedAt, messages, pinned, archived }) => {
+          const hit = q && messages.find((m) => match(m.content))
+          const start = hit ? Math.max(0, hit.content.normalize('NFKC').toLowerCase().indexOf(q) - 16) : 0
+          const snippet = hit ? (start ? '…' : '') + hit.content.slice(start, start + 90) : ''
+          return { id, title, updatedAt, pinned, archived, count: messages.length, snippet }
+        })
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned))
     },
     get(id, models = []) {
       return valid() ? restore(find(id), models) : null
@@ -230,7 +260,15 @@ export function createChatHistory(userId, options = {}) {
     save(data) {
       if (!valid()) return null
       const id = reference(data?.id) || newId()
-      const row = thread({ ...data, id, title: data?.title || find(id)?.title, updatedAt: now() })
+      const prev = find(id)
+      const row = thread({
+        ...data,
+        id,
+        pinned: prev?.pinned,
+        archived: prev?.archived,
+        title: data?.title || prev?.title,
+        updatedAt: now(),
+      })
       if (!row) return null
       rows = [row, ...rows.filter((r) => r.id !== id)]
       active = id
@@ -241,6 +279,47 @@ export function createChatHistory(userId, options = {}) {
       if (!valid() || (id != null && !find(id))) return false
       active = id ?? null
       return persist()
+    },
+    pin(id, enabled) {
+      const row = find(id)
+      if (!valid() || !row || typeof enabled !== 'boolean') return false
+      row.pinned = enabled
+      return persist()
+    },
+    archive(id, enabled) {
+      const row = find(id)
+      if (!valid() || !row || typeof enabled !== 'boolean') return false
+      row.archived = enabled
+      if (enabled && active === id) active = null
+      return persist()
+    },
+    fork(id, untilIndex) {
+      const row = find(id)
+      if (!valid() || !row) return null
+      const index = untilIndex ?? row.messages.length - 1
+      if (!Number.isInteger(index) || index < 0 || index >= row.messages.length) return null
+      const messages = row.messages.slice(0, index + 1)
+      const cut = messages.at(-1)
+      const modelId = index === row.messages.length - 1 ? row.modelId : cut.modelId || cut.sourceModelId
+      const branch = thread({
+        id: newId(),
+        title: '分支 · ' + row.title,
+        messages,
+        modelId,
+        updatedAt: now(),
+      })
+      // Branch creation must never evict the source, even if a large model discussion fills storage.
+      if (
+        rows.length >= maxThreads ||
+        JSON.stringify({ owner: key, active: branch.id, rows: [branch, ...rows] }).length > maxChars
+      ) {
+        warning = '请先移除不需要的对话，再创建分支。'
+        return null
+      }
+      rows.unshift(branch)
+      active = branch.id
+      persist()
+      return branch.id
     },
     rename(id, value) {
       const row = find(id)

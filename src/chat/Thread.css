@@ -1,0 +1,241 @@
+/* Layout for assistant-ui's elements and Beautiful UI UserBubble */
+.pt-message {
+  min-width: 0;
+  width: 100%;
+  font-size: 16px;
+  line-height: 1.68;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.pt-question [data-slot='user-bubble'] > div {
+  max-width: min(100%, 36rem);
+  color: var(--text);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  font-size: 1em;
+  border-radius: 21px;
+}
+.pt-file {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-bottom: 6px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.pt-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 1px;
+  min-height: 32px;
+  margin: 6px 0 0 -7px;
+  color: var(--muted);
+}
+.pt-question .pt-actions {
+  justify-content: flex-end;
+  margin-right: -7px;
+}
+.pt-message .aui-button-icon {
+  color: inherit;
+  border-radius: 9px;
+  width: 32px;
+  height: 32px;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease,
+    scale 0.12s ease;
+}
+.pt-message .aui-button-icon:hover,
+.pt-message .aui-button-icon[data-popup-open] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text);
+}
+.pt-message .aui-button-icon svg {
+  margin: 0;
+  width: 17px;
+  height: 17px;
+  opacity: 1;
+}
+.pt-message .aui-button-icon[data-copied] {
+  color: #179965;
+}
+/*! Horizon AI Template Free, app/page.tsx and src/components/MessageBox.tsx.
+ * MIT © 2023 Horizon UI. Full notice in Thread.Horizon.LICENSE. */
+.pt-answer {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr);
+  column-gap: 22px;
+  align-items: start;
+}
+.pt-agent {
+  display: contents;
+}
+.pt-agent-mark {
+  grid-row: 1 / span 2;
+  display: flex;
+  flex: none;
+  justify-content: center;
+  align-items: center;
+  border-radius: 50%;
+  width: 40px;
+  height: 40px;
+  background: linear-gradient(15.46deg, #c84522 26.3%, #ff794f 86.4%);
+  color: white;
+}
+.pt-response {
+  min-width: 0;
+  width: 100%;
+  grid-column: 2;
+}
+.pt-provider {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+  margin: 0 0 4px;
+}
+.pt-answer .pt-message-box {
+  width: 100%;
+  min-width: 0;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 26px;
+  font-weight: 500;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+.pt-answer .pt-message-box::before {
+  display: none;
+}
+.pt-answer .aui-md {
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text);
+}
+.pt-answer .aui-md-p,
+.pt-answer .aui-md-li {
+  line-height: inherit;
+}
+.pt-answer .aui-md-p {
+  white-space: pre-line;
+}
+.pt-answer .aui-md-td,
+.pt-answer .aui-md-th {
+  border-color: var(--line);
+  white-space: normal;
+  min-width: 6.5em;
+}
+.pt-answer .aui-md-table-wrapper {
+  max-width: 100%;
+  overscroll-behavior-inline: contain;
+}
+.pt-answer .aui-md-table {
+  font-size: 14px;
+}
+.pt-answer .aui-md a {
+  color: inherit;
+}
+.pt-answer .aui-md-hr,
+.pt-answer .aui-md-blockquote {
+  border-color: var(--line);
+}
+.pt-answer .aui-code-header-root,
+.pt-answer .aui-md-pre {
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  max-width: 100%;
+  border-color: var(--line);
+}
+.pt-answer .aui-code-header-root {
+  color: var(--muted);
+}
+.pt-answer .aui-md-inline-code {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+.pt-answer .aui-md-pre {
+  white-space: pre;
+  overflow: auto;
+  tab-size: 2;
+}
+.pt-answer .bcp-draft {
+  margin-top: 15px;
+}
+.pt-answer .bcp-preview .pv-host {
+  inset: 24px 0 34px;
+}
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  .pt-question {
+    display: flex;
+    flex-direction: row-reverse;
+    align-items: center;
+    gap: 6px;
+  }
+  .pt-question [data-slot='user-bubble'] {
+    display: contents;
+  }
+  .pt-question .pt-actions {
+    flex: none;
+    margin: 0;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+  }
+  .pt-question:hover .pt-actions,
+  .pt-question:focus-within .pt-actions,
+  .pt-question .pt-actions:has([data-popup-open]) {
+    opacity: 1;
+  }
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .pt-message .aui-button-icon {
+    width: 42px;
+    height: 42px;
+  }
+  .pt-message .aui-button-icon svg {
+    width: 18px;
+    height: 18px;
+  }
+  .pt-answer .pt-actions {
+    margin-left: -10px;
+  }
+  .pt-question .pt-actions {
+    margin: 0 -9px 0 0;
+  }
+  .pt-question [data-slot='user-bubble'] {
+    padding-left: 2.5rem;
+  }
+}
+@media (max-width: 768px) {
+  .pt-answer {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .pt-agent {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .pt-agent-mark {
+    width: 28px;
+    height: 28px;
+  }
+  .pt-agent-mark svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .pt-provider {
+    margin: 0;
+  }
+  .pt-answer .pt-message-box {
+    font-size: 15px;
+    line-height: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pt-message * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,3 +1,4 @@
+import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from './upstream/coss/ui/collapsible'
 import { useState, useEffect, useRef } from 'react'
 import {
   BookOpen,
@@ -5,7 +6,6 @@ import {
   Check,
   ChevronDown,
   PencilLine,
-  Search,
   X,
   Wrench,
   MessageCircle,
@@ -15,6 +15,19 @@ import {
 } from 'lucide-react'
 import { filaments, filamentTiers } from './filaments.mjs'
 import { SegmentedControl } from './ui/SegmentedControl'
+import { Button } from './upstream/beautiful/raw/components/atoms/Button'
+import { EntityChip } from './upstream/beautiful/raw/components/atoms/EntityChip'
+import { EmptyState } from './upstream/affect/empty-state'
+import { StatusDot } from './upstream/arc/status-dot'
+import { Button as FormButton } from './upstream/coss/ui/button'
+import { Checkbox } from './upstream/coss/ui/checkbox'
+import { Dialog, DialogPopup, DialogTitle, DialogPanel } from './upstream/coss/ui/dialog'
+import { Form } from './upstream/coss/ui/form'
+import { Input } from './upstream/coss/ui/input'
+import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './upstream/coss/ui/select'
+import FilterTable from './guides/FilterTable'
+import { SearchField } from './guides/SearchField'
+import SelectionActions from './guides/SelectionActions'
 import Reel from './Reel.jsx'
 import { h3c } from './catalog.mjs'
 import './Materials.css'
@@ -44,6 +57,29 @@ const slotMap = (rows) => Object.fromEntries(rows.map((s) => [s.slot, s.material
 
 const colorName = (m) => (m.color.length === 1 ? m.color + '色' : m.color)
 
+function Choice({ label, items, value, onChange }) {
+  return (
+    <Select
+      items={items}
+      value={value}
+      onValueChange={(v) => {
+        if (v !== null) onChange(v)
+      }}
+    >
+      <SelectTrigger aria-label={label} className="min-w-0">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectPopup alignItemWithTrigger={false} className="mat-options">
+        {items.map((o) => (
+          <SelectItem value={o.value} key={o.value} disabled={o.disabled}>
+            {o.label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  )
+}
+
 function Slots({ user, data, api, refresh, notify, select, selected }) {
   const { materials = [], manualSlots = [], liveSlots = [], manualUpdatedAt, printer } = data
   const device = data.catalog?.active ?? h3c
@@ -61,6 +97,17 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
     setEditor({ slots: manual, version: manualUpdatedAt ?? null })
   }
   async function save() {
+    const counts = new Map()
+    for (const slot of numbers) {
+      const id = editor.slots[slot]
+      if (!id) continue
+      const item = find(materials, id)
+      if (!item?.available || item.diameter !== diameters[slot - 1])
+        return setError(slot + ' 号槽位的耗材已不可用，请重选。')
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+      if (counts.get(id) > item.rolls)
+        return setError(itemLabel(item) + ' 仅登记 ' + item.rolls + ' 卷，请减少重复槽位。')
+    }
     setSaving(true)
     setError('')
     try {
@@ -90,6 +137,14 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
             <span className="muted">/ {slotLabel(numbers.length)}</span>
           </h2>
           <p className="muted">
+            {direct && (
+              <StatusDot
+                status={printer?.connected ? 'online' : 'offline'}
+                label={printer?.connected ? '已连接' : '设备离线'}
+                showLabel={false}
+                size="sm"
+              />
+            )}{' '}
             {!direct
               ? device.support === 'display'
                 ? '仅供展示'
@@ -103,10 +158,10 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
           </p>
         </div>
         {device.support !== 'display' && user?.role === 'admin' && !editor && (
-          <button className="btn sm" disabled={!data.connected} onClick={edit}>
+          <Button variant="quiet" className="btn sm" disabled={!data.connected} onClick={edit}>
             <PencilLine />
             登记料槽
-          </button>
+          </Button>
         )}
       </div>
       {!editor ? (
@@ -124,7 +179,8 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
                   ? '手动记录已失效'
                   : '无记录'
             return (
-              <button
+              <Button
+                variant="quiet"
                 className="mat-slot"
                 key={n}
                 disabled={!m?.available}
@@ -139,7 +195,7 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
                 <small>{m?.material || diameters[n - 1] + ' mm'}</small>
                 <span className="mat-source">{reported ? '设备上报' : m ? '手动登记' : '—'}</span>
                 {conflict && <small>登记为{other?.color ?? '已失效'}</small>}
-              </button>
+              </Button>
             )
           })}
         </div>
@@ -149,36 +205,37 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
             {numbers.map((n) => (
               <label className="field" key={n}>
                 槽位 {slotLabel(n)} · {diameters[n - 1]} mm
-                <select
+                <Choice
+                  label={'槽位 ' + slotLabel(n)}
                   value={editor.slots[n] || ''}
-                  onChange={(e) => setEditor({ ...editor, slots: { ...editor.slots, [n]: e.target.value } })}
-                >
-                  <option value="">未登记</option>
-                  {editor.slots[n] && !find(materials, editor.slots[n]) && (
-                    <option disabled value={editor.slots[n]}>
-                      库存已变，请重选
-                    </option>
-                  )}
-                  {materials
-                    .filter((m) => m.available && m.diameter === diameters[n - 1])
-                    .map((m) => (
-                      <option value={m.id} key={m.id}>
-                        {itemLabel(m)} · {grams(m.grams)}
-                        {!m.verified ? '（待核）' : ''}
-                      </option>
-                    ))}
-                </select>
+                  items={[
+                    { value: '', label: '未登记' },
+                    ...(editor.slots[n] &&
+                    !materials.some(
+                      (m) => m.id === editor.slots[n] && m.available && m.diameter === diameters[n - 1],
+                    )
+                      ? [{ value: editor.slots[n], label: '库存已变，请重选', disabled: true }]
+                      : []),
+                    ...materials
+                      .filter((m) => m.available && m.diameter === diameters[n - 1])
+                      .map((m) => ({
+                        value: m.id,
+                        label: itemLabel(m) + ' · ' + grams(m.grams) + (m.verified ? '' : '（待核）'),
+                      })),
+                  ]}
+                  onChange={(value) => setEditor({ ...editor, slots: { ...editor.slots, [n]: value } })}
+                />
               </label>
             ))}
           </div>
           {error && <p role="alert">{error}</p>}
           <div className="mat-save">
-            <button className="btn sm" disabled={saving} onClick={() => setEditor(null)}>
+            <Button variant="quiet" className="btn sm" disabled={saving} onClick={() => setEditor(null)}>
               取消
-            </button>
-            <button className="btn sm primary" disabled={saving} onClick={save}>
+            </Button>
+            <Button variant="primary" className="btn sm primary" disabled={saving} onClick={save}>
               {saving ? '保存中…' : '保存登记'}
-            </button>
+            </Button>
           </div>
         </div>
       )}
@@ -200,37 +257,33 @@ function ToolList({ tools }) {
       ),
   )
   return (
-    <details className="mat-tools panel">
-      <summary>
+    <Collapsible className="mat-tools panel">
+      <CollapsibleTrigger>
         <Wrench />
         设备与工具 <span className="muted">已登记 {tools.length} 款</span>
         <ChevronDown />
-      </summary>
-      <div className="mat-tools-grid">
-        <div>
-          <h3>工作台清单</h3>
-          {tools.length === 0 && <p className="muted">暂无已登记工具</p>}
-          {tools.map((t) => (
-            <div className="mat-tool" key={t.name}>
-              <span>
-                {t.name} × {t.count}
-              </span>
-              <small>{t.verified ? '已核对' : '待核对'}</small>
-            </div>
-          ))}
-        </div>
-        <div>
-          <h3>可选工具 · 未登记</h3>
-          {missing.length === 0 && <p className="muted">建议工具均已登记</p>}
-          {missing.map(([name, why]) => (
-            <div key={name} className="mat-tool">
-              <span>{name}</span>
-              <small>{why}</small>
-            </div>
-          ))}
-        </div>
-      </div>
-    </details>
+      </CollapsibleTrigger>
+      <CollapsiblePanel keepMounted>
+        <FilterTable
+          rows={[
+            ...tools.map((t, i) => ({
+              id: t.id ?? i,
+              task: t.name,
+              date: t.count + ' 件',
+              status: t.verified ? 'done' : 'progress',
+              owner: t.category || '已登记',
+            })),
+            ...missing.map(([name, why]) => ({
+              id: 'tip-' + name,
+              task: name,
+              date: '—',
+              status: 'todo',
+              owner: why,
+            })),
+          ]}
+        />
+      </CollapsiblePanel>
+    </Collapsible>
   )
 }
 
@@ -264,26 +317,34 @@ function FilamentGuide({ device, item, onApply, navigate, ask }) {
     <div className="mat-library">
       <label className="field">
         {onApply ? '快捷填入材料' : '选择材料了解用途'}
-        <select value={template?.id || ''} onChange={(e) => choose(e.target.value)}>
-          {onApply && <option value="">手动填写 · 保留现有内容</option>}
-          {filamentTiers.map((t) => (
-            <optgroup key={t} label={t}>
-              {filaments
+        <Choice
+          label={onApply ? '快捷填入材料' : '选择材料了解用途'}
+          value={template?.id || ''}
+          onChange={choose}
+          items={[
+            ...(onApply ? [{ value: '', label: '手动填写 · 保留现有内容' }] : []),
+            ...filamentTiers.flatMap((t) =>
+              filaments
                 .filter((f) => f.tier === t)
-                .map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.brand || '通用'} · {f.material} · {f.diameter} mm
-                  </option>
-                ))}
-            </optgroup>
-          ))}
-        </select>
+                .map((f) => ({
+                  value: f.id,
+                  label: t + ' · ' + (f.brand || '通用') + ' · ' + f.material + ' · ' + f.diameter + ' mm',
+                })),
+            ),
+          ]}
+        />
       </label>
       <div className="mat-quick">
         {quick.map((f) => (
-          <button type="button" key={f.id} onClick={() => choose(f.id)} aria-pressed={template?.id === f.id}>
+          <Button
+            variant="quiet"
+            type="button"
+            key={f.id}
+            onClick={() => choose(f.id)}
+            aria-pressed={template?.id === f.id}
+          >
             {f.material}
-          </button>
+          </Button>
         ))}
       </div>
       <p className="muted">
@@ -317,17 +378,18 @@ function FilamentGuide({ device, item, onApply, navigate, ask }) {
             </a>
           )}
           {template && (
-            <button
+            <Button
+              variant="quiet"
               type="button"
               onClick={() => ask(template.material + ' 的用途有哪些？请说明线径、料路要求与打印注意事项。')}
             >
               <MessageCircle />
               问这种材料
-            </button>
+            </Button>
           )}
-          <button type="button" onClick={() => navigate('guide')}>
+          <Button variant="quiet" type="button" onClick={() => navigate('guide')}>
             使用指南 <ArrowUpRight />
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -350,9 +412,9 @@ function Refill({ item, onApply, open, setOpen }) {
   if (!open)
     return (
       <div className="mat-quick">
-        <button type="button" onClick={() => setOpen(true)}>
+        <Button variant="quiet" type="button" onClick={() => setOpen(true)}>
           同款补货
-        </button>
+        </Button>
       </div>
     )
   return (
@@ -360,11 +422,11 @@ function Refill({ item, onApply, open, setOpen }) {
       <div className="mat-fields">
         <label className="field">
           补货卷数
-          <input type="number" min="1" step="1" value={rolls} onChange={(e) => setRolls(e.target.value)} />
+          <Input type="number" min="1" step="1" value={rolls} onChange={(e) => setRolls(e.target.value)} />
         </label>
         <label className="field">
           单卷净重（g）
-          <input
+          <Input
             type="number"
             min="0.01"
             step="0.01"
@@ -380,7 +442,8 @@ function Refill({ item, onApply, open, setOpen }) {
           : '填写同款同规格耗材的卷数与单卷净重。'}
       </p>
       <div className="mat-save">
-        <button
+        <Button
+          variant="quiet"
           type="button"
           className="btn sm"
           disabled={!valid}
@@ -392,10 +455,10 @@ function Refill({ item, onApply, open, setOpen }) {
           }}
         >
           填入合计
-        </button>
-        <button type="button" className="btn sm" onClick={() => setOpen(false)}>
+        </Button>
+        <Button variant="quiet" type="button" className="btn sm" onClick={() => setOpen(false)}>
           收起
-        </button>
+        </Button>
       </div>
     </div>
   )
@@ -438,7 +501,7 @@ function InventoryManager({ api, notify, refresh, data }) {
   }
   async function submit(e) {
     e.preventDefault()
-    if (busy || refilling) return
+    if (busy || refilling || !e.currentTarget.reportValidity()) return
     setBusy(true)
     setError('')
     try {
@@ -481,189 +544,225 @@ function InventoryManager({ api, notify, refresh, data }) {
   if (!catalog)
     return (
       <div className="mat-manage-start">
-        <button className="btn sm" onClick={load} disabled={busy}>
+        <Button variant="quiet" className="btn sm" onClick={load} disabled={busy}>
           <PencilLine />
           {busy ? '读取中…' : '管理库存'}
-        </button>
+        </Button>
       </div>
     )
   const tool = draft?.kind === 'tool'
   return (
-    <section className="panel mat-manage">
-      <div className="mat-between">
-        <h2>{draft ? (draft.item.id ? '编辑' : '新增') + (tool ? '工具' : '耗材') : '管理库存'}</h2>
-        {!draft && (
-          <button aria-label="关闭库存管理" className="icon-btn" onClick={() => setCatalog(null)}>
-            <X />
-          </button>
-        )}
-      </div>
-      {!draft ? (
-        <>
-          <div className="mat-save">
-            <button className="btn sm primary" onClick={() => edit('material')}>
-              新增耗材
-            </button>
-            <button className="btn sm" onClick={() => edit('tool')}>
-              新增工具
-            </button>
-            <button className="btn sm" onClick={load} disabled={busy}>
-              刷新清单
-            </button>
-          </div>
-          <p className="muted">已启用且有余量的条目对所有登录成员可见。同款补货请直接更新原记录。</p>
-          <div className="mat-manage-list">
-            {[
-              ['material', catalog.materials],
-              ['tool', catalog.tools],
-            ].map(([kind, items]) =>
-              items.map((i) => (
-                <button key={i.id} type="button" disabled={busy} onClick={() => edit(kind, i)}>
-                  <span>
-                    {kind === 'material'
-                      ? itemLabel(i) + ' · ' + i.diameter + ' mm'
-                      : i.category + ' · ' + i.name}
-                  </span>
-                  <span>
-                    {!i.active
-                      ? '已停用'
-                      : kind === 'material'
-                        ? i.rolls + ' 卷 · ' + grams(i.grams)
-                        : i.count + ' 件'}{' '}
-                    <PencilLine size={15} />
-                  </span>
-                </button>
-              )),
-            )}
-          </div>
-        </>
-      ) : (
-        <form onSubmit={submit}>
-          {!tool && (
-            <FilamentGuide device={data.catalog?.active ?? h3c} item={draft.item} onApply={applyTemplate} />
-          )}
-          {!tool && draft.item.id && (
-            <Refill
-              item={draft.item}
-              open={refilling}
-              setOpen={setRefilling}
-              onApply={(values) => setDraft({ ...draft, item: { ...draft.item, ...values } })}
-            />
-          )}
-          <div className="mat-fields">
-            {tool ? (
-              <>
+    <Dialog
+      open
+      disablePointerDismissal={Boolean(draft) || busy}
+      onOpenChange={(open) => {
+        if (!open && !busy) {
+          if (draft) {
+            setDraft(null)
+            setRefilling(false)
+          } else setCatalog(null)
+        }
+      }}
+    >
+      <DialogPopup
+        className="bui-theme mat-manage"
+        showCloseButton={!draft}
+        closeProps={{ 'aria-label': '关闭库存管理', disabled: busy }}
+      >
+        <DialogTitle>
+          {draft ? (draft.item.id ? '编辑' : '新增') + (tool ? '工具' : '耗材') : '管理库存'}
+        </DialogTitle>
+        <DialogPanel key={draft?.kind || 'catalog'}>
+          {!draft ? (
+            <>
+              <div className="mat-save">
+                <Button variant="primary" className="btn sm primary" onClick={() => edit('material')}>
+                  新增耗材
+                </Button>
+                <Button variant="quiet" className="btn sm" onClick={() => edit('tool')}>
+                  新增工具
+                </Button>
+                <Button variant="quiet" className="btn sm" onClick={load} disabled={busy}>
+                  刷新清单
+                </Button>
+              </div>
+              <p className="muted">已启用且有余量的条目对所有登录成员可见。同款补货请直接更新原记录。</p>
+              <div className="mat-manage-list">
+                {[
+                  ['material', catalog.materials],
+                  ['tool', catalog.tools],
+                ].map(([kind, items]) =>
+                  items.map((i) => (
+                    <Button
+                      variant="quiet"
+                      key={i.id}
+                      type="button"
+                      disabled={busy}
+                      onClick={() => edit(kind, i)}
+                    >
+                      <span>
+                        {kind === 'material'
+                          ? itemLabel(i) + ' · ' + i.diameter + ' mm'
+                          : i.category + ' · ' + i.name}
+                      </span>
+                      <span>
+                        {!i.active
+                          ? '已停用'
+                          : kind === 'material'
+                            ? i.rolls + ' 卷 · ' + grams(i.grams)
+                            : i.count + ' 件'}{' '}
+                        <PencilLine size={15} />
+                      </span>
+                    </Button>
+                  )),
+                )}
+              </div>
+            </>
+          ) : (
+            <Form onSubmit={submit}>
+              {!tool && (
+                <FilamentGuide
+                  device={data.catalog?.active ?? h3c}
+                  item={draft.item}
+                  onApply={applyTemplate}
+                />
+              )}
+              {!tool && draft.item.id && (
+                <Refill
+                  item={draft.item}
+                  open={refilling}
+                  setOpen={setRefilling}
+                  onApply={(values) => setDraft({ ...draft, item: { ...draft.item, ...values } })}
+                />
+              )}
+              <div className="mat-fields">
+                {tool ? (
+                  <>
+                    <label className="field">
+                      工具名称
+                      <Input required maxLength={64} placeholder="如 水口钳" {...field('name')} />
+                    </label>
+                    <label className="field">
+                      类别
+                      <Input required maxLength={64} placeholder="如 后处理" {...field('category')} />
+                    </label>
+                    <label className="field">
+                      数量
+                      <Input required type="number" min="0" max="100000" {...field('count')} />
+                    </label>
+                  </>
+                ) : (
+                  <>
+                    <label className="field">
+                      品牌
+                      <Input required maxLength={64} placeholder="如 拓竹" {...field('brand')} />
+                    </label>
+                    <label className="field">
+                      材料系列
+                      <Input required maxLength={64} placeholder="如 PLA Basic" {...field('material')} />
+                    </label>
+                    <label className="field">
+                      颜色名称
+                      <Input required maxLength={64} placeholder="如 灰" {...field('color')} />
+                    </label>
+                    <label className="field">
+                      示意色值
+                      <Input type="color" {...field('hex')} />
+                    </label>
+                    <label className="field">
+                      线径（mm）
+                      <Choice
+                        label="线径（mm）"
+                        items={[1.75, 2.85].map((value) => ({ value, label: String(value) }))}
+                        value={draft.item.diameter}
+                        onChange={(value) => setDraft({ ...draft, item: { ...draft.item, diameter: value } })}
+                      />
+                    </label>
+                    <label className="field">
+                      包装
+                      <Choice
+                        label="包装"
+                        items={['带盘', '补充装', '待核盘', '混合包装'].map((value) => ({
+                          value,
+                          label: value,
+                        }))}
+                        value={draft.item.pack}
+                        onChange={(value) => setDraft({ ...draft, item: { ...draft.item, pack: value } })}
+                      />
+                    </label>
+                    <label className="field">
+                      在库卷数
+                      <Input type="number" required min="0" max="100000" {...field('rolls')} />
+                    </label>
+                    <label className="field">
+                      合计余量（g）
+                      <Input
+                        type="number"
+                        required
+                        min="0"
+                        step="0.01"
+                        max="99999999.99"
+                        placeholder="不含料盘"
+                        {...field('grams')}
+                      />
+                    </label>
+                  </>
+                )}
                 <label className="field">
-                  工具名称
-                  <input required maxLength={64} placeholder="如 水口钳" {...field('name')} />
-                </label>
-                <label className="field">
-                  类别
-                  <input required maxLength={64} placeholder="如 后处理" {...field('category')} />
-                </label>
-                <label className="field">
-                  数量
-                  <input required type="number" min="0" max="100000" {...field('count')} />
-                </label>
-              </>
-            ) : (
-              <>
-                <label className="field">
-                  品牌
-                  <input required maxLength={64} placeholder="如 拓竹" {...field('brand')} />
-                </label>
-                <label className="field">
-                  材料系列
-                  <input required maxLength={64} placeholder="如 PLA Basic" {...field('material')} />
-                </label>
-                <label className="field">
-                  颜色名称
-                  <input required maxLength={64} placeholder="如 灰" {...field('color')} />
-                </label>
-                <label className="field">
-                  示意色值
-                  <input type="color" {...field('hex')} />
-                </label>
-                <label className="field">
-                  线径（mm）
-                  <select {...field('diameter')}>
-                    <option>1.75</option>
-                    <option>2.85</option>
-                  </select>
-                </label>
-                <label className="field">
-                  包装
-                  <select {...field('pack')}>
-                    {['带盘', '补充装', '待核盘', '混合包装'].map((p) => (
-                      <option key={p}>{p}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="field">
-                  在库卷数
-                  <input type="number" required min="0" max="100000" {...field('rolls')} />
-                </label>
-                <label className="field">
-                  合计余量（g）
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    step="0.01"
-                    max="99999999.99"
-                    placeholder="不含料盘"
-                    {...field('grams')}
+                  核对状态
+                  <Choice
+                    label="核对状态"
+                    items={[
+                      { label: '待核对', value: false },
+                      { label: '已核对', value: true },
+                    ]}
+                    value={draft.item.verified}
+                    onChange={(value) => setDraft({ ...draft, item: { ...draft.item, verified: value } })}
                   />
                 </label>
-              </>
-            )}
-            <label className="field">
-              核对状态
-              <select
-                value={String(draft.item.verified)}
-                onChange={(e) =>
-                  setDraft({ ...draft, item: { ...draft.item, verified: e.target.value === 'true' } })
-                }
-              >
-                <option value="false">待核对</option>
-                <option value="true">已核对</option>
-              </select>
-            </label>
-            <label className="field">
-              共享状态
-              <select
-                value={String(draft.item.active)}
-                onChange={(e) =>
-                  setDraft({ ...draft, item: { ...draft.item, active: e.target.value === 'true' } })
-                }
-              >
-                <option value="true">启用</option>
-                <option value="false">停用</option>
-              </select>
-            </label>
-          </div>
-          <p className="muted">
-            {tool
-              ? '数量为零或停用后仅管理员可见。'
-              : '用尽请将卷数与余量同时清零。停用、变更款式或卷数不足时将一并撤销该款手动槽位登记。'}
-          </p>
-          {error && <p role="alert">{error}</p>}
-          <div className="mat-save">
-            <button type="button" className="btn sm" disabled={busy} onClick={() => setDraft(null)}>
-              取消
-            </button>
-            <button type="submit" disabled={busy || refilling} className="btn sm primary">
-              {busy ? '保存中…' : '保存库存'}
-            </button>
-          </div>
-        </form>
-      )}
-    </section>
+                <label className="field">
+                  共享状态
+                  <Choice
+                    label="共享状态"
+                    items={[
+                      { label: '启用', value: true },
+                      { label: '停用', value: false },
+                    ]}
+                    value={draft.item.active}
+                    onChange={(value) => setDraft({ ...draft, item: { ...draft.item, active: value } })}
+                  />
+                </label>
+              </div>
+              <p className="muted">
+                {tool
+                  ? '数量为零或停用后仅管理员可见。'
+                  : '用尽请将卷数与余量同时清零。停用、变更款式或卷数不足时将一并撤销该款手动槽位登记。'}
+              </p>
+              {error && <p role="alert">{error}</p>}
+              <div className="mat-save">
+                <Button
+                  variant="quiet"
+                  type="button"
+                  className="btn sm"
+                  disabled={busy}
+                  onClick={() => setDraft(null)}
+                >
+                  取消
+                </Button>
+                <FormButton type="submit" disabled={busy || refilling} className="btn sm primary">
+                  {busy ? '保存中…' : '保存库存'}
+                </FormButton>
+              </div>
+            </Form>
+          )}
+        </DialogPanel>
+      </DialogPopup>
+    </Dialog>
   )
 }
 
 // Adapted from affectUI FilterMenu, MIT, see ui/LICENSE.affect.
-// Keep the grouped selection + removable chips. Native checkboxes handle key navigation.
+// Keep the grouped selection + removable chips. Use coss Checkbox for keyboard navigation.
 const groups = [
   { id: 'verification', label: '实物', options: ['已核对', '待核对'] },
   { id: 'pack', label: '包装', options: ['带盘', '补充装', '混合包装', '待核盘'] },
@@ -688,48 +787,40 @@ function FilterMenu({ value: picked, onChange: commit, open, reset }) {
               <legend>{g.label}</legend>
               {g.options.map((o) => (
                 <label key={o}>
-                  <input type="checkbox" checked={isOn(g.id, o)} onChange={() => toggle(g.id, o)} />
+                  <Checkbox
+                    aria-label={g.label + ' ' + o}
+                    checked={isOn(g.id, o)}
+                    onCheckedChange={() => toggle(g.id, o)}
+                  />
                   {o}
                 </label>
               ))}
             </fieldset>
           ))}
-          <button className="btn sm" onClick={reset}>
+          <Button variant="quiet" className="btn sm" onClick={reset}>
             重置全部
-          </button>
+          </Button>
         </div>
       )}
       {!open && chips.length > 0 && (
         <div className="mat-quick mat-chips">
           {chips.map((c) => (
-            <button
+            <Button
+              variant="quiet"
               key={c.group + c.label}
               aria-label={'移除筛选 ' + c.label}
               onClick={() => toggle(c.group, c.label)}
             >
               {c.label}
               <X />
-            </button>
+            </Button>
           ))}
-          <button onClick={() => commit({})}>清空条件</button>
+          <Button variant="quiet" onClick={() => commit({})}>
+            清空条件
+          </Button>
         </div>
       )}
     </>
-  )
-}
-
-// Arc UI EmptyState (MIT, ui/LICENSE.arc). Use CSS to avoid loading an animation runtime.
-function EmptyState({ title, description, action, icon, label }) {
-  const glyph = icon ?? <PackageOpen width={24} height={24} strokeWidth={1.5} />
-  return (
-    <section className="mat-empty panel" role="status" aria-label={label}>
-      <div className="mat-empty-icon" aria-hidden="true">
-        {glyph}
-      </div>
-      <h3 key={title}>{title}</h3>
-      <p className="muted">{description}</p>
-      {action && <div className="mat-empty-actions">{action}</div>}
-    </section>
   )
 }
 
@@ -749,8 +840,10 @@ export default function Materials(props) {
     typeof initial?.materialQuery === 'string' ? initial.materialQuery : '',
   )
   useEffect(() => {
-    if (typeof initial?.materialQuery === 'string')
+    if (typeof initial?.materialQuery === 'string') {
+      setQuery(initial.materialQuery)
       setInitial((previous) => ({ ...previous, materialQuery: undefined }))
+    }
   }, [initial?.materialQuery, setInitial])
   const [type, setType] = useState('')
   const [selection, setSelection] = useState([])
@@ -769,6 +862,8 @@ export default function Materials(props) {
   }
   const count = Object.values(facets).flat().length
   const terms = query
+    .normalize('NFKC')
+    .replace(/(?:非|不含|排除|non[- ]?)\s*(pla|petg|tpu|abs|asa)/gi, ' -$1 ')
     .trim()
     .split(/[，,、\s]+/)
     .map(normalized)
@@ -804,7 +899,11 @@ export default function Materials(props) {
     const haystack = normalized(
       [itemLabel(m), colorName(m), m.hex, m.diameter + ' mm', m.pack, alias].join(' '),
     )
-    return terms.every((t) => haystack.includes(t))
+    return terms.every((t) =>
+      /^-(pla|petg|tpu|abs|asa)$/.test(t)
+        ? !normalized(m.material).includes(t.slice(1))
+        : haystack.includes(t),
+    )
   })
   function select(id) {
     const ids = selected.map((m) => m.id)
@@ -830,14 +929,7 @@ export default function Materials(props) {
     }))
     navigate('chat')
   }
-  const askPalette = () =>
-    ask(
-      selected.map(itemLabel).join('、') +
-        (selected.length > 1
-          ? '，请对比这些材料的用途和搭配注意事项。'
-          : '，请介绍这款材料的用途、进料要求和打印注意事项。'),
-      selected,
-    )
+  const askPalette = (question) => ask(selected.map(itemLabel).join('、') + '，' + question, selected)
   function submit() {
     setInitial({
       ...initial,
@@ -857,7 +949,7 @@ export default function Materials(props) {
     }
   }
   return (
-    <div className="mat-page">
+    <div className="mat-page bui-theme">
       <div className="page-heading">
         <div>
           <h1>耗材与工具</h1>
@@ -871,9 +963,9 @@ export default function Materials(props) {
               : '共享库存暂未连接'}
           </p>
         </div>
-        <button className="icon-btn" aria-label="刷新库存" disabled={busy} onClick={reload}>
+        <Button variant="quiet" className="icon-btn" aria-label="刷新库存" disabled={busy} onClick={reload}>
           <RefreshCw className={busy ? 'mat-spin' : ''} />
-        </button>
+        </Button>
       </div>
       {props.user?.role === 'admin' && data.inventoryMode === 'local' && <InventoryManager {...props} />}
       <Slots key={device.id} {...props} select={select} selected={selected} />
@@ -891,32 +983,32 @@ export default function Materials(props) {
             setSource(next)
           }}
         />
-        <button className="btn sm" onClick={() => ask('现在有哪些颜色可以打印？哪些已经上盘？')}>
+        <Button
+          variant="quiet"
+          className="btn sm"
+          onClick={() => ask('现在有哪些颜色可以打印？哪些已经上盘？')}
+        >
           <MessageCircle />
           对话选材
-        </button>
+        </Button>
       </div>
       <div className="mat-filter">
         <div className="mat-types">
           {['', ...types].map((t) => (
-            <button key={t} aria-pressed={activeType === t} onClick={() => setType(t)}>
+            <Button variant="quiet" key={t} aria-pressed={activeType === t} onClick={() => setType(t)}>
               {t || '全部'}
-            </button>
+            </Button>
           ))}
         </div>
         <div className="mat-search-wrap">
-          <label className="mat-search">
-            <Search />
-            <input
-              type="search"
-              aria-label="搜索耗材"
-              placeholder="搜索颜色、品牌或线径"
-              maxLength={100}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </label>
-          <button
+          <SearchField
+            labels={{ ariaLabel: '搜索耗材', placeholder: '搜索颜色、品牌或线径' }}
+            query={query}
+            setQuery={setQuery}
+            className="mat-search"
+          />
+          <Button
+            variant="quiet"
             className="btn sm mat-more"
             aria-expanded={advanced}
             aria-controls={advanced ? 'mat-facets' : undefined}
@@ -924,7 +1016,7 @@ export default function Materials(props) {
           >
             <SlidersHorizontal />
             筛选{count ? ' · ' + count : ''}
-          </button>
+          </Button>
         </div>
       </div>
       <FilterMenu value={facets} onChange={setFacets} open={advanced} reset={reset} />
@@ -939,7 +1031,8 @@ export default function Materials(props) {
           const picked = selected.some((v) => v.id === m.id)
           const manual = manuals.filter((s) => s.materialId === m.id).map((s) => s.slot)
           return (
-            <button
+            <Button
+              variant="quiet"
               key={m.id}
               type="button"
               className="mat-card"
@@ -980,13 +1073,15 @@ export default function Materials(props) {
                       ? '手记 ' + manual.join(' / ') + ' 号'
                       : '在库'}
               </span>
-            </button>
+            </Button>
           )
         })}
       </div>
       {!shown.length && (
         <EmptyState
-          label="库存结果"
+          aria-label="库存结果"
+          role="status"
+          icon={<PackageOpen />}
           title={
             !connected
               ? '暂时读不到库存'
@@ -998,7 +1093,7 @@ export default function Materials(props) {
                     ? '还没选择颜色'
                     : '没有匹配的耗材'
           }
-          description={
+          text={
             !connected
               ? '请联系机主核对账本连接。原登记保持不变。'
               : !materials.length
@@ -1011,26 +1106,28 @@ export default function Materials(props) {
             <>
               {' '}
               {materials.length > 0 && (
-                <button className="btn sm" onClick={reset}>
+                <Button variant="quiet" className="btn sm" onClick={reset}>
                   查看全部库存
-                </button>
+                </Button>
               )}
-              <button className="btn sm" onClick={() => ask('PLA、PETG 和 TPU 该怎么选？')}>
+              <Button variant="quiet" className="btn sm" onClick={() => ask('PLA、PETG 和 TPU 该怎么选？')}>
                 <MessageCircle />
                 问选材建议
-              </button>
+              </Button>
             </>
           }
         />
       )}
-      <details className="mat-tools panel">
-        <summary>
+      <Collapsible className="mat-tools panel">
+        <CollapsibleTrigger>
           <BookOpen />
           常用材料参考 <span className="muted">{filaments.length} 款 · 非库存</span>
           <ChevronDown />
-        </summary>
-        <FilamentGuide device={device} navigate={navigate} ask={ask} />
-      </details>
+        </CollapsibleTrigger>
+        <CollapsiblePanel keepMounted>
+          <FilamentGuide device={device} navigate={navigate} ask={ask} />
+        </CollapsiblePanel>
+      </Collapsible>
       <ToolList tools={tools} />
       {selected.length > 0 && (
         <div className="mat-tray" role="region" aria-label="当前配色">
@@ -1041,22 +1138,26 @@ export default function Materials(props) {
           </div>
           <div className="mat-picked" ref={tray}>
             {selected.map((m) => (
-              <button
+              <Button
+                variant="quiet"
                 key={m.id}
                 title={'移除 ' + itemLabel(m)}
                 aria-label={'移除 ' + itemLabel(m)}
                 onClick={() => select(m.id)}
               >
-                <i style={{ background: m.hex }} />
-                <span>
-                  {m.material} · {m.color}
-                </span>
+                <EntityChip
+                  monogram=""
+                  color={m.hex}
+                  name={m.material + ' · ' + m.color}
+                  className="mat-entity"
+                />
                 <X size={12} />
-              </button>
+              </Button>
             ))}
           </div>
           <div className="mat-actions">
-            <button
+            <Button
+              variant="quiet"
               className="btn sm"
               onClick={() => {
                 setSelection([])
@@ -1064,14 +1165,18 @@ export default function Materials(props) {
               }}
             >
               清空
-            </button>
-            <button className="btn sm" onClick={askPalette}>
-              <MessageCircle />
-              {selected.length > 1 ? '问搭配' : '问用途'}
-            </button>
-            <button className="btn primary" onClick={submit}>
+            </Button>
+            <SelectionActions
+              onAction={askPalette}
+              actions={[
+                selected.length > 1
+                  ? { id: '问搭配', action: '请对比这些材料的用途和搭配注意事项。' }
+                  : { id: '问用途', action: '请介绍这款材料的用途、进料要求和打印注意事项。' },
+              ]}
+            />
+            <Button variant="primary" className="btn primary" onClick={submit}>
               使用 {selected.length} 款<ArrowUpRight />
-            </button>
+            </Button>
           </div>
         </div>
       )}
