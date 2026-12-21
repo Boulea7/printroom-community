@@ -7,7 +7,8 @@
 @source './upstream/arc/*.tsx';
 @source './upstream/assistant/*.tsx';
 @source './chat/*.jsx';
-@source './guides/*.jsx';
+@source './guides/*.{jsx,tsx}';
+@source './upstream/beautiful/raw/components/primitives/AgentAvatar.tsx';
 @source "./*.jsx";
 @source "./ui/*.jsx";
 @custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
