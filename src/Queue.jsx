@@ -13,6 +13,7 @@ import {
   History,
   Inbox,
   LockKeyhole,
+  MessagesSquare,
   PackageCheck,
   Pause,
   Plus,
@@ -24,6 +25,7 @@ import {
   Timer,
   X,
 } from 'lucide-react'
+import StudioReceipt from './StudioReceipt'
 import './Queue.css'
 
 const pendingLabel = import.meta.env?.VITE_PRINTROOM_PENDING?.trim()
@@ -40,7 +42,13 @@ const states = {
   failed: '打印失败',
   cancelled: '已取消',
 }
-const device = { offline: '未连接', idle: '空闲', printing: '正在打印', paused: '已暂停', error: '设备异常' }
+const device = {
+  offline: '未连接',
+  idle: '空闲',
+  printing: '正在打印',
+  paused: '已暂停',
+  error: '设备异常',
+}
 const history = (j) => ['completed', 'failed', 'cancelled'].includes(j.status)
 const deliveryPending = (j) =>
   j.status === 'completed' && ['awaiting_pickup', 'awaiting_shipping'].includes(j.deliveryStatus)
@@ -328,7 +336,170 @@ function JobNumber({ id, notify }) {
     </div>
   )
 }
-function Detail({ job: j, user, materials, model, request, repeat, canMove, deviceInfo, metrics, notify }) {
+// Adapted from https://www.beautifului.dev/r/task-rows.json · MIT, see ui/LICENSE.beautiful-ui.
+// Real queue transitions replace the demo playback. Only registered printing animates.
+function SpinnerRing({ active, children }) {
+  const size = 24,
+    stroke = 2
+  const r = (size - stroke) / 2
+  const c = 2 * Math.PI * r
+  return (
+    <span
+      className="relative inline-flex shrink-0 items-center justify-center"
+      style={{ width: size, height: size }}
+    >
+      <svg width={size} height={size} className="absolute inset-0" aria-hidden="true" data-active={active}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--line)" strokeWidth={stroke} />
+        {active && (
+          <circle
+            cx={size / 2}
+            cy={size / 2}
+            r={r}
+            fill="none"
+            stroke="var(--accent)"
+            strokeWidth={stroke}
+            strokeLinecap="round"
+            strokeDasharray={`${c * 0.28} ${c * 0.72}`}
+          />
+        )}
+      </svg>
+      <span className="relative text-[10.5px] font-semibold tabular-nums ">{children}</span>
+    </span>
+  )
+}
+
+function TaskRows({ job, online, turnaroundMin }) {
+  const [manualOpen, setManualOpen] = useState({})
+  if (job.status === 'cancelled') return <p className="pq-sub">任务已取消，已退出排队。</p>
+  const failed = job.status === 'failed' || job.failedPending
+  const waiting = ['queued', 'held', 'ready'].includes(job.status)
+  const printed = job.status === 'completed' || job.status === 'failed'
+  const clearing = job.status === 'awaiting_clear'
+  const sent = job.deliveryStatus === 'delivered'
+  const shipping = job.delivery === 'shipping'
+  const rows = [
+    {
+      key: 'queue',
+      label: '排队与审核',
+      amount: waiting ? when(job, online) : '已通过',
+      done: !waiting,
+      details:
+        job.status === 'held'
+          ? '机主恢复任务后将从队尾重新排队。'
+          : waiting
+            ? [
+                Number.isFinite(turnaroundMin) ? '每单预留 ' + duration(turnaroundMin) + ' 换台。' : '',
+                online
+                  ? '实际进度以机主审核和打印板状态为准。'
+                  : '设备离线，前方工作量仅供参考，开打时间待机主确认。',
+              ].join('')
+            : '任务已通过审核，开打和清台由机主登记。',
+    },
+    {
+      key: 'print',
+      label: '打印与清台',
+      amount: printed
+        ? failed
+          ? '失败 · 已清台'
+          : '已清台'
+        : clearing
+          ? when(job, online)
+          : waiting
+            ? '预计 ' + duration(job.durationMin)
+            : when(job, online),
+      done: printed && !failed,
+      failed,
+      active: job.status === 'printing',
+      details:
+        (job.estimated ? '粗估用时 ' : '计划用时 ') +
+        duration(job.durationMin) +
+        '。' +
+        (failed ? '此次打印中断，请核对实际消耗。' : '预计用时不含排队和取件，清台后才能交付。'),
+    },
+    ...(!failed && job.delivery
+      ? [
+          {
+            key: 'delivery',
+            label: shipping ? '快递' : '自提',
+            amount: sent ? deliveryName(job) : deliveryPending(job) ? label(job) : '待清台后安排',
+            done: sent,
+            details: sent
+              ? shipping
+                ? '寄出时间以机主登记为准，签收以物流为准。'
+                : '已登记领取。'
+              : shipping
+                ? '与机主私下确认收件方式和运费，不要把地址写进公开标题。'
+                : '待清台后和机主约定取件时间，领取时核对任务编号。',
+          },
+        ]
+      : []),
+  ]
+  const badgeFor = (row, i) =>
+    row.done || row.failed ? (
+      <span className="pq-task-badge">{row.failed ? <X size={14} /> : <Check size={14} />}</span>
+    ) : (
+      <SpinnerRing active={row.active}>{i + 1}</SpinnerRing>
+    )
+  return (
+    <div className="pq-tasks" role="group" aria-label="任务进度">
+      {rows.map((row, i) => {
+        const open = manualOpen[row.key] ?? false
+        return (
+          <div
+            key={row.key}
+            data-tone={row.failed ? 'failed' : row.done ? 'done' : 'pending'}
+            style={{ animationDelay: i * 65 + 'ms' }}
+          >
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setManualOpen((current) => ({ ...current, [row.key]: !open }))}
+            >
+              <span aria-hidden="true">{badgeFor(row, i)}</span>
+              <span className="font-medium">{row.label}</span>
+              <span className="ml-auto text-right tabular-nums">{row.amount}</span>
+              <ChevronDown
+                size={15}
+                aria-hidden="true"
+                style={{ transform: open ? 'rotate(180deg)' : 'none' }}
+              />
+            </button>
+            <div
+              aria-hidden={!open}
+              style={{
+                gridTemplateRows: open ? '1fr' : '0fr',
+                opacity: open ? 1 : 0,
+              }}
+            >
+              <div className="overflow-hidden">
+                <p>{row.details}</p>
+              </div>
+            </div>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function Detail({
+  api,
+  refresh,
+  chat,
+  online,
+  turnaroundMin,
+  job: j,
+  user,
+  materials,
+  model,
+  request,
+  repeat,
+  canMove,
+  deviceInfo,
+  metrics,
+  notify,
+}) {
+  if (locked(j, user)) return null
   const mismatched = !!(j.printerId && deviceInfo.id && j.printerId !== deviceInfo.id)
   const unavailable = deviceInfo.support === 'display' || mismatched
   const native = deviceInfo.support === 'h3c' && deviceInfo.id === 'h3c' && deviceInfo.model === 'H3C'
@@ -380,16 +551,28 @@ function Detail({ job: j, user, materials, model, request, repeat, canMove, devi
           ))}
         </dl>
       )}
-      {s?.notes && <p className="pq-notes">{s.notes}</p>}
+      {(j.own || user.role === 'admin') && <TaskRows job={j} online={online} turnaroundMin={turnaroundMin} />}
+      {s?.notes && (j.own || user.role === 'admin') && <p className="pq-notes">{s.notes}</p>}
       {mismatched && <p className="pq-sub">该任务对应其他设备，不能直接在当前机型上开打或重打。</p>}
       {j.handoffId && !unavailable && user.role === 'admin' && (
         <div className="pq-notes">
           <strong>交接单已生成</strong>
           <p>
-            请在机主电脑上核对交接编号，前往{native ? ' Bambu Studio ' : '对应机型的切片软件'}复核切片并发送。
+            请在机主电脑上核对交接编号，前往
+            {native ? ' Bambu Studio ' : '对应机型的切片软件'}复核切片并发送。
           </p>
           <code>{j.handoffId}</code>
         </div>
+      )}
+      {user.role === 'admin' && native && !unavailable && j.status === 'ready' && j.handoffId && (
+        <StudioReceipt
+          key={j.handoffId}
+          job={j}
+          api={api}
+          notify={notify}
+          refresh={refresh}
+          onEstimate={({ grams, durationMin }) => metrics(j.id, { jobId: j.id, grams, durationMin })}
+        />
       )}
       {j.private && <p className="pq-sub">只有任务提交者和机主可查看详情。</p>}
       {j.status === 'held' && (j.own || user.role === 'admin') && (
@@ -424,6 +607,11 @@ function Detail({ job: j, user, materials, model, request, repeat, canMove, devi
         </div>
       )}
       <div className="pq-buttons">
+        {j.own && model && model.id === j.modelId && (
+          <button type="button" className="btn sm" onClick={() => chat(model)}>
+            <MessagesSquare aria-hidden="true" /> 用模型继续对话
+          </button>
+        )}
         {j.modelId && (j.own || user.role === 'admin') && (
           <a className="btn sm" href={'/api/models/' + encodeURIComponent(j.modelId) + '/download'} download>
             <Download />
@@ -474,7 +662,10 @@ function Detail({ job: j, user, materials, model, request, repeat, canMove, devi
 
 export default function Queue({ data, user, api, refresh, notify, navigate, initial, setInitial }) {
   const { jobs = [], printer, waitMin } = data
-  const deviceInfo = data.catalog?.active || { ...printer, id: printer?.printerId }
+  const deviceInfo = data.catalog?.active || {
+    ...printer,
+    id: printer?.printerId,
+  }
   const displayOnly = deviceInfo.support === 'display'
   const [page, setPage] = useState('queue')
   const [scope, setScope] = useState('all')
@@ -507,6 +698,11 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
         locked(j, user) ? '' : '#' + j.id,
         states[j.status],
         label(j),
+        !locked(j, user) && deliveryPending(j)
+          ? j.delivery === 'shipping'
+            ? '快递 寄送 待交付'
+            : '取件 领取 待交付'
+          : '',
       ]
         .join(' ')
         .toLowerCase()
@@ -527,12 +723,16 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
     setError('')
     setPending({ job, action })
   }
-  function metrics(id) {
-    setInitial((prev) => ({ ...prev, metricJobId: id }))
+  function metrics(id, studioEstimate) {
+    setInitial((prev) => ({ ...prev, metricJobId: id, studioEstimate }))
     navigate('metrics')
   }
   function repeat(model, settings, job) {
-    setInitial({ model, settings, draft: { title: job.title, private: job.private, delivery: job.delivery } })
+    setInitial({
+      model,
+      settings,
+      draft: { title: job.title, private: job.private, delivery: job.delivery },
+    })
     navigate('submit')
   }
   function changePage(h) {
@@ -569,7 +769,12 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
         body,
       })
       setPending(null)
-      if (response.job && stage(response.job) !== page) setExpanded(null)
+      if (response.job && stage(response.job) !== page) {
+        if (deliveryPending(response.job)) {
+          changePage('delivery')
+          setExpanded(job.id)
+        } else setExpanded(null)
+      }
       notify(
         response.handoff?.message || (reorder ? '队列顺序已更新' : '任务已更新 · ' + label(response.job)),
       )
@@ -645,6 +850,9 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
         ))}
         {page !== 'queue' && user.role !== 'admin' && <small>仅显示自己的任务</small>}
       </div>
+      {page === 'archive' && pool.length >= 100 && (
+        <p className="pq-sub">这里只列出最近 100 项，较早的任务可到统计页查找。</p>
+      )}
       {!visible.length ? (
         <div className="panel pq-empty">
           <span>
@@ -671,9 +879,14 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
           ) : (
             !displayOnly &&
             page === 'queue' && (
-              <button className="btn sm" onClick={() => navigate('submit')}>
-                提交第一个模型
-              </button>
+              <div className="pq-buttons">
+                <button className="btn sm primary" onClick={() => navigate('submit')}>
+                  上传模型
+                </button>
+                <button className="btn sm" onClick={() => navigate('chat')}>
+                  <MessagesSquare aria-hidden="true" /> 对话建模
+                </button>
+              </div>
             )
           )}
         </div>
@@ -761,10 +974,23 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                 )}
                 {open && (
                   <Detail
+                    api={api}
+                    refresh={refresh}
                     job={j}
                     user={user}
                     materials={materials}
                     model={data.models?.find((m) => m.id === j.modelId)}
+                    online={isOnline(printer)}
+                    turnaroundMin={data.turnaroundMin}
+                    chat={(model) => {
+                      setInitial({
+                        model,
+                        chatDraft: {
+                          text: '请帮我检查这个模型的尺寸、适用材料和打印参数。',
+                        },
+                      })
+                      navigate('chat')
+                    }}
                     request={request}
                     repeat={repeat}
                     notify={notify}

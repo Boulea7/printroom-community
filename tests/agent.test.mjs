@@ -8,7 +8,13 @@ async function setup(t, config = {}) {
   const app = Fastify()
   const db = new DatabaseSync(':memory:')
   const rendered = []
-  const model = { id: 'm1', format: 'obj', dimensions: [23, 10, 7], name: 'private-file.obj', triangles: 42 }
+  const model = {
+    id: 'm1',
+    format: 'obj',
+    dimensions: [23, 10, 7],
+    name: 'private-file.obj',
+    triangles: 42,
+  }
   const ctx = {
     db,
     config: {
@@ -18,7 +24,11 @@ async function setup(t, config = {}) {
       },
       ...config,
     },
-    printer: () => ({ connected: false, state: 'offline', serial: 'private-serial' }),
+    printer: () => ({
+      connected: false,
+      state: 'offline',
+      serial: 'private-serial',
+    }),
     assets: () => ({
       connected: true,
       materials: [
@@ -48,9 +58,21 @@ async function setup(t, config = {}) {
     }),
     jobs: () => ({
       jobs: [
-        { own: false, title: 'private-title', owner: 'private-user', status: 'awaiting_clear', position: 1 },
+        {
+          own: false,
+          title: 'private-title',
+          owner: 'private-user',
+          status: 'awaiting_clear',
+          position: 1,
+        },
         { own: true, position: null, status: 'held' },
-        { own: true, title: 'private-title', position: 2, waitMin: 5, status: 'queued' },
+        {
+          own: true,
+          title: 'private-title',
+          position: 2,
+          waitMin: 5,
+          status: 'queued',
+        },
       ],
       waitMin: 45,
     }),
@@ -63,7 +85,12 @@ async function setup(t, config = {}) {
       rendered.push({ path, spec })
       return { filename: 'draft.stl', buffer: Buffer.alloc(1) }
     },
-    saveModel: async (user, name, buffer) => ({ id: 'm2', format: 'stl', name, size: buffer.length }),
+    saveModel: async (user, name, buffer) => ({
+      id: 'm2',
+      format: 'stl',
+      name,
+      size: buffer.length,
+    }),
   }
   app.addHook('preHandler', async (req) => {
     if (!req.headers.anonymous) req.user = { id: 5, role: 'member', email: 'private-email' }
@@ -78,7 +105,11 @@ async function setup(t, config = {}) {
     rendered,
     app,
     post: (message, opts = {}) =>
-      app.inject({ url: '/api/chat', method: 'POST', payload: { message, ...opts } }),
+      app.inject({
+        url: '/api/chat',
+        method: 'POST',
+        payload: { message, ...opts },
+      }),
   }
 }
 
@@ -124,12 +155,20 @@ test('Draft operations are limited to model scope and never dispatch', async (t)
     spec: { kind: 'tag', width: 40, depth: 18, height: 2, hole: 4 },
   })
   assert.equal((await post('生成 90x45x30 的收纳盒，壁厚2')).statusCode, 200)
-  assert.deepEqual(rendered[1].spec, { kind: 'box', width: 90, depth: 45, height: 30, wall: 2 })
+  assert.deepEqual(rendered[1].spec, {
+    kind: 'box',
+    width: 90,
+    depth: 45,
+    height: 30,
+    wall: 2,
+  })
   await post('做个直径24毫米，厚3毫米的脚垫')
   assert.deepEqual(rendered[2].spec, { kind: 'pad', diameter: 24, height: 3 })
   assert.equal((await post('缩放到80%')).statusCode, 400)
   assert.equal((await post('旋转20度', { modelId: 'other' })).statusCode, 404)
-  const edit = await post('缩放到 80%，绕 Z 轴旋转 90 度，减面到 5000 面', { modelId: 'm1' })
+  const edit = await post('缩放到 80%，绕 Z 轴旋转 90 度，减面到 5000 面', {
+    modelId: 'm1',
+  })
   assert.equal(edit.json().settings.scale, 100)
   assert.deepEqual(rendered[3], {
     path: '/temp/m1.stl',
@@ -142,7 +181,10 @@ test('Draft operations are limited to model scope and never dispatch', async (t)
 test('Opt-in providers receive only scoped summaries, no tools or files', async (t) => {
   const requests = []
   const { post, rendered } = await setup(t, {
-    agentEnv: { PRINTROOM_OPENAI_API_KEY: 'test-only', PRINTROOM_ANTHROPIC_API_KEY: 'test-only' },
+    agentEnv: {
+      PRINTROOM_OPENAI_API_KEY: 'test-only',
+      PRINTROOM_ANTHROPIC_API_KEY: 'test-only',
+    },
     agentFetch: async (url, options) => {
       const body = JSON.parse(options.body)
       requests.push(body)
@@ -159,7 +201,9 @@ test('Opt-in providers receive only scoped summaries, no tools or files', async 
         ok: true,
         json: async () =>
           body.text
-            ? { output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }
+            ? {
+                output: [{ type: 'message', content: [{ type: 'output_text', text }] }],
+              }
             : { content: [{ type: 'text', text }] },
       }
     },
@@ -171,7 +215,10 @@ test('Opt-in providers receive only scoped summaries, no tools or files', async 
       history: [{ role: 'user', content: '请核对机时费率和账单' }],
     })
     assert.equal(reply.statusCode, 200)
-    assert.deepEqual(reply.json().settings, { materialIds: ['w'], layerHeight: 0.2 })
+    assert.deepEqual(reply.json().settings, {
+      materialIds: ['w'],
+      layerHeight: 0.2,
+    })
     assert.match(reply.json().reply, /开打时间待机主确认/)
     assert.doesNotMatch(reply.json().reply, /立即开打/)
   }
@@ -184,7 +231,9 @@ test('Opt-in providers receive only scoped summaries, no tools or files', async 
 })
 
 test('Unconfigured and malformed input fail closed; budget limits calls', async (t) => {
-  const { post } = await setup(t, { agentEnv: { PRINTROOM_OPENAI_API_KEY: 'test-only' } })
+  const { post } = await setup(t, {
+    agentEnv: { PRINTROOM_OPENAI_API_KEY: 'test-only' },
+  })
   assert.equal((await post('请给建议', { provider: 'codex' })).statusCode, 503)
   assert.equal((await post('test', { history: [{ role: 'system', content: 'test' }] })).statusCode, 400)
   assert.equal((await post('a'.repeat(2001))).statusCode, 400)
@@ -200,7 +249,9 @@ import models from '../server/models.mjs'
 import { transform } from '../server/blender.mjs'
 
 const blender =
-  spawnSync(process.env.PRINTROOM_BLENDER || 'blender', ['-b', '--version'], { timeout: 10000 }).status === 0
+  spawnSync(process.env.PRINTROOM_BLENDER || 'blender', ['-b', '--version'], {
+    timeout: 10000,
+  }).status === 0
 test('Chat → actual Blender draft → model library → second draft', { skip: !blender }, async (t) => {
   const app = Fastify(),
     db = new DatabaseSync(':memory:')
@@ -225,16 +276,27 @@ test('Chat → actual Blender draft → model library → second draft', { skip:
   await models(app, ctx)
   await register(app, ctx)
   const post = async (payload) => {
-    const response = await app.inject({ url: '/api/chat', method: 'POST', payload })
+    const response = await app.inject({
+      url: '/api/chat',
+      method: 'POST',
+      payload,
+    })
     assert.equal(response.statusCode, 200, response.body)
     return response.json().model
   }
-  const draft = await post({ message: '做一个 40×18×2 mm 的蓝色标签，孔径 4 mm' })
+  const draft = await post({
+    message: '做一个 40×18×2 mm 的蓝色标签，孔径 4 mm',
+  })
   assert.deepEqual(draft.dimensions, [40, 18, 2])
-  const edit = await post({ message: '缩放到 50%，绕 Z 轴旋转 90 度', modelId: draft.id })
+  const edit = await post({
+    message: '缩放到 50%，绕 Z 轴旋转 90 度',
+    modelId: draft.id,
+  })
   assert.deepEqual(edit.dimensions.map(Math.round), [9, 20, 1])
   assert.notEqual(edit.id, draft.id)
-  assert.equal((await app.inject('/api/models')).json().models.length, 2)
+  const target = await post({ message: '把宽改到 18 mm', modelId: edit.id })
+  assert.deepEqual(target.dimensions.map(Math.round), [18, 40, 2])
+  assert.equal((await app.inject('/api/models')).json().models.length, 3)
 })
 
 test('Anonymous clients cannot view providers, projected inventory or slots', async (t) => {
@@ -263,8 +325,18 @@ test('No substitution for missing white TPU and no false receipt claims', async 
   const inventory = ctx.assets()
   inventory.materials[0].verified = true
   inventory.materials.push(
-    { ...inventory.materials[0], id: 'cyan', material: 'PLA Palette', color: '青' },
-    { ...inventory.materials[0], id: 'magenta', material: 'PLA Palette', color: '品红' },
+    {
+      ...inventory.materials[0],
+      id: 'cyan',
+      material: 'PLA Palette',
+      color: '青',
+    },
+    {
+      ...inventory.materials[0],
+      id: 'magenta',
+      material: 'PLA Palette',
+      color: '品红',
+    },
   )
   ctx.assets = () => inventory
   const colors = (await post('有哪些颜色可以打印？现在上盘了哪些？')).json().reply
@@ -288,7 +360,10 @@ test('CLI declines instruction files, skills, hooks and unknown entries in tempo
   const home = join(dir, 'printroom-codex')
   await mkdir(home, { mode: 0o700 })
   await writeFile(join(home, 'auth.json'), '{}', { mode: 0o600 })
-  const env = { PRINTROOM_CODEX_BIN: process.execPath, PRINTROOM_CODEX_HOME: home }
+  const env = {
+    PRINTROOM_CODEX_BIN: process.execPath,
+    PRINTROOM_CODEX_HOME: home,
+  }
   assert.equal(cliAvailable(env), true)
   for (const filename of [
     'AGENTS.override.md',
@@ -454,4 +529,113 @@ test('Inventory exclusions never suggest unavailable guide entries, combined cos
   assert.equal(calls, 0)
   assert.match(mixed.reply, /前方工作量约 45 分钟/)
   assert.match(mixed.reply, /#metrics/)
+})
+
+test('Draft follow-ups preserve explicit settings without replaying old operations', async (t) => {
+  const { post, ctx, rendered } = await setup(t)
+  const stock = ctx.assets()
+  stock.materials.push({ ...stock.materials[0], color: '蓝', id: 'blue' })
+  ctx.assets = () => stock
+  const message = '用白色 PLA，层高 0.16，填充 20%，打印 2 份，要支撑'
+  const modelId = 'm1'
+  const first = (await post(message, { modelId })).json()
+  const second = (await post('再大一点', { modelId, settings: first.settings })).json()
+  assert.deepEqual(second.settings, { ...first.settings, scale: 110 })
+  assert.match(second.reply, /25.3 × 11 × 7.7 mm/)
+  const blue = (await post('改成蓝色', { modelId, settings: second.settings })).json()
+  assert.deepEqual(blue.settings, {
+    ...second.settings,
+    materialIds: ['blue'],
+  })
+  const more = (
+    await post('再加一份，取消支撑，填充改到 32%，层高改为 0.12', {
+      modelId,
+      settings: blue.settings,
+    })
+  ).json()
+  assert.deepEqual(more.settings, {
+    ...blue.settings,
+    copies: 3,
+    supports: false,
+    infill: 32,
+    layerHeight: 0.12,
+  })
+  const time = (await post('这个要打多久？', { modelId, settings: more.settings })).json()
+  assert.match(time.reply, /3 份按包围盒粗估/)
+  assert.match(time.reply, /前方工作量约 45 分钟/)
+  const absent = (await post('换成黑色', { modelId, settings: more.settings })).json()
+  assert.match(absent.reply, /未自动替换/)
+  assert.equal(absent.settings?.materialIds?.length ?? 0, 0)
+  const noModel = (await post('再大一点', { settings: more.settings })).json()
+  assert.match(noModel.reply, /选择模型/)
+  const fallback = (
+    await post('改成蓝色', {
+      modelId,
+      history: [
+        { role: 'user', content: message },
+        { role: 'user', content: '缩放到50%' },
+        { role: 'assistant', content: '减面到5000面，层高0.4' },
+      ],
+    })
+  ).json()
+  assert.deepEqual(fallback.settings, {
+    ...first.settings,
+    materialIds: ['blue'],
+  })
+  const copies = (await post('改成两份，关闭支撑', { modelId, settings: more.settings })).json()
+  assert.equal(copies.settings.copies, 2)
+  stock.materials.at(-1).grams = 0
+  const stale = (await post('填充改为 18%', { modelId, settings: blue.settings })).json()
+  assert.deepEqual(stale.settings.materialIds, [])
+  assert.match(stale.reply, /先前的配色已不可用/)
+  assert.equal(rendered.length, 0)
+})
+test('Only explicit geometry edits create a model; retained print scale is reset only for resizing', async (t) => {
+  const { post, rendered } = await setup(t)
+  const opts = {
+    modelId: 'm1',
+    settings: { scale: 120, materialIds: ['w'], layerHeight: 0.16 },
+  }
+  const edit = (await post('宽改为 30，深调到 15', opts)).json()
+  assert.deepEqual(rendered[0].spec, { kind: 'edit', width: 30, depth: 15 })
+  assert.match(edit.reply, /多轴独立/)
+  assert.equal(edit.settings.scale, 100)
+  const reduce = (await post('减面到 5000 面', opts)).json()
+  assert.equal(reduce.settings.scale, 120)
+  assert.equal((await post('宽改到 10 cm', opts)).statusCode, 400)
+  assert.equal((await post('宽改到10 mm', { modelId: 'other' })).statusCode, 404)
+  await post('不要缩放到 50%', opts)
+  await post('层高改到 0.12', opts)
+  assert.equal(rendered.length, 2)
+  for (const settings of [
+    { notes: 'private' },
+    { scale: 0 },
+    { scale: 1001 },
+    { copies: 2.5 },
+    { materialIds: ['w', 'w'] },
+  ])
+    assert.equal((await post('改成两份，填充40%', { ...opts, settings })).statusCode, 400)
+})
+
+test('Local model replies give only the resulting dimensions and leave detailed settings to the card', async (t) => {
+  const { post, ctx } = await setup(t)
+  const source = { id: 'box', format: 'stl', dimensions: [80, 60, 32], triangles: 28 }
+  ctx.model = () => source
+  ctx.saveModel = async () => source
+  const first = (await post('帮我做一个 80×60×32 mm 的收纳盒，壁厚 2 mm')).json()
+  assert.match(first.reply, /^已生成开口盒的 STL 草稿，未加入队列。\n单件 80 × 60 × 32 mm，1 份/)
+  ctx.saveModel = async () => ({ ...source, id: 'edit', dimensions: [100, 75, 40] })
+  const edit = (
+    await post('宽改到 100 mm，打印两份', {
+      modelId: 'box',
+      settings: { ...first.settings, layerHeight: 0.16 },
+    })
+  ).json()
+  assert.match(edit.reply, /等比缩放.*STL 草稿.*原稿保留.*未加入队列。\n单件 100 × 75 × 40 mm，2 份/)
+  assert.doesNotMatch(edit.reply, /80 × 60|28 个三角面/)
+  assert.equal(edit.settings.layerHeight, 0.16)
+  for (const draft of [first, edit]) {
+    assert.match(draft.reply, /不含排队和清台。以切片为准/)
+    assert.doesNotMatch(draft.reply, /建议从|喷嘴|层高|填充|已选|STL草稿|\n\n/)
+  }
 })

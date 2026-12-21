@@ -1,0 +1,62 @@
+/* Beautiful UI SegmentedControl · MIT, see LICENSE.beautiful-ui */
+.pr-segments {
+  position: relative;
+  display: inline-grid;
+  justify-self: start;
+  isolation: isolate;
+  padding: 2px;
+  max-width: 100%;
+  border-radius: 999px;
+  background: var(--soft);
+  user-select: none;
+}
+.pr-segments > .pr-segments-thumb {
+  position: absolute;
+  inset-block: 2px;
+  border-radius: inherit;
+  background: var(--surface);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--line) 70%, transparent),
+    0 1px 3px #0001;
+  transition: transform 0.2s;
+  pointer-events: none;
+}
+.pr-segments > button {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  color: var(--muted);
+  min-height: 32px;
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 500;
+  border: 0;
+  padding: 4px 12px;
+  border-radius: inherit;
+  overflow-wrap: anywhere;
+  transition: color 0.15s;
+}
+.pr-segments > button:is(:hover, [aria-pressed='true']) {
+  color: var(--text);
+}
+.pr-segments > button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .pr-segments > button {
+    min-height: 40px;
+    padding-inline: 10px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pr-segments > .pr-segments-thumb,
+  .pr-segments > button {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .pr-segments > button[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+  }
+}

@@ -135,7 +135,7 @@ export function guideTopics(device) {
           '按实际方向截取配合区，试几档间隙，冷却后量尺寸并试装。记录材料、方向和松紧。批量前只改一个参数，避免无法判断原因。',
         ],
       ],
-      action: ['咨询打印助手', 'chat'],
+      action: ['在对话里试配参数', 'chat', {chatDraft:{text:'用白色 PLA，层高 0.16 mm，填充 20%，打印两份，需要支撑。'}}],
       links: direct ? [spec, studio] : [safe],
     },
     {

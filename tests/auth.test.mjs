@@ -124,3 +124,65 @@ test('注册输入校验和路由限流', async (t) => {
   for (let n = 0; n < 5; n++) assert.equal((await join({ invite: '' })).status, 400)
   assert.equal((await join({})).status, 429)
 })
+
+test('历史标识只给本人，同名替换站点与其他成员都不会复用', async (t) => {
+  const { db, send, login, admin, password, invite } = await fixture(t)
+  const { historyId, id } = login.body.user
+  assert.match(historyId, /^[a-f0-9]{32}$/)
+  const next = await send('POST', 'login', { username: 'Owner', password })
+  assert.equal(next.body.user.historyId, historyId)
+  const edited = await send('PATCH', 'me', { notify: false }, next.headers)
+  assert.equal(edited.body.user.historyId, historyId)
+  const { code } = await invite(1)
+  const member = await send('POST', 'register', { username: 'Maker', password: fresh(), invite: code })
+  assert.notEqual(member.body.user.historyId, historyId)
+  const users = (await send('GET', 'admin/users', undefined, admin)).body.users
+  assert.ok(users.every((u) => !('historyId' in u)))
+  assert.equal((await send('GET', 'me')).body.user, null)
+  // Re-register the routes against a pre-existing database. Current sessions survive.
+  const resumed = Fastify({ logger: false })
+  t.after(() => resumed.close())
+  await resumed.register(cookie)
+  await auth(resumed, { db, config: {} })
+  const me = await resumed.inject({ url: '/api/me', headers: admin })
+  assert.equal(me.json().user.historyId, historyId)
+  const replacement = await fixture(t)
+  assert.equal(replacement.login.body.user.id, id)
+  assert.notEqual(replacement.login.body.user.historyId, historyId)
+})
+
+test('注册时可保留邮箱但不订阅，偏好校验失败不消耗邀请', async (t) => {
+  const { send, invite, admin } = await fixture(t)
+  const { code } = await invite(1)
+  const data = { username: 'Member', password: fresh(), invite: code }
+  const email = 'member@example.org'
+  assert.equal((await send('POST', 'register', { ...data, notify: true })).status, 400)
+  const registration = await send('POST', 'register', { ...data, email, notify: false })
+  assert.equal(registration.status, 200)
+  const { user } = registration.body
+  assert.equal(user.notify, false)
+  assert.equal(user.email, email)
+  assert.equal((await send('GET', 'admin/invites', undefined, admin)).body.invites[0].used, 1)
+  assert.equal((await send('PATCH', 'me', { notify: true }, registration.headers)).body.user.notify, true)
+})
+
+test('退出所有设备撤销本人网页和 CLI 登录，保留其他成员会话', async (t) => {
+  const { send, invite, admin, password } = await fixture(t)
+  const { code } = await invite(1)
+  const member = await send('POST', 'register', { username: 'Maker', password: fresh(), invite: code })
+  const second = await send('POST', 'login', { username: 'owner', password, remember: true })
+  const cli = await send(
+    'POST',
+    'login',
+    { username: 'owner', password, cli: true },
+    { 'x-printroom-cli': '1' },
+  )
+  const bearer = { authorization: 'Bearer ' + cli.body.token }
+  const me = async (headers) => (await send('GET', 'me', undefined, headers)).body.user
+  assert.equal((await send('POST', 'logout', { all: true })).status, 401)
+  assert.equal((await send('POST', 'logout', { all: 'false' }, admin)).status, 400)
+  for (const headers of [admin, second.headers, bearer]) assert.equal((await me(headers)).role, 'admin')
+  assert.equal((await send('POST', 'logout', { all: true }, admin)).status, 200)
+  for (const headers of [admin, second.headers, bearer]) assert.equal(await me(headers), null)
+  assert.equal((await me(member.headers)).role, 'member')
+})

@@ -31,6 +31,10 @@
 
 ## 登录和机型
 
+- `GET /api/me` 未登录时返回 `{user:null}`。登录后，个人资料含 `user.historyId`，为每个账号分配的 32 位小写十六进制随机标识。它只用于区分同一站点下的浏览器对话记录，无授权能力。完整恢复数据库会保留标识，重新建库则重新分配。成员列表不包含这个字段。
+- `POST /api/register` 始终需要有效邀请，可传 `notify: false` 仅保存邮箱。设为 true 时须填写邮箱。为兼容已有客户端，传邮箱却省略 notify 时仍会订阅，实际投递需先验证邮箱并配置发信服务。登录后通过 `GET /api/notifications` 的 `emailEnabled` 和 `emailVerified` 核对。
+- `POST /api/logout` 提交空对象只退出当前会话。已登录用户提交 `{"all":true}` 可同时退出本人全部浏览器和 CLI。远端会话在下一次请求时失效，本地文件仍须在对应设备清理。
+
 `GET /api/catalog` 是公开的机型目录。只配置打算展示的型号，库存、料槽映射、设备连接及任务仍需登录。没有配置额外机型时仅展示默认 H3C。
 
 已登录成员可用 `GET /api/filaments` 查看[耗材参考](filaments.md)。返回 `{filaments, filamentTiers}`，分别是材料建议列表和备货分类。网页、CLI 和 MCP 使用同一份参考资料。这里的材料编号不能用于排队。实际选材请从 `GET /api/assets` 的 `materials` 读取可用库存，另行核对实机槽位。设备离线时，等待估算只表示前方工作量，空队也要等机主确认开打。

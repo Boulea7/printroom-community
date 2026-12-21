@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@base-ui/react/button'
-import { ArrowRight, ArrowUpRight, ChevronRight } from 'lucide-react'
+import { ArrowRight, ArrowUpRight, ChevronRight, MessageCircle } from 'lucide-react'
+import { SegmentedControl } from '../ui/SegmentedControl'
 import { filaments, filamentTiers } from '../filaments.mjs'
 
 const normalized = (text) => text.normalize('NFKC').toLowerCase().replace(/\s/g, '')
@@ -31,19 +32,17 @@ export default function QuickPick({ data, term, go, device }) {
   return (
     <section className="guide-pick">
       <h3>常见耗材选型参考</h3>
-      <small>
-        PLA 与 PETG 是常见选择。以下是按用途整理的产品示例，未统计市场份额。库存另行标注。
-      </small>
+      <small>PLA 与 PETG 是常见选择。以下是按用途整理的产品示例，未统计市场份额。库存另行标注。</small>
       {filtered ? (
         <div className="guide-match">找到 {choices.length} 项相关参考</div>
       ) : (
-        <div className="guide-tabs" role="group" aria-label="选材场景">
-          {filamentTiers.map((tier) => (
-            <Button key={tier} aria-pressed={selected === tier} onClick={() => select(tier)}>
-              {tier}
-            </Button>
-          ))}
-        </div>
+        <SegmentedControl
+          className="guide-tabs"
+          label="选材场景"
+          options={filamentTiers}
+          value={selected}
+          onChange={select}
+        />
       )}
       <div className="guide-picks">
         {current.map((f) => {
@@ -72,10 +71,22 @@ export default function QuickPick({ data, term, go, device }) {
                 </summary>
                 <div className="guide-info">
                   <p>{f.advice}</p>
-                  <p>
-                    {h3cOnly ? '先向机主确认是否有专用打印头和适配进料路径。' : f.compatibility}
-                  </p>
+                  <p>{h3cOnly ? '先向机主确认是否有专用打印头和适配进料路径。' : f.compatibility}</p>
                   <p>{f.risk}</p>
+                  <Button
+                    className="guide-ask"
+                    aria-label={'问问 ' + f.material + ' 的用途'}
+                    onClick={() =>
+                      go([
+                        '',
+                        'chat',
+                        { chatDraft: { text: f.material + ' 的用途有哪些？请说明进料要求和注意事项。' } },
+                      ])
+                    }
+                  >
+                    <MessageCircle />
+                    问这种材料
+                  </Button>
                   <a target="_blank" rel="noopener noreferrer" href={f.source}>
                     {h3cOnly ? 'H3C 机型参考' : '查阅材料资料'} <ArrowUpRight />
                   </a>
@@ -86,7 +97,7 @@ export default function QuickPick({ data, term, go, device }) {
                   className="btn sm"
                   onClick={() => go(['', 'materials', { materialQuery: stock[0].material }])}
                 >
-                  查看在库同系列
+                  查看 {stock.length} 款{stock.every((m) => m.verified) ? '在库' : ' · 含待核对'}
                   <ArrowRight />
                 </Button>
               ) : (
@@ -98,9 +109,7 @@ export default function QuickPick({ data, term, go, device }) {
           )
         })}
       </div>
-      <small>
-        在库匹配依据系列名称与线径。不同品牌的配方可能不同，选用前核对卷标、进料路径和机型。
-      </small>
+      <small>在库匹配依据系列名称与线径。不同品牌的配方可能不同，选用前核对卷标、进料路径和机型。</small>
     </section>
   )
 }

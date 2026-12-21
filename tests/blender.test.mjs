@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, unlink, rmdir } from 'node:fs/promises'
+import { mkdtemp, writeFile, readFile, unlink, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -53,6 +53,20 @@ test('参数校验先于建模', async () => {
   }
 })
 
+test('外尺寸和缩放互斥，目标需为正且在范围内', async () => {
+  for (const args of [
+    { scale: 1, height: 3 },
+    { width: 0 },
+    { depth: 320.01 },
+    { height: NaN },
+    { depth: '15' },
+    { width: 331 },
+    { height: 326 },
+    { faces: 12.5 },
+  ])
+    await assert.rejects(transform('model.stl', { kind: 'edit', ...args }), { statusCode: 400 })
+})
+
 const installed =
   spawnSync(process.env.PRINTROOM_BLENDER || 'blender', ['-b', '--version'], { timeout: 10000 }).status === 0
 test('无头 Blender 生成封闭几何，缩放、旋转、减面和尺寸检查', { skip: !installed }, async (t) => {
@@ -76,4 +90,16 @@ test('无头 Blender 生成封闭几何，缩放、旋转、减面和尺寸检�
   const reduced = inspect((await transform(src, { kind: 'edit', faces: 100 })).buffer)
   assert.ok(reduced.count <= 102 && reduced.count >= 98)
   await assert.rejects(transform(src, { kind: 'edit', scale: 20 }), /成型空间/)
+  const fit = async (sizes) => inspect((await transform(src, { kind: 'edit', ...sizes })).buffer)
+  assert.deepEqual((await fit({ width: 48 })).size, [48, 48, 6])
+  assert.deepEqual((await fit({ depth: 6, rotate: [90, 0, 0] })).size, [48, 6, 48])
+  assert.deepEqual((await fit({ width: 15, height: 5 })).size, [15, 24, 5])
+  const oval = await fit({ width: 50, depth: 20, height: 2, faces: 100 })
+  assert.deepEqual(oval.size, [50, 20, 2])
+  assert.ok(Math.abs(oval.count - 100) <= 2)
+  await assert.rejects(fit({ height: 100 }), /成型空间/)
+  await assert.rejects(fit({ width: 0.1 }), /倍数/)
+  assert.deepEqual(await readFile(src), buffer)
+  await writeFile(src, 'solid triangle\nvertex 0 0 0\nvertex 4 0 0\nvertex 0 4 0\nendsolid\n')
+  await assert.rejects(fit({ height: 1 }), /厚度/)
 })

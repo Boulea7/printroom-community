@@ -98,3 +98,59 @@
     transform: rotate(360deg);
   }
 }
+.pv-view {
+  position: absolute;
+  inset: 10px 10px auto;
+  display: flex;
+  gap: 6px;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.pv-view > * {
+  pointer-events: auto;
+}
+.pv-view .pv-angles {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 2px;
+}
+.pv-view .pv-angles button {
+  font-size: 12px;
+  padding-inline: 9px;
+}
+.pv-view .pv-plate {
+  font-size: 12px;
+  background: var(--surface);
+  border-radius: 10px;
+  color: var(--text);
+  border: 1px solid var(--line);
+  min-height: 34px;
+  padding: 0 10px;
+}
+.pv-view .pv-plate[aria-pressed='true'] {
+  background: var(--text);
+  color: var(--surface);
+}
+.pv-message {
+  padding: 8px;
+  text-align: center;
+}
+@container (max-width:315px) {
+  .pv-view {
+    inset: 6px 6px auto;
+    gap: 3px;
+  }
+  .pv-view .pv-angles button {
+    padding-inline: 6px;
+  }
+  .pv-view .pv-plate {
+    padding-inline: 5px;
+  }
+}
+@media (pointer: coarse) {
+  .pv-actions button {
+    width: 40px;
+    height: 40px;
+  }
+}

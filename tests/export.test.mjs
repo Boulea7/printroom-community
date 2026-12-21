@@ -14,12 +14,30 @@ test('only named source files may cross the release boundary', () => {
     '.env',
     '.git/config',
     'src/unreviewed.jsx',
+    'src/ui/LICENSE.unreviewed',
+    'src/ui/ChatParts.bak',
+    'src/chat-history.json',
+    'tests/chat-history.local.mjs',
     'docs/family.md',
   ]) {
     assert.throws(() => checkFile(name, Buffer.from('text')))
   }
   for (const name of [
     'src/ui/LICENSE.coss',
+    'src/ui/LICENSE.beautiful-ui',
+    'src/ui/LICENSE.affect',
+    'src/ui/LICENSE.arc',
+    'src/chat-history.mjs',
+    'tests/chat-history.test.mjs',
+    'src/ui/ChatParts.jsx',
+    'src/ui/ChatParts.css',
+    'src/ui/ModelLibrary.jsx',
+    'src/ui/ModelLibrary.css',
+    'server/studio-receipt.mjs',
+    'src/StudioReceipt.jsx',
+    'src/StudioReceipt.css',
+    'src/ui/SegmentedControl.jsx',
+    'src/ui/SegmentedControl.css',
     'src/ui/coss.jsx',
     'server/catalog.mjs',
     'src/catalog.mjs',
@@ -41,6 +59,8 @@ test('only named source files may cross the release boundary', () => {
 test('approved gallery names also require a valid WebP header and length', () => {
   const example = readFileSync(new URL('../public/h3c-studio.webp', import.meta.url))
   checkFile('public/printers/a1-mini.webp', example)
+  checkFile('docs/preview/chat.webp', example)
+  assert.throws(() => checkFile('docs/preview/unknown.webp', example))
   assert.throws(() => checkFile('public/printers/a1-mini.webp', example.subarray(0, 16)))
   assert.throws(() => checkFile('public/printers/uncatalogued.webp', example))
 })

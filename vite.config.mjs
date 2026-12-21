@@ -8,11 +8,16 @@ const componentLicenses = {
   name: 'printroom-component-licenses',
   apply: 'build',
   generateBundle() {
-    const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8')
-    const notice = read('./src/Chat.jsx').match(/\/\*! (Adapted from Beautiful UI[^]*?)\*\//)?.[1]
-    if (!notice?.includes('MIT License')) this.error('缺少 Beautiful UI 授权声明')
-    this.emitFile({ type: 'asset', fileName: 'LICENSE.coss.txt', source: read('./src/ui/LICENSE.coss') })
-    this.emitFile({ type: 'asset', fileName: 'LICENSE.beautiful-ui.txt', source: notice })
+    for (const name of ['coss', 'beautiful-ui', 'affect', 'arc']) {
+      const source = readFileSync(new URL(`./src/ui/LICENSE.${name}`, import.meta.url), 'utf8')
+      if (
+        !source.startsWith('MIT License') ||
+        !source.includes('Copyright (c)') ||
+        !source.trimEnd().endsWith('SOFTWARE.')
+      )
+        this.error(`请核对 ${name} 的 MIT 许可和版权声明`)
+      this.emitFile({ type: 'asset', fileName: `LICENSE.${name}.txt`, source })
+    }
   },
 }
 

@@ -256,3 +256,163 @@ test('display models never expose active handoff capabilities', async (t) => {
   assert.equal(ctx.printer().state, 'offline')
   await assert.rejects(ctx.dispatch({ status: 'ready' }, ''), /展示/)
 })
+
+import { saveStudioReceipt } from '../server/studio-receipt.mjs'
+import { spawnSync } from 'node:child_process'
+
+function cube() {
+  const vertices = [
+    [0, 0, 0],
+    [10, 0, 0],
+    [10, 10, 0],
+    [0, 10, 0],
+    [0, 0, 10],
+    [10, 0, 10],
+    [10, 10, 10],
+    [0, 10, 10],
+  ]
+  const sides = [
+    [0, 3, 2, 1],
+    [4, 5, 6, 7],
+    [0, 1, 5, 4],
+    [1, 2, 6, 5],
+    [2, 3, 7, 6],
+    [3, 0, 4, 7],
+  ]
+  const triangles = sides.flatMap(([a, b, c, d]) => [
+    [a, b, c],
+    [a, c, d],
+  ])
+  const out = Buffer.alloc(84 + 50 * triangles.length)
+  out.writeUInt32LE(triangles.length, 80)
+  triangles.forEach((t, i) =>
+    t.flatMap((n) => vertices[n]).forEach((f, k) => out.writeFloatLE(f, 96 + i * 50 + k * 4)),
+  )
+  return out
+}
+async function staged(t) {
+  const { app, dir } = fixture(t)
+  const db = new DatabaseSync(join(dir, 'printroom.sqlite'))
+  t.after(() => db.close())
+  db.exec(`CREATE TABLE jobs(id,model_id,status,rank,handoff_id,handoff_lock,user_id,printer_id,duration,estimated,settings,updated_at);
+ CREATE TABLE models(id,format,digest);CREATE TABLE users(id,disabled);INSERT INTO users VALUES(1,0)`)
+  const ctx = {
+    db,
+    dataDir: dir,
+    config: { printerFile: '', haFile: '' },
+    assets: () => ({ materials: [{ id: 'gray', diameter: 1.75, material: 'PLA Basic' }] }),
+  }
+  app.addHook('preHandler', async (req) => {
+    req.user = { id: 1, role: req.headers.role || 'admin' }
+  })
+  await register(app, ctx)
+  const job = {
+    id: randomUUID(),
+    modelId: randomUUID(),
+    status: 'ready',
+    printerId: 'h3c',
+    format: 'stl',
+    settings: {
+      materialIds: ['gray'],
+      layerHeight: 0.2,
+      nozzle: 0.4,
+      infill: 15,
+      walls: 2,
+      supports: false,
+      copies: 1,
+      scale: 100,
+      notes: 'private note',
+    },
+  }
+  const geometry = cube()
+  const digest = createHash('sha256').update(geometry).digest('hex')
+  mkdirSync(join(dir, 'models'))
+  const path = join(dir, 'models', job.modelId + '.stl')
+  writeFileSync(path, geometry)
+  const { handoffId } = await ctx.dispatch(job, path)
+  db.prepare("INSERT INTO jobs VALUES(?,?,'ready',1,?,0,1,'h3c',120,1,?,NULL)").run(
+    job.id,
+    job.modelId,
+    handoffId,
+    JSON.stringify(job.settings),
+  )
+  db.prepare("INSERT INTO models VALUES(?,'stl',?)").run(job.modelId, digest)
+  const { ticket } = loadTicket(dir)
+  const url = '/api/admin/studio/' + job.id
+  return { app, db, dir, path, geometry, digest, ticket, url, handoffId }
+}
+
+test('Studio receipts require the same model, handoff, machine, settings and an explicit admin decision', async (t) => {
+  const { app, db, path, geometry, digest, ticket, url, handoffId } = await staged(t)
+  const result = { seconds: 658, durationMin: 11, grams: 0.694, warning: '', dispatched: false }
+  const save = (source = ticket) => saveStudioReceipt(db, source, digest, result)
+  const status = () => ({ ...db.prepare('SELECT duration,status,estimated FROM jobs').get() })
+  assert.deepEqual((await app.inject(url)).json(), { receipt: null })
+  assert.throws(() => save({ ...ticket, printerId: 'other' }))
+  assert.throws(() => save({ ...ticket, settings: { ...ticket.settings, infill: 100 } }))
+  assert.throws(() => saveStudioReceipt(db, ticket, digest, { ...result, warning: 'private note' }))
+  assert.throws(() => saveStudioReceipt(db, ticket, digest, { ...result, grams: 0 }))
+  const previous = save()
+  const version = save()
+  assert.notEqual(previous, version)
+  assert.ok(!db.prepare('SELECT settings FROM studio_receipts').get().settings.includes('private note'))
+  const request = (body = {}, role = 'admin', endpoint = url) =>
+    app.inject({
+      method: 'POST',
+      url: endpoint,
+      headers: { role },
+      payload: { handoffId, version, confirmed: true, ...body },
+    })
+  assert.equal((await app.inject({ url, headers: { role: 'member' } })).statusCode, 403)
+  assert.equal((await request({}, 'member')).statusCode, 403)
+  const response = await app.inject(url)
+  assert.equal(response.statusCode, 200)
+  assert.ok(
+    !response.body.includes('private note') &&
+      !response.body.includes(digest) &&
+      !response.body.includes(path),
+  )
+  assert.equal(response.json().receipt.layerHeight, 0.2)
+  assert.equal((await request({ version: previous })).statusCode, 409)
+  assert.equal((await request({ confirmed: false })).statusCode, 400)
+  assert.equal((await request({ grams: 80 })).statusCode, 400)
+  assert.equal((await request({}, 'admin', url + '1')).statusCode, 409)
+  assert.equal((await request({ handoffId: randomUUID() })).statusCode, 409)
+  writeFileSync(path, 'changed')
+  assert.equal((await request()).statusCode, 409)
+  writeFileSync(path, geometry)
+  db.exec("UPDATE jobs SET printer_id='other'")
+  assert.equal((await request()).statusCode, 409)
+  db.exec("UPDATE jobs SET printer_id='h3c',status='printing'")
+  assert.equal((await request()).statusCode, 409)
+  db.exec("UPDATE jobs SET status='ready'")
+  assert.deepEqual(status(), { duration: 120, estimated: 1, status: 'ready' })
+  assert.ok((await request()).json().receipt.acceptedAt)
+  assert.deepEqual(status(), { duration: 11, estimated: 0, status: 'ready' })
+  assert.equal((await request()).statusCode, 409)
+  assert.throws(() => save())
+})
+test(
+  'optional offline Studio cube records a real estimate without printing',
+  { skip: !process.env.PRINTROOM_TEST_H3C_APP },
+  async (t) => {
+    const { dir, handoffId, app, url, db } = await staged(t)
+    const child = spawnSync(process.execPath, ['scripts/printer-studio.mjs', 'slice', handoffId], {
+      encoding: 'utf8',
+      timeout: 200000,
+      env: {
+        HOME: process.env.HOME,
+        PATH: '/usr/bin:/bin',
+        PRINTROOM_DATA: dir,
+        PRINTROOM_STUDIO_APP: process.env.PRINTROOM_TEST_H3C_APP,
+      },
+    })
+    assert.equal(child.status, 0, child.stderr)
+    const r = (await app.inject(url)).json().receipt
+    assert.equal(r.handoffId, handoffId)
+    assert.ok(r.seconds > 0 && r.grams > 0)
+    assert.equal(r.acceptedAt, null)
+    assert.equal(db.prepare('SELECT status FROM jobs').get().status, 'ready')
+    t.diagnostic(JSON.stringify({ seconds: r.seconds, grams: r.grams, warning: r.warning }))
+  },
+)

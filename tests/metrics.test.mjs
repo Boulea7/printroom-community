@@ -152,7 +152,10 @@ test('Only owners see their opt-in estimates; neither rates nor other jobs nor p
   const member = await call(2)
   assert.deepEqual(member.jobs[0].estimate, { cost: { total: 36.3, missing: [] } })
   assert.equal(member.jobs[0].actual, null)
-  assert.doesNotMatch(JSON.stringify(member), /rates|internal|private b|legacy|cash|materialPerKg|laborMin/)
+  assert.doesNotMatch(
+    JSON.stringify(member),
+    /rates|internal|private b|legacy|cash|materialPerKg|laborMin|compensation/,
+  )
   assert.doesNotMatch(JSON.stringify(await call(3)), /private a|36\.3/)
   await price({ ...rates, version: 2 })
   assert.equal((await call(2)).jobs[0].estimate, null)
@@ -195,5 +198,18 @@ test('A saved draft counts only when a measurement is present, including explici
     assert.equal(summary.recorded, expected)
     assert.equal(summary.partial, expected)
     if (!expected) assert.equal(summary.total, null)
+  }
+})
+
+test('Admin measurements keep compensation separate from other expenses, including zero and unknown', async (t) => {
+  const { save, call } = await setup(t)
+  for (const [version, compensation] of [5, 0, null].entries()) {
+    await save({ ...actual, version, other: 7, compensation })
+    const { actual: saved } = (await call()).jobs.find((job) => job.id === 'a')
+    assert.equal(saved.compensation, compensation)
+    assert.equal(saved.other, 7)
+    assert.equal(saved.cost.compensation, compensation)
+    assert.equal(saved.cost.missing.includes('compensation'), compensation === null)
+    assert.equal((await call(2)).jobs[0].actual, null)
   }
 })

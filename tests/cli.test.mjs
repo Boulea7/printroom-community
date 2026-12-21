@@ -73,13 +73,43 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   app.get('/api/catalog', async (_request, reply) =>
     legacy ? reply.code(404).send({ error: 'unknown' }) : ctx.catalog,
   )
+  let seenJob
+  app.addHook('onResponse', async (req) => {
+    if (req.url === '/api/jobs' && req.method === 'GET') seenJob?.()
+  })
+  let includePrivate = false
+  app.addHook('preSerialization', async (req, _reply, payload) => {
+    if (includePrivate && req.url === '/api/jobs' && req.method === 'GET')
+      payload.jobs.push({
+        own: false,
+        id: 'not-own',
+        title: 'private-label',
+        settings: { notes: 'private-comment' },
+        status: 'queued',
+        actions: ['cancel'],
+      })
+    return payload
+  })
   await jobs(app, ctx)
   await metrics(app, ctx)
   app.get('/api/filaments', async () => ({ filaments, filamentTiers }))
   app.get('/api/printer', async () => ctx.printer())
   app.get('/api/assets', async () => ctx.assets())
-  app.get('/api/notifications', async () => ({ notifications: [] }))
-  app.post('/api/chat', async (req) => ({ provider: 'local', reply: req.body.message }))
+  const notices = []
+  app.get('/api/notifications', async () => ({ notifications: notices }))
+  app.post('/api/notifications/read', async ({ body }) => {
+    for (const n of notices) if (body.id === undefined || n.id === body.id) n.read = true
+    return { ok: true }
+  })
+  const messages = []
+  app.post('/api/chat', async ({ body }) => {
+    messages.push(body)
+    return {
+      provider: body.message === '私有费率' ? 'local' : (body.provider ?? 'local'),
+      reply: body.message,
+      ...(body.message === '模型调整' ? { model: { id: 'child' }, settings: { scale: 100, copies: 2 } } : {}),
+    }
+  })
   const site = await app.listen({ port: 0, host: '127.0.0.1' })
   function run(args, fail = false, input = '') {
     return new Promise((resolve, reject) => {
@@ -102,13 +132,21 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
         try {
           assert.ok(!out.includes(pass) && !err.includes(pass))
           assert.equal(code, fail ? 1 : 0, 'Unexpected exit for ' + args[0] + ' ' + err.slice(0, 150))
-          resolve(JSON.parse(fail ? err : out))
+          if (!fail && args.includes('--interactive'))
+            resolve(
+              out
+                .trim()
+                .split('\n')
+                .map((line) => JSON.parse(line)),
+            )
+          else resolve(JSON.parse(fail ? err : out))
         } catch (e) {
           reject(e)
         }
       })
     })
   }
+  assert.equal((await run(['--version'])).version, '0.2.0')
   const login = await run(['login', 'Fixture', '--site', site, '--password-stdin'], false, pass + '\n')
   assert.deepEqual(login, { site, username: 'Fixture', role: 'admin' })
   const config = join(dir, 'printroom')
@@ -125,6 +163,14 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   assert.ok(ref.filaments.some((f) => f.id === 'pla-basic'))
   assert.equal((await run(['filaments', 'none-not-here'])).filaments.length, 0)
   assert.deepEqual((await run(['notifications'])).notifications, [])
+  notices.push({ id: 3, read: false }, { id: 2, read: false }, { id: 1, read: true })
+  await run(['notifications', '--read-id', '0'], true)
+  await run(['notifications', '--read-id', '2', '--unread'], true)
+  await run(['notifications', '--read-id', '123'], true)
+  assert.equal((await run(['notifications', '--read-id', '2'])).id, 2)
+  assert.deepEqual((await run(['notifications', '--unread'])).notifications, [{ id: 3, read: false }])
+  await run(['notifications', '--read'])
+  assert.equal((await run(['notifications', '--unread'])).notifications.length, 0)
   const obj = 'v 0 0 0\nv 0 2 0\nv 2 0 0\nv 0 0 2\nf 1 2 3\nf 1 3 4\nf 1 4 2\nf 2 4 3\n'
   await writeFile(join(dir, 'part.obj'), obj)
   const { model } = await run(['upload', 'part.obj'])
@@ -175,7 +221,46 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   assert.equal((await run(['queue', '--mine'])).jobs.length, 1)
   assert.equal((await run(['wait'])).own[0].id, job.id)
   assert.equal((await run(['chat', '材料', '--model', model.id])).reply, '材料')
+  const turns = await run(
+    ['chat', '--interactive', '--model', model.id],
+    false,
+    '模型调整\n改为蓝色\n/new\n换个方案\n/exit\n不应发送\n',
+  )
+  assert.equal(turns.length, 3)
+  assert.equal(turns[0].currentModelId, 'child')
+  assert.equal(messages.at(-3).modelId, model.id)
+  assert.equal(messages.at(-2).modelId, 'child')
+  assert.equal(messages.at(-2).settings.copies, 2)
+  assert.deepEqual(
+    messages.at(-2).history.map((h) => h.role),
+    ['user', 'assistant'],
+  )
+  assert.deepEqual(messages.at(-1).history, [])
+  assert.equal(messages.at(-1).modelId, undefined)
+  assert.equal(messages.at(-1).settings, undefined)
+  await run(['chat', '--interactive', '--provider', 'codex'], false, '私有费率\n新方案\n')
+  assert.deepEqual(messages.at(-1).history, [])
+  await run(['chat', '--interactive', '--provider', 'unknown'], true)
+  await run(['job', job.id, '--watch', '0'], true)
+  const idle = await run(['job', job.id, '--watch', '1'])
+  assert.equal(idle.timedOut, true)
+  assert.equal(idle.changed, false)
+  includePrivate = true
+  const external = (await run(['queue'])).jobs.find((j) => !j.own)
+  assert.deepEqual(external, { own: false, status: 'queued' })
+  await run(['job', 'not-own'], true)
+  assert.match((await run(['cancel', 'not-own'], true)).error, /本人/)
+  includePrivate = false
+  const firstPoll = new Promise((resolve) => {
+    seenJob = resolve
+  })
+  const pending = run(['job', job.id, '--watch', '1'])
+  await Promise.race([firstPoll, pending])
+  seenJob = undefined
   assert.equal((await run(['cancel', job.id])).job.status, 'cancelled')
+  const terminal = await pending
+  assert.equal(terminal.job.status, 'cancelled')
+  assert.equal(terminal.changed, true)
   const { job: paused } = await run(['submit', ...options])
   db.prepare("UPDATE jobs SET status='held', hold_reason=? WHERE id=?").run('材料待确认', paused.id)
   const held = await run(['wait'])

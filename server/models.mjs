@@ -1,12 +1,13 @@
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { createHash, randomUUID } from 'node:crypto'
-import { createReadStream, mkdirSync, writeFileSync } from 'node:fs'
+import { createReadStream, mkdirSync, writeFileSync, unlinkSync } from 'node:fs'
 import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { SaxesParser } from 'saxes'
 import yauzl from 'yauzl'
 
 const MiB = 1024 * 1024
+const limits = { maxEntries: 200, maxBytes: 512 * MiB }
 const maxSize = 80 * MiB
 const maxTriangles = 2_000_000
 const maxVertices = 2_000_000
@@ -51,7 +52,28 @@ export default async function register(app, ctx) {
       'dimensions TEXT NOT NULL, createdAt TEXT NOT NULL, UNIQUE(userId, digest, format))',
   )
   const query = db.prepare('SELECT * FROM models WHERE id = ?')
-  const listing = db.prepare('SELECT * FROM models WHERE userId = ? ORDER BY createdAt DESC')
+  const hasJobs = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='jobs'")
+  // The queue is registered after this module. A missing job table must never allow removal.
+  app.addHook('onReady', async () => {
+    if (hasJobs.get()) db.exec('CREATE INDEX IF NOT EXISTS jobs_model_reference ON jobs(model_id)')
+  })
+  function library(owner) {
+    const rows = db.prepare('SELECT * FROM models WHERE userId = ? ORDER BY createdAt DESC, id').all(owner)
+    const used =
+      hasJobs.get() &&
+      new Set(
+        db
+          .prepare(
+            'SELECT DISTINCT model_id FROM jobs JOIN models ON models.id = jobs.model_id WHERE models.userId = ?',
+          )
+          .all(owner)
+          .map((row) => row.model_id),
+      )
+    return {
+      models: rows.map((row) => ({ ...publicModel(row), referenced: !used || used.has(row.id) })),
+      usage: { ...quota.get(owner), ...limits },
+    }
+  }
   const duplicate = db.prepare('SELECT * FROM models WHERE userId = ? AND digest = ? AND format = ?')
   const quota = db.prepare(
     'SELECT count(*) AS entries, coalesce(sum(size),0) AS bytes FROM models WHERE userId = ?',
@@ -70,8 +92,8 @@ export default async function register(app, ctx) {
   ctx.modelPath = (user, id) => path(ctx.model(user, id))
   function checkQuota(owner, size) {
     const { entries, bytes } = quota.get(owner)
-    if (entries >= 200 || bytes + size > 512 * MiB)
-      fail('个人模型库已达 200 个或 512 MiB，请联系管理员整理', 413)
+    if (entries >= limits.maxEntries || bytes + size > limits.maxBytes)
+      fail('个人模型库已达 200 个或 512 MiB，请先清理未引用的文件', 413)
     if (total.get().bytes + size > 4096 * MiB) fail('工作室模型库已满，请联系管理员', 507)
   }
 
@@ -174,7 +196,43 @@ export default async function register(app, ctx) {
       return { model: await save(req.user, name, bytes) }
     }),
   )
-  app.get('/api/models', async (req) => ({ models: listing.all(identity(req.user)).map(publicModel) }))
+  // Commit removal and a cleanup receipt together. Retry interrupted unlinks at startup.
+  db.exec('CREATE TABLE IF NOT EXISTS model_cleanup (id TEXT PRIMARY KEY, format TEXT NOT NULL)')
+  const finish = db.prepare('DELETE FROM model_cleanup WHERE id = ?')
+  function cleanFile(row) {
+    if (!/^[0-9a-f-]{36}$/.test(row.id) || !['stl', 'obj', '3mf'].includes(row.format) || query.get(row.id))
+      return false
+    try {
+      unlinkSync(path(row))
+    } catch (error) {
+      if (error.code !== 'ENOENT') return false
+    }
+    finish.run(row.id)
+    return true
+  }
+  for (const row of db.prepare('SELECT * FROM model_cleanup').all()) cleanFile(row)
+  app.get('/api/models', async (req) => library(identity(req.user)))
+  app.delete('/api/models/:id', async (req) => {
+    const owner = identity(req.user)
+    const id = req.params.id
+    if (req.body?.confirmId !== id) fail('请明确确认要删除的模型', 400)
+    db.exec('BEGIN IMMEDIATE')
+    let row
+    try {
+      row = query.get(id)
+      if (!row || row.userId !== owner) fail('模型已移除或不存在', 404)
+      if (!hasJobs.get()) fail('无法确认模型引用，请稍后再试', 503)
+      if (db.prepare('SELECT 1 FROM jobs WHERE model_id = ? LIMIT 1').get(id))
+        fail('已有任务引用此模型，不能删除', 409)
+      db.prepare('INSERT INTO model_cleanup VALUES (?,?)').run(row.id, row.format)
+      db.prepare('DELETE FROM models WHERE userId=? AND id=?').run(owner, id)
+      db.exec('COMMIT')
+    } catch (error) {
+      db.exec('ROLLBACK')
+      throw error
+    }
+    return { removed: id, cleanupPending: !cleanFile(row) }
+  })
   app.get('/api/models/:id/preview', async (req, reply) => {
     const bytes = await limited(() => geometryOnly(req.user, req.params.id))
     return reply

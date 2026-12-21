@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  ArrowLeftRight,
   ArrowRight,
+  Library,
   Box,
   Check,
   ChevronDown,
@@ -19,6 +21,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react'
+import { SegmentedControl } from './ui/SegmentedControl'
 import ModelViewer from './ModelViewer'
 import {
   settingsFrom,
@@ -32,19 +35,79 @@ import { h3c } from './catalog.mjs'
 import './Submit.css'
 
 const nfmt = (n) => Number(n.toFixed(2)).toLocaleString('zh-CN')
-const basename = (model) => model?.name?.replace(/\.[^.]+$/, '') || ''
+const basename = (model) =>
+  (model?.name || '')
+    .replace(/\.[^.]+$/, '')
+    .slice(0, 120)
+    .replace(/[\uD800-\uDBFF]$/, '')
 const label = (m) => m.color + ' · ' + m.material
 const size = (n) => (n >= 1048576 ? nfmt(n / 1048576) + ' MiB' : Math.ceil(n / 1024) + ' KiB')
 const mass = (n) => (n >= 1000 ? nfmt(n / 1000) + ' kg' : nfmt(n) + ' g')
 const dimension = (model, scale) => model?.dimensions?.map((n) => (n * scale) / 100)
 const dimensionsText = (v) => v?.map(nfmt).join(' × ') + ' mm'
-function InputNumber({ text, unit, value, onChange, ...props }) {
+// ScrubField adapted from https://www.beautifului.dev/#fine-tune-card
+// MIT © 2026 Shane Levine. See ui/LICENSE.beautiful-ui.
+function ScrubField({ label, value, min, max, step, unit, onChange }) {
+  const drag = useRef(null)
+  const adjust = (next) => onChange(Math.min(max, Math.max(min, Number(next.toFixed(4)))))
   return (
-    <label className="field ps-number">
-      {text}
+    <span
+      role="slider"
+      tabIndex={0}
+      title="左右拖动，或用方向键微调，按住 Shift 加快"
+      aria-label={label + '微调'}
+      aria-valuenow={value}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-valuetext={value + (unit || '')}
+      className="ps-scrub"
+      onPointerDown={(e) => {
+        if (!e.isPrimary || e.button !== 0 || e.currentTarget.closest('fieldset:disabled')) return
+        e.currentTarget.setPointerCapture(e.pointerId)
+        drag.current = { x: e.clientX, v: value, id: e.pointerId }
+      }}
+      onPointerMove={(e) => {
+        if (drag.current?.id !== e.pointerId) return
+        adjust(drag.current.v + Math.trunc((e.clientX - drag.current.x) / 5) * step)
+      }}
+      onLostPointerCapture={() => (drag.current = null)}
+      onKeyDown={(e) => {
+        if (e.currentTarget.closest('fieldset:disabled')) return
+        const mult = e.shiftKey ? 10 : 1
+        if (['ArrowUp', 'ArrowRight'].includes(e.key)) adjust(value + step * mult)
+        else if (['ArrowDown', 'ArrowLeft'].includes(e.key)) adjust(value - step * mult)
+        else if (e.key === 'Home') adjust(min)
+        else if (e.key === 'End') adjust(max)
+        else return
+        e.preventDefault()
+      }}
+    >
+      {label}
+      <ArrowLeftRight size={13} aria-hidden="true" />
+    </span>
+  )
+}
+
+function InputNumber({ text, unit, value, onChange, scrub, ...props }) {
+  return (
+    <div className="field ps-number">
+      {scrub && Number.isFinite(value) ? (
+        <ScrubField
+          label={text}
+          value={value}
+          step={scrub}
+          min={props.min}
+          max={props.max}
+          unit={unit}
+          onChange={onChange}
+        />
+      ) : (
+        text
+      )}
       <span>
         <input
           type="number"
+          aria-label={text}
           inputMode="decimal"
           value={value}
           onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
@@ -52,7 +115,7 @@ function InputNumber({ text, unit, value, onChange, ...props }) {
         />
         {unit && <small>{unit}</small>}
       </span>
-    </label>
+    </div>
   )
 }
 function Toggle({ checked, onChange, children }) {
@@ -69,10 +132,79 @@ function Toggle({ checked, onChange, children }) {
     </button>
   )
 }
-function FileArea({ active, model, models, uploading, choose, upload, color, scale, chat, fileError }) {
+function Simplify({ model, onReduce, working }) {
+  const count = model.triangles
+  const [target, setTarget] = useState(Math.max(4, Math.floor(count / 2)))
+  if (!count || count <= 4) return null
+  if (count > 200000)
+    return <p className="ps-caption">本地减面支持至多 20 万面的模型，请先在建模软件中简化。</p>
+  const valid = Number.isInteger(target) && target >= 4 && target < count
+  return (
+    <details className="ps-simplify">
+      <summary>调整面数</summary>
+      <div className="ps-reduce">
+        <label>
+          目标三角面数
+          <input
+            type="text"
+            inputMode="numeric"
+            value={target}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                if (valid) onReduce(target)
+              }
+            }}
+            onChange={(e) => {
+              const val = e.target.value.trim()
+              if (/^\d{0,6}$/.test(val)) setTarget(val === '' ? '' : Number(val))
+            }}
+          />
+        </label>
+        <button
+          type="button"
+          className="btn sm"
+          disabled={!valid || working}
+          onClick={() => onReduce(target)}
+        >
+          {working ? '正在减面…' : '生成减面副本'}
+        </button>
+      </div>
+      <p className="ps-caption">
+        {valid
+          ? '目标减少 ' + Math.floor((1 - target / count) * 100) + '%'
+          : '请输入 4 至 ' + (count - 1) + ' 的整数'}
+        。Blender 另存 STL，实际面数可能有差异。请复核薄壁和孔位。
+      </p>
+    </details>
+  )
+}
+
+function FileArea({
+  active,
+  model,
+  models,
+  uploading,
+  choose,
+  upload,
+  selected,
+  scale,
+  chat,
+  fileError,
+  change,
+  onReduce,
+  working,
+  original,
+  restore,
+  openLibrary,
+}) {
   const file = useRef(null)
+  const [previewId, setPreviewId] = useState('')
+  const palette = selected.filter(Boolean)
+  const swatch = palette.find((x) => x.id === previewId) || palette[0]
+  const limit = Math.floor(maxScale(model, active) * 100) / 100
   const [drag, setDrag] = useState(false)
-  const dims = dimension(model, scale)
+  const dims = scale > 0 ? dimension(model, scale) : null
   const oversize = dims?.some((d, i) => d > active.volume[i])
   const tooLarge = scale > maxScale(model, active) + 1e-7
   function handleFiles(files) {
@@ -123,7 +255,7 @@ function FileArea({ active, model, models, uploading, choose, upload, color, sca
             <strong>正在上传并检查模型…</strong>
           </div>
         ) : model ? (
-          <ModelViewer model={model} color={color} />
+          <ModelViewer model={model} color={swatch?.hex} volume={active.volume} scale={scale} />
         ) : (
           <button className="ps-drop" type="button" onClick={() => file.current.click()}>
             <span className="ps-box">
@@ -149,6 +281,25 @@ function FileArea({ active, model, models, uploading, choose, upload, color, sca
       )}
       {model ? (
         <>
+          {swatch && (
+            <div className="ps-swatches" role="group" aria-label="预览选色">
+              <span className="ps-caption">预览 · {label(swatch)}</span>
+              <div>
+                {palette.map((m) => (
+                  <button
+                    type="button"
+                    key={m.id}
+                    aria-label={'预览 ' + label(m)}
+                    title={label(m)}
+                    aria-pressed={m.id === swatch.id}
+                    onClick={() => setPreviewId(m.id)}
+                  >
+                    <i className="ps-dot" style={{ backgroundColor: m.hex }} />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <div className="ps-info">
             <FileBox />
             <div>
@@ -179,7 +330,21 @@ function FileArea({ active, model, models, uploading, choose, upload, color, sca
               当前朝向超出 {dimensionsText(active.volume)}，请在切片时转向摆放。
             </div>
           )}
-          <p className="ps-caption">仅预览几何和第一种选色。实际分色、支撑与摆放由机主切片确认。</p>
+          {tooLarge && limit >= 1 && (
+            <button className="btn sm" type="button" onClick={() => change({ scale: limit })}>
+              缩至单件上限 {limit}%
+            </button>
+          )}
+          <p className="ps-caption">单色试览，旋转只改变视角。实际摆放、分色与支撑以切片为准。</p>
+          {original && (
+            <div className="ps-restored">
+              <span>已从 {original.triangles.toLocaleString()} 面生成副本</span>
+              <button className="ps-text" type="button" onClick={restore}>
+                切回原稿
+              </button>
+            </div>
+          )}
+          <Simplify key={model.id} model={model} onReduce={onReduce} working={working} />
         </>
       ) : (
         <p className="ps-caption">上传后仅你和机主可以下载文件。请勿上传带设备指令的切片文件。</p>
@@ -201,9 +366,15 @@ function FileArea({ active, model, models, uploading, choose, upload, color, sca
           </select>
         </label>
       )}
+      {models.length > 0 && (
+        <button type="button" className="ps-text" disabled={uploading} onClick={openLibrary}>
+          <Library />
+          浏览完整模型库
+        </button>
+      )}
       <button type="button" className="ps-link" onClick={chat} disabled={uploading}>
         <MessageCircle />
-        {model ? '和助手调整模型或面数' : '让助手帮我建模'}
+        {model ? '带着模型和参数去对话' : '打开对话，描述想打印的东西'}
         <ArrowRight />
       </button>
     </div>
@@ -322,7 +493,7 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
             </div>
           )}
           {first && ids.length > 1 && (
-            <p className="ps-caption">第一种颜色用于预览。请在备注中标明各颜色对应的部件。</p>
+            <p className="ps-caption">可在模型下方切换预览色。请在备注中标明各颜色对应的部件。</p>
           )}
         </>
       )}
@@ -342,6 +513,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     durationMin: '',
     ...initial?.draft,
   }))
+  const [original, setOriginal] = useState(null)
   const [fileError, setFileError] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
@@ -366,7 +538,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
   const wait = uncertain ? null : data.waitMin
   const queueLabel =
     wait === 0
-      ? '队列空闲 · 开打待确认'
+      ? '前方工作量 0 分 · 开打待确认'
       : (device === 'offline' ? '设备离线 · ' : '') +
         (Number.isFinite(wait) ? '预计等待 ' + formatTime(wait) : '开打时间待确认')
   const duration =
@@ -392,11 +564,13 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
   }
   const choose = (m) => {
     setFileError('')
+    setOriginal(null)
     setModel(m)
     edit({ title: basename(m), durationMin: '' })
   }
   const chat = () => {
-    setInitial({ model, settings, draft, message: '' })
+    const text = model ? '请结合当前模型和选材检查尺寸、层高和支撑，给出打印建议。' : ''
+    setInitial({ model, settings, draft, message: text, chatDraft: { text }, fromSubmit: true })
     navigate('chat')
   }
   useEffect(() => {
@@ -408,6 +582,30 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
   useEffect(() => {
     setInitial({ model, settings, draft })
   }, [model, settings, draft, setInitial])
+  async function reduceMesh(faces) {
+    if (lock.current || !model) return
+    lock.current = true
+    setBusy('reduce')
+    setFileError('')
+    try {
+      const result = await api('/api/chat', {
+        method: 'POST',
+        body: { message: '减面到 ' + faces + ' 面', provider: 'local', modelId: model.id },
+      })
+      if (!result.model) throw Error(result.reply || '未生成副本，原模型未修改。')
+      if (alive.current) {
+        setOriginal((prev) => prev || model)
+        setModel(result.model)
+        edit({ durationMin: '' })
+      }
+      await refresh().catch(() => {})
+    } catch (e) {
+      if (alive.current) setFileError(e.message)
+    } finally {
+      lock.current = false
+      if (alive.current) setBusy('')
+    }
+  }
   async function upload(files) {
     if (lock.current) return
     if (files.length !== 1) return setFileError('一次只能上传一个模型。')
@@ -456,7 +654,11 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     try {
       const fingerprint = JSON.stringify(body)
       if (key.current.fingerprint !== fingerprint) key.current = { fingerprint, id: crypto.randomUUID() }
-      await api('/api/jobs', { method: 'POST', body, headers: { 'Idempotency-Key': key.current.id } })
+      await api('/api/jobs', {
+        method: 'POST',
+        body,
+        headers: { 'Idempotency-Key': key.current.id, 'X-Printroom-Printer': active.id },
+      })
     } catch (e) {
       lock.current = false
       setBusy('')
@@ -480,7 +682,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
         </span>
       </div>
       <form onSubmit={submit}>
-        <fieldset disabled={busy === 'submit'} className="ps-columns">
+        <fieldset disabled={busy === 'submit' || busy === 'reduce'} className="ps-columns">
           <div className="ps-left">
             <FileArea
               active={active}
@@ -491,7 +693,23 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
               choose={choose}
               upload={upload}
               scale={settings.scale}
-              color={selected[0]?.hex}
+              selected={selected}
+              change={change}
+              original={original}
+              working={busy === 'reduce'}
+              onReduce={reduceMesh}
+              restore={() => {
+                setModel(original)
+                setOriginal(null)
+                edit({ durationMin: '' })
+                setFileError('')
+              }}
+              openLibrary={() => {
+                if (window.confirm('前往模型库会重置当前打印草稿。继续吗？')) {
+                  setInitial({})
+                  navigate('models')
+                }
+              }}
               chat={chat}
             />
           </div>
@@ -520,6 +738,18 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                   恢复默认
                 </button>
               </div>
+              <div className="ps-head">
+                <span className="ps-caption">常用层高 · mm</span>
+                <SegmentedControl
+                  label="常用层高"
+                  options={[0.08, 0.12, 0.16, 0.2, 0.28]
+                    .filter((n) => n <= settings.nozzle * 0.8 + 1e-6)
+                    .map(String)}
+                  value={String(settings.layerHeight)}
+                  onChange={(v) => change({ layerHeight: +v })}
+                  className="ps-heights"
+                />
+              </div>
               <div className="ps-grid">
                 <label className="field">
                   喷嘴直径
@@ -547,6 +777,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                 </label>
                 <InputNumber
                   text="层高"
+                  scrub={0.01}
                   unit="mm"
                   value={settings.layerHeight}
                   min={0.04}
@@ -557,6 +788,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                 />
                 <InputNumber
                   text="填充"
+                  scrub={1}
                   unit="%"
                   min={0}
                   max={100}
@@ -567,6 +799,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                 />
                 <InputNumber
                   text="墙层数"
+                  scrub={1}
                   unit="层"
                   min={1}
                   max={20}
@@ -576,6 +809,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                 />
                 <InputNumber
                   text="缩放比例"
+                  scrub={1}
                   unit="%"
                   min={1}
                   max={1000}
@@ -586,6 +820,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                 />
                 <InputNumber
                   text="打印数量"
+                  scrub={1}
                   unit="件"
                   min={1}
                   max={100}
@@ -597,6 +832,17 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
               <Toggle checked={settings.supports} onChange={(supports) => change({ supports })}>
                 添加支撑
               </Toggle>
+              <p className="ps-caption">
+                拖动数字上方的标签微调。
+                {model?.dimensions?.[2] > 0 && settings.layerHeight > 0 && settings.scale > 0
+                  ? '按当前朝向约 ' +
+                    Math.ceil(
+                      (model.dimensions[2] * settings.scale) / 100 / settings.layerHeight,
+                    ).toLocaleString() +
+                    ' 层，未计首层和变层高。'
+                  : ''}
+                {settings.supports ? ' 支撑位置由机主切片复核。' : ''}
+              </p>
               {isH3c && settings.nozzle !== 0.4 && (
                 <p className="ps-caption">非标配口径，提交后需机主核对可用喷嘴。</p>
               )}
@@ -672,7 +918,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                 />
               </label>
               <InputNumber
-                text="切片时长（选填，含全部份数）"
+                text="切片预估时长（选填，含全部份数）"
                 placeholder="有切片结果时填写"
                 min={1}
                 max={43200}
@@ -684,7 +930,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
               <div className="ps-summary">
                 <span>
                   {wait === 0 ? (
-                    '队列空闲'
+                    '前方工作量 0 分'
                   ) : (
                     <>
                       预计等待 <b>{formatTime(wait)}</b>
@@ -692,7 +938,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                   )}
                 </span>
                 <span>
-                  {draft.durationMin ? '切片用时' : '粗估用时'} <b>{formatTime(duration)}</b>
+                  {draft.durationMin ? '切片预估' : '尺寸粗估'} <b>{formatTime(duration)}</b>
                 </span>
               </div>
               <p className="ps-caption">

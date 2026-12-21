@@ -4,6 +4,7 @@
 
 ```sh
 npm install -g ./printroom.tgz
+printroom --version
 printroom login 用户名 --site https://print.example.org
 printroom whoami --json
 printroom skill install codex
@@ -61,7 +62,9 @@ printroom cancel JOB_ID --json
 
 ## 暂缓与交付
 
-`printroom wait --json` 分开展示本人的排队任务（`own`）、暂缓任务（`held`）和交付进度（`deliveries`）。等待时间 `waitMin` 与预览打印时长 `durationMin` 分开记录，预览按几何尺寸估算或使用显式填写的分钟数。实际耗时应以切片、换料与清台情况为准。`printroom job JOB_ID --json` 从可见队列和最近历史中查找一条记录。
+`printroom wait --json` 分开展示本人的排队任务（`own`）、暂缓任务（`held`）和交付进度（`deliveries`）。等待时间 `waitMin` 与预览打印时长 `durationMin` 分开记录，预览按几何尺寸估算或使用显式填写的分钟数。实际耗时应以切片、换料与清台情况为准。`printroom job JOB_ID --json` 从本人队列和最近历史中查找一条记录。CLI 默认仅展示其他人的排位、打印状态与时间等摘要。撤单仅限本人，机主管理其他任务应使用网站。
+
+用 `printroom job JOB_ID --watch 600 --json` 等待状态、排位、暂缓原因或交付状态之一变化。每 15 秒检查一次，最长 1–86400 秒，期满前再查一次。变化后返回 `changed: true`，无变化时返回 `timedOut: true`。网络请求耗时另计。可中断命令，不影响队列。
 
 | 字段                               | 含义                                                                         |
 | ---------------------------------- | ---------------------------------------------------------------------------- |
@@ -81,14 +84,21 @@ printroom cancel JOB_ID --json
 ```sh
 printroom providers --json
 printroom chat "请建议一组适合卡扣原型的参数" --model MODEL_ID --provider local --json
+printroom chat --interactive --model MODEL_ID
 printroom download MODEL_ID --out ./part-copy.stl
 ```
 
-按站点实际支持情况选 local、codex 或 claude。使用外部模型前确认信息可发送。下载必须显式指定新文件路径，已存在文件会保留。未经授权不要执行第三方模型夹带的程序。通知用 `notifications` 查询，`notifications --read` 标为已读。
+按站点实际支持情况选 local、codex 或 claude。使用外部模型前确认信息可发送。下载必须显式指定新文件路径，已存在文件会保留。未经授权不要执行第三方模型夹带的程序。
+
+**连续调整。** 输入 `chat --interactive` 后每行发送一句。可以先“做一个 40×18×2 mm 的标签，孔径 4 mm”，再“缩放到 80%”，最后“改成蓝色，打印两份”。支持几何修改时会保存新模型，原稿保留。核对新模型 ID、参数和材料，单独运行 preview 与 submit。使用 `/new` 清空上下文及选中模型，`/exit` 退出。草稿文件仍保留在网站模型库。
+
+会话在进程内保存最近四轮文字、当前模型 ID 和建议参数。更换模型或提供方应新开会话。登录发生切换时，正在进行的命令拒绝把后续请求提交到新用户。选择外部提供方时先确认愿意分享同一助手的部分历史和模型摘要。网站强制转到本地处理的费用等问题不会由 CLI 续发给在线助手。用管道或加 `--json` 时每条回答输出一行 JSON，`currentModelId` 表示接下来选择的模型。
+
+**站内通知。** `notifications` 查最近 100 条，`notifications --unread` 只看其中未读消息。用 `notifications --read-id 42` 按通知编号标为已读，`notifications --read` 会标记本账号的全部通知。核实要提交的动作后再运行。
 
 ## 打包与返回值
 
-在仓库运行 `cd cli && npm pack` 生成 `printroom-cli-0.1.0.tgz`，内含配套 Skill。部署构建会改名为 `printroom.tgz`。安装不需要额外运行时 npm 包。项目根目录可用 `node --test tests/cli.test.mjs` 验收。
+在仓库运行 `cd cli && npm pack` 生成 `printroom-cli-0.2.0.tgz`，内含配套 Skill。部署构建会改名为 `printroom.tgz`。安装不需要额外运行时 npm 包。项目根目录可用 `node --test tests/cli.test.mjs` 验收。
 
 默认输出缩进 JSON。加 `--json` 后成功结果是 stdout 单行 JSON，失败输出 stderr 单行 JSON，退出码 1。打印参数、文件名和对话内容在本地进程参数中可见，避免输入密码或地址等敏感信息。
 

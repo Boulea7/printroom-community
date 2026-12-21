@@ -650,3 +650,51 @@
     transition-duration: 0.001ms !important;
   }
 }
+
+.shell-main[data-page='chat'] {
+  padding-block: 0;
+}
+
+.shell-navbar nav a[href='#chat'] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+}
+
+.shell-navbar nav a[href='#chat'] svg {
+  width: 17px;
+  height: 17px;
+  color: var(--accent);
+  transition: transform 0.22s var(--ease-out);
+}
+
+@media (hover: hover) {
+  .shell-navbar nav a[href='#chat']:hover svg {
+    transform: translateY(-2px) rotate(-8deg);
+  }
+}
+
+@media (max-width: 355px) {
+  .shell-navbar nav a[href='#chat'] {
+    gap: 4px;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1060px) {
+  .shell-navbar nav {
+    gap: 16px;
+    justify-content: center;
+  }
+  .shell-navbar {
+    grid-template-columns: auto 1fr auto;
+  }
+}
+@media (max-width: 380px) {
+  .shell-navbar nav a {
+    font-size: 12px;
+  }
+  .shell-navbar nav a[href='#chat'] svg {
+    width: 14px;
+  }
+}

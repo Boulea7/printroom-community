@@ -106,6 +106,24 @@ def make_edit():
             raise ValueError("Incomplete face")
 
 
+def fit_dimensions(size):
+    # Fit to the final axis-aligned bounds, after rotation and any simplification.
+    ratios = {}
+    for i, key in enumerate(("width", "depth", "height")):
+        if key not in cfg:
+            continue
+        if size[i] <= 1e-5:
+            print("FLAT_AXIS", flush=True)
+            raise ValueError("Missing dimension")
+        factor = cfg[key] / size[i]
+        if not 0.01 - 1e-8 <= factor <= 100.0001:
+            print("SCALE_RANGE", flush=True)
+            raise ValueError("Scale out of range")
+        ratios[i] = factor
+    default = next(iter(ratios.values())) if len(ratios) == 1 else 1.0
+    return Vector(ratios.get(i, default) for i in range(3))
+
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 {"box":make_box,"pad":make_pad,"tag":make_tag,"edit":make_edit}[cfg["kind"]]()
 if not faces:
@@ -132,7 +150,9 @@ if cfg["kind"]=="edit":
 mesh.calc_loop_triangles()
 lo=Vector(min(v.co[i] for v in mesh.vertices) for i in range(3))
 hi=Vector(max(v.co[i] for v in mesh.vertices) for i in range(3))
-if any(n > limit+0.0001 for n,limit in zip(hi-lo,(330,320,325))):
+size = hi - lo
+factors = fit_dimensions(size) if cfg["kind"] == "edit" else Vector((1, 1, 1))
+if any(n > limit+0.0001 for n,limit in zip(size * factors,(330,320,325))):
     print("OVER_SIZE",flush=True)
     raise ValueError("Out of bounds")
 offset=Vector(((lo.x+hi.x)/2,(lo.y+hi.y)/2,lo.z))
@@ -140,7 +160,7 @@ count=0
 with open("out.stl","wb") as out:
     out.write(b"Printroom".ljust(84,b"\0"))
     for f in mesh.loop_triangles:
-        a,b,c=(mesh.vertices[i].co-offset for i in f.vertices)
+        a,b,c=((mesh.vertices[i].co-offset)*factors for i in f.vertices)
         normal=(b-a).cross(c-a)
         if normal.length < 1e-10:
             continue

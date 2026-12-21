@@ -13,6 +13,12 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   const dir = await mkdtemp(join(tmpdir(), 'printroom-sdk-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const log = []
+  const chats = []
+  const notices = [
+    { id: 4, title: '准备取件', body: '请联系机主', read: false, owner: 'omit' },
+    { id: 3, title: '已完成', read: true },
+  ]
+  const approvals = []
   const token = randomUUID()
   const model = { id: 'model-1', name: 'box.stl', dimensions: [10, 20, 5] }
   const active = {
@@ -70,6 +76,12 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
       (!req.headers['idempotency-key'] || req.headers['x-printroom-printer'] !== active.id)
     )
       return res.writeHead(409).end('{}')
+    if (path === 'chat' && req.method === 'POST') chats.push(JSON.parse(body))
+    if (path === 'notifications/read') {
+      const notice = notices.find((n) => n.id === JSON.parse(body).id)
+      if (!notice || Object.keys(JSON.parse(body)).length !== 1) return res.writeHead(400).end('{}')
+      notice.read = true
+    }
     const result = {
       metrics: ledger,
       filaments: {
@@ -97,14 +109,34 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
         req.method === 'GET'
           ? {
               jobs: [
-                { own: false, private: true, title: 'hidden' },
-                { id: 'mine', own: true, status: 'queued', actions: ['cancel'] },
+                { id: 'other-job', own: false, private: true, title: 'hidden' },
+                {
+                  id: 'mine',
+                  own: true,
+                  owner: 'omit',
+                  handoffId: 'omit',
+                  modelId: model.id,
+                  remainingMin: 11,
+                  settings: { copies: 2, notes: 'omit' },
+                  status: 'queued',
+                  actions: ['cancel'],
+                },
               ],
               waitMin: 90,
             }
           : { job: { ...JSON.parse(path === 'jobs' ? body : '{}'), status: 'queued' } },
       models: { model, models: [model] },
-      chat: { reply: 'Ready' },
+      notifications: { notifications: notices, emailEnabled: false, emailVerified: false, email: 'omit' },
+      'notifications/read': { ok: true },
+      chat:
+        req.method === 'GET'
+          ? { providers: ['local', 'codex'], codexMode: 'api', secret: 'omit' }
+          : {
+              reply: 'Ready',
+              model: { ...model, internal: 'omit' },
+              settings: { scale: 100, notes: 'omit' },
+            },
+
       'jobs/mine/action': { job: { id: 'mine', status: 'cancelled' } },
     }
     res.end(JSON.stringify(result[path]))
@@ -135,10 +167,10 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
       { capabilities: interactive ? { elicitation: { form: {} } } : {} },
     )
     if (interactive)
-      client.setRequestHandler(ElicitRequestSchema, async () => ({
-        action: 'accept',
-        content: { approve },
-      }))
+      client.setRequestHandler(ElicitRequestSchema, async ({ params }) => {
+        approvals.push(params.message)
+        return { action: 'accept', content: { approve } }
+      })
     await client.connect(transport)
     t.after(() => client.close())
     const invoke = async (name, input = {}, fail = false) => {
@@ -148,7 +180,9 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
     }
     return { client, invoke }
   }
-  const { invoke } = await start(['--workspace', workspace], true)
+  const { invoke, client } = await start(['--workspace', workspace], true)
+  assert.equal(client.getServerVersion().version, '0.2.0')
+  assert.equal((await client.listTools()).tools.length, 16)
   assert.deepEqual(await invoke('printer_status'), { connected: false, state: 'offline' })
   assert.equal((await invoke('inventory')).total, 1)
   const queue = await invoke('queue')
@@ -174,6 +208,9 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   assert.equal(first.job.settings.nozzle, 0.6)
   assert.equal(first.printer.id, 'mini')
   await invoke('submit_job', { draftId: first.draftId }, true)
+  await invoke('mark_notification_read', { notificationId: 4 }, true)
+  assert.match(approvals.at(-1), /准备取件/)
+  assert.equal(notices[0].read, false)
   assert.deepEqual(log, [])
   approve = true
   await invoke('submit_job', { draftId: first.draftId }, true)
@@ -187,7 +224,55 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   await plain.invoke('chat', { message: '尺寸' }, true)
   assert.deepEqual(log, ['jobs', 'models', 'chat', 'jobs/mine/action'])
   const ro = await start(['--read-only'])
-  assert.equal((await ro.client.listTools()).tools.length, 8)
+  const readTools = (await ro.client.listTools()).tools
+  assert.equal(readTools.length, 11)
+  assert.ok(readTools.every((t) => t.annotations.readOnlyHint))
+  const details = await ro.invoke('job', { jobId: 'mine' })
+  assert.deepEqual(details.settings, { copies: 2 })
+  assert.equal(details.canCancel, true)
+  assert.equal(details.remainingMin, 11)
+  assert.doesNotMatch(JSON.stringify(details), /omit/)
+  await ro.invoke('job', { jobId: 'other-job' }, true)
+  assert.deepEqual(await ro.invoke('providers'), { providers: ['local', 'codex'], codexMode: 'api' })
+  const unseen = await ro.invoke('notifications', { unreadOnly: true })
+  assert.equal(unseen.total, 1)
+  assert.equal(unseen.unread, 1)
+  assert.doesNotMatch(JSON.stringify(unseen), /omit/)
+  assert.equal((await ro.invoke('notifications', { offset: 1 })).notifications[0].id, 3)
+  await invoke('mark_notification_read', { notificationId: 88 }, true)
+  await plain.invoke('mark_notification_read', { notificationId: 4 }, true)
+  assert.equal((await invoke('mark_notification_read', { notificationId: 4 })).changed, true)
+  assert.equal((await invoke('mark_notification_read', { notificationId: 4 })).changed, false)
+  assert.equal((await ro.invoke('notifications')).unread, 0)
+  const follow = {
+    settings: { copies: 3, supports: false },
+    provider: 'codex',
+    modelId: model.id,
+    message: '缩小一点',
+    history: [
+      { role: 'user', content: '测试收纳盒' },
+      { role: 'assistant', content: '已完成' },
+    ],
+  }
+  await invoke('chat', { ...follow, settings: { notes: 'omit' } }, true)
+  await invoke('chat', { ...follow, settings: { copies: -1 } }, true)
+  await invoke('chat', { ...follow, provider: 'claude' }, true)
+  await invoke('chat', { ...follow, history: [{ role: 'system', content: 'bad' }] }, true)
+  await invoke('chat', { ...follow, history: Array(9).fill(follow.history[0]) }, true)
+  await invoke('chat', { ...follow, modelId: 'foreign' }, true)
+  approve = false
+  await invoke('chat', follow, true)
+  assert.match(approvals.at(-1), /测试收纳盒/)
+  assert.match(approvals.at(-1), /在线模型/)
+  assert.match(approvals.at(-1), /box.stl/)
+  approve = true
+  const reply = await invoke('chat', follow)
+  assert.equal(reply.nextModelId, model.id)
+  assert.doesNotMatch(JSON.stringify(reply), /omit/)
+  assert.equal(chats.length, 2)
+  assert.deepEqual(chats.at(-1), follow)
+  assert.deepEqual(log.slice(4), ['notifications/read', 'chat'])
+
   const guide = await ro.invoke('filaments')
   assert.equal(guide.total, 2)
   assert.match(guide.notice, /不代表本站库存/)
@@ -226,4 +311,12 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   assert.equal((await ro.invoke('metrics', { jobId: 'second' })).summary.estimate.partial, false)
   ledger.jobs = []
   assert.equal((await ro.invoke('metrics')).summary.count, 0)
+  await writeFile(
+    join(base, createHash('sha256').update(site).digest('hex') + '.json'),
+    JSON.stringify({ site, token: randomUUID() }),
+    { mode: 0o600 },
+  )
+  const changed = await client.callTool({ name: 'models', arguments: {} })
+  assert.equal(changed.isError, true)
+  assert.match(changed.content[0].text, /重启 MCP/)
 })

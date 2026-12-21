@@ -342,20 +342,30 @@
   margin-top: 4px;
 }
 .guide-tabs {
-  display: flex;
-  gap: 6px;
   margin: 15px 0 12px;
+  max-width: 100%;
 }
-.guide-tabs button {
-  border-radius: 20px;
-  color: var(--muted);
-  background: var(--soft);
+.guide-option .guide-info .guide-ask {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  background: transparent;
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+  min-height: 40px;
   font-size: 13px;
-  padding: 5px 15px;
+  padding: 0 12px 0 0;
 }
-.guide-tabs button[aria-pressed='true'] {
-  background: var(--text);
-  color: var(--surface);
+.guide-option .guide-info .guide-ask:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.guide-option .guide-info a {
+  min-height: 40px;
+}
+.guide-option .guide-stock small {
+  font-size: 11px;
 }
 .guide-match {
   margin: 18px 0 8px;

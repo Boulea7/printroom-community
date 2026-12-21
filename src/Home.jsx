@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import {
   ArrowRight,
   ArrowUpRight,
@@ -7,10 +7,12 @@ import {
   Layers3,
   LockKeyhole,
   PackageOpen,
-  Sparkles,
+  Paperclip,
+  X,
+  MessagesSquare,
   Upload,
 } from 'lucide-react'
-import { Button } from '@base-ui/react/button'
+import { Button, Input } from './ui/coss'
 import Printer3D from './Printer3D'
 import { h3c, presets } from './catalog.mjs'
 import './Home.css'
@@ -48,11 +50,124 @@ function deviceProfile(catalog, printer) {
   const sameModel = (item) => item.model.toLowerCase() === printer.model.toLowerCase()
   return (
     catalog?.models?.find(sameModel) ||
-    presets.find(sameModel) || { brand: printer.brand, model: printer.model, family: 'generic' }
+    presets.find(sameModel) || {
+      brand: printer.brand,
+      model: printer.model,
+      family: 'generic',
+    }
   )
 }
 
-function Device({ profile, printer, materials, active, waitMin, navigate }) {
+// Arc UI Animated Counter, https://uiarc.dev/r/animated-counter.json (MIT,
+// src/ui/LICENSE.arc). Integer columns keep their place across changes in width.
+// Native CSS reveals the new glyph without tweening through invented job counts.
+const integerFormat = new Intl.NumberFormat('zh-CN', {
+  numberingSystem: 'latn',
+})
+function AnimatedCounter({ value }) {
+  const parts = integerFormat.formatToParts(value)
+  let place = parts.reduce((count, part) => count + (part.type === 'integer' ? part.value.length : 0), 0)
+  return (
+    <span className="ph-count">
+      <span className="ph-count-label">{integerFormat.format(value)}</span>
+      <span aria-hidden="true">
+        {parts.flatMap((part) =>
+          part.type === 'integer' ? (
+            [...part.value].map((char) => (
+              <span key={'i' + --place} className="ph-digit">
+                <span key={char}>{char}</span>
+              </span>
+            ))
+          ) : (
+            <span key={'g' + place}>{part.value}</span>
+          ),
+        )}
+      </span>
+    </span>
+  )
+}
+
+function QuickChat({ open }) {
+  const [file, setFile] = useState(null)
+  const [error, setError] = useState('')
+  const picker = useRef(null)
+  function attach(event) {
+    const model = event.target.files[0]
+    event.target.value = ''
+    if (!model) return
+    if (!/\.(stl|obj|3mf)$/i.test(model.name) || !model.size || model.size > 80 * 1024 * 1024) {
+      setFile(null)
+      setError('请选择有效的 STL、OBJ 或 3MF，最大 80 MiB。')
+      return
+    }
+    setFile(model)
+    setError('')
+  }
+  return (
+    <form
+      className="ph-conversation"
+      aria-label="开始对话"
+      onSubmit={(event) => {
+        event.preventDefault()
+        const text = event.currentTarget.elements.namedItem('prompt').value.trim()
+        open({ text, file })
+      }}
+    >
+      {file && (
+        <div className="ph-attachment">
+          <span>{file.name}</span>
+          <small>发送时上传</small>
+          <Button type="button" aria-label="移除附件" onClick={() => setFile(null)}>
+            <X />
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p role="alert">
+          {error}
+          <Button type="button" aria-label="清除提示" onClick={() => setError('')}>
+            <X />
+          </Button>
+        </p>
+      )}
+      <div className="ph-composer">
+        <input
+          ref={picker}
+          type="file"
+          hidden
+          accept=".stl,.obj,.3mf"
+          aria-label="选择模型文件"
+          onChange={attach}
+        />
+        <Button
+          type="button"
+          aria-label="添加对话附件"
+          title="添加 STL、OBJ 或 3MF 模型"
+          onClick={() => picker.current.click()}
+        >
+          <Paperclip />
+        </Button>
+        <Input
+          nativeInput
+          autoComplete="off"
+          type="text"
+          name="prompt"
+          maxLength={2000}
+          aria-label="描述想打印的物件"
+          placeholder="想打印什么？"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault()
+          }}
+        />
+        <Button type="submit" title="在对话中继续" aria-label="打开对话">
+          <MessagesSquare /> 对话
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+function Device({ openChat, profile, printer, materials, active, waitMin, navigate }) {
   const { brand, model, volume } = profile
   const isH3C = profile.id === h3c.id
   const hasVolume = volume?.length === 3 && volume.every((n) => Number.isFinite(n) && n > 0)
@@ -105,14 +220,16 @@ function Device({ profile, printer, materials, active, waitMin, navigate }) {
         {progress !== null && (
           <div className="ph-progress">
             <progress max="100" value={progress} aria-label="设备打印进度" />
-            {Math.round(progress)}%
+            <span>
+              <AnimatedCounter value={Math.round(progress)} />%
+            </span>
           </div>
         )}
         <dl className="ph-figures">
           <div>
             <dt>队列任务</dt>
             <dd>
-              {active.length}
+              <AnimatedCounter value={active.length} />
               <small>项</small>
             </dd>
           </div>
@@ -126,11 +243,12 @@ function Device({ profile, printer, materials, active, waitMin, navigate }) {
             <Upload />
             上传模型
           </Button>
-          <Button className="btn" onClick={() => navigate('chat')}>
-            <Sparkles />
-            打印助手
+          <Button className="btn" onClick={() => navigate('models')}>
+            <FolderOpen />
+            我的模型
           </Button>
         </div>
+        <QuickChat open={openChat} />
       </div>
       <div className="ph-product">
         <div className="ph-dots" aria-hidden="true" />
@@ -324,6 +442,10 @@ export default function Home({ data, navigate, initial, setInitial }) {
   const { printer = {}, materials = [], jobs = [], waitMin } = data
   const profile = deviceProfile(data.catalog, printer)
   const active = jobs.filter((j) => j.position != null && Object.hasOwn(jobLabels, j.status))
+  function openChat(chatDraft) {
+    setInitial({ chatDraft })
+    navigate('chat')
+  }
   function open(id) {
     setInitial({ ...initial, jobId: id })
     navigate('queue')
@@ -337,7 +459,17 @@ export default function Home({ data, navigate, initial, setInitial }) {
   }
   return (
     <div className="ph">
-      <Device {...{ profile, printer, materials, active, waitMin, navigate }} />
+      <Device
+        {...{
+          openChat,
+          profile,
+          printer,
+          materials,
+          active,
+          waitMin,
+          navigate,
+        }}
+      />
       <div className="ph-details">
         <Jobs {...{ active, jobs, open }} go={() => navigate('queue')} />
         <Shelf {...{ data, select }} go={() => navigate('materials')} />

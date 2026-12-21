@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   BookOpen,
   ArrowUpRight,
@@ -8,9 +8,13 @@ import {
   Search,
   X,
   Wrench,
+  MessageCircle,
+  SlidersHorizontal,
+  PackageOpen,
   RefreshCw,
 } from 'lucide-react'
 import { filaments, filamentTiers } from './filaments.mjs'
+import { SegmentedControl } from './ui/SegmentedControl'
 import Reel from './Reel.jsx'
 import { h3c } from './catalog.mjs'
 import './Materials.css'
@@ -40,7 +44,7 @@ const slotMap = (rows) => Object.fromEntries(rows.map((s) => [s.slot, s.material
 
 const colorName = (m) => (m.color.length === 1 ? m.color + '色' : m.color)
 
-function Slots({ user, data, api, refresh, notify, select }) {
+function Slots({ user, data, api, refresh, notify, select, selected }) {
   const { materials = [], manualSlots = [], liveSlots = [], manualUpdatedAt, printer } = data
   const device = data.catalog?.active ?? h3c
   const direct = device.id === 'h3c' && device.support === 'h3c'
@@ -124,6 +128,7 @@ function Slots({ user, data, api, refresh, notify, select }) {
                 className="mat-slot"
                 key={n}
                 disabled={!m?.available}
+                aria-pressed={!!m && selected.some((item) => item.id === m.id)}
                 title={title}
                 onClick={() => select(m.id)}
                 aria-label={n + ' 号 · ' + title + (reported ? ' · 设备上报' : m ? ' · 手动登记' : '')}
@@ -229,7 +234,7 @@ function ToolList({ tools }) {
   )
 }
 
-function FilamentGuide({ device, item, onApply, navigate }) {
+function FilamentGuide({ device, item, onApply, navigate, ask }) {
   const [choice, setChoice] = useState(() => {
     if (!item) return filaments[0]?.id ?? ''
     return (
@@ -310,6 +315,15 @@ function FilamentGuide({ device, item, onApply, navigate }) {
             <a href={template.source} rel="noreferrer" target="_blank">
               参考来源 <ArrowUpRight />
             </a>
+          )}
+          {template && (
+            <button
+              type="button"
+              onClick={() => ask(template.material + ' 的用途有哪些？请说明线径、料路要求与打印注意事项。')}
+            >
+              <MessageCircle />
+              问这种材料
+            </button>
           )}
           <button type="button" onClick={() => navigate('guide')}>
             使用指南 <ArrowUpRight />
@@ -648,6 +662,86 @@ function InventoryManager({ api, notify, refresh, data }) {
   )
 }
 
+// Adapted from affectUI FilterMenu, MIT, see ui/LICENSE.affect.
+// Keep the grouped selection + removable chips. Native checkboxes handle key navigation.
+const groups = [
+  { id: 'verification', label: '实物', options: ['已核对', '待核对'] },
+  { id: 'pack', label: '包装', options: ['带盘', '补充装', '混合包装', '待核盘'] },
+  { id: 'diameter', label: '线径', options: ['1.75 mm', '2.85 mm'] },
+]
+function FilterMenu({ value: picked, onChange: commit, open, reset }) {
+  const pickedIn = (g) => (Array.isArray(picked[g]) ? picked[g] : [])
+  const isOn = (g, o) => pickedIn(g).includes(o)
+  const toggle = (g, o) => {
+    const cur = pickedIn(g)
+    commit({ ...picked, [g]: cur.includes(o) ? cur.filter((x) => x !== o) : [...cur, o] })
+  }
+  const chips = groups.flatMap((g) =>
+    g.options.filter((o) => isOn(g.id, o)).map((o) => ({ group: g.id, label: o })),
+  )
+  return (
+    <>
+      {open && (
+        <div className="mat-groups" id="mat-facets">
+          {groups.map((g) => (
+            <fieldset key={g.id}>
+              <legend>{g.label}</legend>
+              {g.options.map((o) => (
+                <label key={o}>
+                  <input type="checkbox" checked={isOn(g.id, o)} onChange={() => toggle(g.id, o)} />
+                  {o}
+                </label>
+              ))}
+            </fieldset>
+          ))}
+          <button className="btn sm" onClick={reset}>
+            重置全部
+          </button>
+        </div>
+      )}
+      {!open && chips.length > 0 && (
+        <div className="mat-quick mat-chips">
+          {chips.map((c) => (
+            <button
+              key={c.group + c.label}
+              aria-label={'移除筛选 ' + c.label}
+              onClick={() => toggle(c.group, c.label)}
+            >
+              {c.label}
+              <X />
+            </button>
+          ))}
+          <button onClick={() => commit({})}>清空条件</button>
+        </div>
+      )}
+    </>
+  )
+}
+
+// Arc UI EmptyState (MIT, ui/LICENSE.arc). Use CSS to avoid loading an animation runtime.
+function EmptyState({ title, description, action, icon, label }) {
+  const glyph = icon ?? <PackageOpen width={24} height={24} strokeWidth={1.5} />
+  return (
+    <section className="mat-empty panel" role="status" aria-label={label}>
+      <div className="mat-empty-icon" aria-hidden="true">
+        {glyph}
+      </div>
+      <h3 key={title}>{title}</h3>
+      <p className="muted">{description}</p>
+      {action && <div className="mat-empty-actions">{action}</div>}
+    </section>
+  )
+}
+
+function fitsFacets(m, facets) {
+  const values = {
+    verification: m.verified ? '已核对' : '待核对',
+    pack: m.pack,
+    diameter: m.diameter + ' mm',
+  }
+  return groups.every((g) => !facets[g.id]?.length || facets[g.id].includes(values[g.id]))
+}
+
 export default function Materials(props) {
   const { data, navigate, initial, setInitial, notify, refresh } = props
   const { materials = [], tools = [], connected, updatedAt } = data
@@ -660,25 +754,66 @@ export default function Materials(props) {
   }, [initial?.materialQuery, setInitial])
   const [type, setType] = useState('')
   const [selection, setSelection] = useState([])
+  const tray = useRef(null)
+  useEffect(() => {
+    if (tray.current) tray.current.scrollLeft = tray.current.scrollWidth
+  }, [selection.at(-1)])
+  const [source, setSource] = useState('全库存')
+  const [facets, setFacets] = useState({})
+  const [advanced, setAdvanced] = useState(false)
+  const reset = () => {
+    setQuery('')
+    setType('')
+    setSource('全库存')
+    setFacets({})
+  }
+  const count = Object.values(facets).flat().length
+  const terms = query
+    .trim()
+    .split(/[，,、\s]+/)
+    .map(normalized)
+    .filter(Boolean)
+  const live = new Set((data.liveSlots || []).map((s) => s.slot))
+  const manuals = (data.manualSlots || []).filter((s) => !live.has(s.slot))
+  const manualIds = new Set(manuals.map((s) => s.materialId))
   const [busy, setBusy] = useState(false)
   const device = data.catalog?.active ?? h3c
   const selected = selection.map((id) => find(materials, id)).filter((m) => m?.available)
+  useEffect(() => {
+    if (connected && selected.length < selection.length) {
+      setSelection(selected.map((m) => m.id))
+      notify('部分已选耗材不可用，请核对配色。', 'error')
+    }
+  }, [connected, selected.length, selection.length, notify])
   const types = [...new Set(materials.map((m) => m.material))]
   const activeType = types.includes(type) ? type : ''
   const shown = materials.filter((m) => {
+    if (
+      !fitsFacets(m, facets) ||
+      (source === '实机上盘' && !m.loaded.length) ||
+      (source === '手动登记' && !manualIds.has(m.id)) ||
+      (source === '已选' && !selected.some((x) => x.id === m.id))
+    )
+      return false
+    if (activeType && activeType !== m.material) return false
+    if (!terms.length) return true
     const alias =
       m.material === 'PLA Palette'
         ? '调色盘 CMYKW ' + ({ 青: '蓝色 cyan', 品红: '粉色 magenta', 半透黑: '黑色' }[m.color] || '')
         : ''
-    return (
-      (!activeType || activeType === m.material) &&
-      normalized([itemLabel(m), colorName(m), m.hex, m.diameter, alias].join(' ')).includes(normalized(query))
+    const haystack = normalized(
+      [itemLabel(m), colorName(m), m.hex, m.diameter + ' mm', m.pack, alias].join(' '),
     )
+    return terms.every((t) => haystack.includes(t))
   })
   function select(id) {
     const ids = selected.map((m) => m.id)
-    if (ids.includes(id)) return setSelection(ids.filter((v) => v !== id))
+    if (ids.includes(id)) {
+      if (ids.length === 1 && source === '已选') setSource('全库存')
+      return setSelection(ids.filter((v) => v !== id))
+    }
     const m = find(materials, id)
+    if (!m?.available) return notify('耗材已不可用，请刷新库存', 'error')
     if (
       selected.filter((v) => v.diameter === m.diameter).length >=
       device.slotDiameters.filter((d) => d === m.diameter).length
@@ -687,6 +822,22 @@ export default function Materials(props) {
     }
     setSelection([...ids, id])
   }
+  function ask(text, items = []) {
+    setInitial((prev) => ({
+      ...prev,
+      chatDraft: { text },
+      ...(items.length ? { settings: { ...prev?.settings, materialIds: items.map((m) => m.id) } } : {}),
+    }))
+    navigate('chat')
+  }
+  const askPalette = () =>
+    ask(
+      selected.map(itemLabel).join('、') +
+        (selected.length > 1
+          ? '，请对比这些材料的用途和搭配注意事项。'
+          : '，请介绍这款材料的用途、进料要求和打印注意事项。'),
+      selected,
+    )
   function submit() {
     setInitial({
       ...initial,
@@ -725,7 +876,26 @@ export default function Materials(props) {
         </button>
       </div>
       {props.user?.role === 'admin' && data.inventoryMode === 'local' && <InventoryManager {...props} />}
-      <Slots key={device.id} {...props} select={select} />
+      <Slots key={device.id} {...props} select={select} selected={selected} />
+      <div className="mat-between mat-sources">
+        <SegmentedControl
+          label="按装载状态筛选"
+          value={source}
+          options={['全库存', '实机上盘', '手动登记', '已选']}
+          onChange={(next) => {
+            if (next === '已选') {
+              setFacets({})
+              setQuery('')
+              setType('')
+            }
+            setSource(next)
+          }}
+        />
+        <button className="btn sm" onClick={() => ask('现在有哪些颜色可以打印？哪些已经上盘？')}>
+          <MessageCircle />
+          对话选材
+        </button>
+      </div>
       <div className="mat-filter">
         <div className="mat-types">
           {['', ...types].map((t) => (
@@ -734,26 +904,40 @@ export default function Materials(props) {
             </button>
           ))}
         </div>
-        <label className="mat-search">
-          <Search />
-          <input
-            type="search"
-            aria-label="搜索耗材"
-            placeholder="颜色、品牌、线径"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </label>
+        <div className="mat-search-wrap">
+          <label className="mat-search">
+            <Search />
+            <input
+              type="search"
+              aria-label="搜索耗材"
+              placeholder="搜索颜色、品牌或线径"
+              maxLength={100}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
+          <button
+            className="btn sm mat-more"
+            aria-expanded={advanced}
+            aria-controls={advanced ? 'mat-facets' : undefined}
+            onClick={() => setAdvanced(!advanced)}
+          >
+            <SlidersHorizontal />
+            筛选{count ? ' · ' + count : ''}
+          </button>
+        </div>
       </div>
+      <FilterMenu value={facets} onChange={setFacets} open={advanced} reset={reset} />
       <p className="muted mat-note">
-        选择颜色后可带入打印任务。克数为合计账面余量，未扣排队用量。颜色以实物为准。
+        <span aria-live="polite">
+          {shown.length} 款 · {grams(shown.reduce((n, m) => n + m.grams, 0))}
+        </span>
+        　可多选配色。账面余量未扣排队用料，未验收的卷仅供预排。
       </p>
       <div className="mat-grid">
         {shown.map((m) => {
           const picked = selected.some((v) => v.id === m.id)
-          const manual = (data.manualSlots || [])
-            .filter((s) => s.materialId === m.id && !(data.liveSlots || []).some((l) => s.slot === l.slot))
-            .map((s) => s.slot)
+          const manual = manuals.filter((s) => s.materialId === m.id).map((s) => s.slot)
           return (
             <button
               key={m.id}
@@ -788,7 +972,10 @@ export default function Materials(props) {
                     ? '设备仅展示'
                     : '线径不适配'
                   : m.loaded.length
-                    ? '实机 ' + m.loaded.join(' / ') + ' 号'
+                    ? '实机 ' +
+                      m.loaded.join(' / ') +
+                      ' 号' +
+                      (manual.length ? ' · 手记 ' + manual.join(' / ') + ' 号' : '')
                     : manual.length
                       ? '手记 ' + manual.join(' / ') + ' 号'
                       : '在库'}
@@ -798,27 +985,43 @@ export default function Materials(props) {
         })}
       </div>
       {!shown.length && (
-        <div className="mat-empty panel" role="status">
-          <h3>{!connected ? '暂时读不到库存' : materials.length ? '没有匹配的耗材' : '尚无在库耗材'}</h3>
-          <p className="muted">
-            {!connected
-              ? '请联系管理员检查库存连接。原有登记保持不变。'
-              : materials.length
-                ? '尝试其他色名，或清除筛选条件。'
-                : '有余量的料卷会显示在这里。'}
-          </p>
-          {!!materials.length && (
-            <button
-              className="btn sm"
-              onClick={() => {
-                setType('')
-                setQuery('')
-              }}
-            >
-              清除筛选
-            </button>
-          )}
-        </div>
+        <EmptyState
+          label="库存结果"
+          title={
+            !connected
+              ? '暂时读不到库存'
+              : !materials.length
+                ? '尚无在库耗材'
+                : source === '实机上盘' && !data.printer?.connected
+                  ? '设备离线，无法确认上盘'
+                  : source === '已选' && !selected.length
+                    ? '还没选择颜色'
+                    : '没有匹配的耗材'
+          }
+          description={
+            !connected
+              ? '请联系机主核对账本连接。原登记保持不变。'
+              : !materials.length
+                ? '有余量的料卷会显示在这里。可以先了解材料特性。'
+                : source === '实机上盘'
+                  ? '手动登记与库存不能证明已经装载。也可以先按库存预排。'
+                  : '试试其他颜色，或重置筛选条件。'
+          }
+          action={
+            <>
+              {' '}
+              {materials.length > 0 && (
+                <button className="btn sm" onClick={reset}>
+                  查看全部库存
+                </button>
+              )}
+              <button className="btn sm" onClick={() => ask('PLA、PETG 和 TPU 该怎么选？')}>
+                <MessageCircle />
+                问选材建议
+              </button>
+            </>
+          }
+        />
       )}
       <details className="mat-tools panel">
         <summary>
@@ -826,12 +1029,17 @@ export default function Materials(props) {
           常用材料参考 <span className="muted">{filaments.length} 款 · 非库存</span>
           <ChevronDown />
         </summary>
-        <FilamentGuide device={device} navigate={navigate} />
+        <FilamentGuide device={device} navigate={navigate} ask={ask} />
       </details>
       <ToolList tools={tools} />
       {selected.length > 0 && (
-        <div className="mat-tray">
-          <div className="mat-picked">
+        <div className="mat-tray" role="region" aria-label="当前配色">
+          <div className="mat-palette" aria-hidden="true">
+            {selected.map((m) => (
+              <i key={m.id} style={{ background: m.hex }} />
+            ))}
+          </div>
+          <div className="mat-picked" ref={tray}>
             {selected.map((m) => (
               <button
                 key={m.id}
@@ -840,14 +1048,31 @@ export default function Materials(props) {
                 onClick={() => select(m.id)}
               >
                 <i style={{ background: m.hex }} />
-                <span>{m.color}</span>
+                <span>
+                  {m.material} · {m.color}
+                </span>
                 <X size={12} />
               </button>
             ))}
           </div>
-          <button className="btn primary" onClick={submit}>
-            使用 {selected.length} 款<ArrowUpRight />
-          </button>
+          <div className="mat-actions">
+            <button
+              className="btn sm"
+              onClick={() => {
+                setSelection([])
+                if (source === '已选') setSource('全库存')
+              }}
+            >
+              清空
+            </button>
+            <button className="btn sm" onClick={askPalette}>
+              <MessageCircle />
+              {selected.length > 1 ? '问搭配' : '问用途'}
+            </button>
+            <button className="btn primary" onClick={submit}>
+              使用 {selected.length} 款<ArrowUpRight />
+            </button>
+          </div>
         </div>
       )}
     </div>

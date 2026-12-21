@@ -19,6 +19,8 @@ claude mcp add --transport stdio printroom -- printroom-mcp --site https://print
 - 仅查看或试算时追加 `--read-only`。默认不开放本地文件。上传需要另加 `--workspace /绝对路径/专用模型目录`，只允许目录顶层、单链接、普通 STL / OBJ / 3MF 文件，每个最多 80 MiB。将确实要共享的模型放进独立目录，不要使用主目录。
 - 请勿在同一进程里切换账号。退出时先关闭 Agent 进程，执行 `printroom logout --site https://print.example.org`。移除注册用 `codex mcp remove printroom` 或 `claude mcp remove printroom`。
 
+0.2.0 提供 11 项只读工具。允许写入时另有 4 项，指定工作区再增加上传工具，最多 16 项。MCP 进程第一次发出认证请求后固定当前会话，在终端更换账号或续登后需要重启 MCP。切换账号前关掉旧对话，重新选择模型并预览。
+
 ## 从查询到入队
 
 对 Agent 说「查一下当前打印进度、等待时间和可用的蓝色 PLA，用我的线夹模型试算两份。先列出材料、喷嘴、层高、支撑、取件方式和可见性，等我确认。」
@@ -29,6 +31,10 @@ claude mcp add --transport stdio printroom -- printroom-mcp --site https://print
 | filaments | 查材料用途、风险、兼容提示及来源。可传 keyword，如「柔性 2.85」。这份资料不能证明有库存，选料前再查 inventory 和 catalog |
 | printer_status / inventory | 查看机器与实机料槽，区分手工登记和现有库存 |
 | queue / models | 等待估计、任务状态及本人模型。设备离线时等待 0 分只表示前方无预计工作量，开打时间待机主确认。支持 offset 和 limit 分页 |
+| job | 传 jobId 查看本人近期任务的参数、模型编号、剩余时间、暂缓原因、交付状态和能否撤回。不会转交备注和机主交接编号 |
+| notifications | 查询本人最近 100 条站内通知。unreadOnly 只列未读，offset 和 limit 分页，查询不改变已读状态。通知里的任务尾号需和 queue 里的完整编号核对 |
+| mark_notification_read | 核对具体 notificationId 和标题，确认后仅标记这一条已读 |
+| providers | 查当前账号已启用的本地或在线助手 |
 | metrics | 只查本人的时间与成本，可选 jobId。offset / limit 只对明细分页，汇总覆盖全部匹配任务 |
 | upload / chat | 上传指定文件或咨询站点助手。默认使用 local，在线 provider 可能将内容传给外部模型。生成模型只保存为草稿 |
 | preview_job | 选择本人模型和材料 ID，建议传入 printerId 锁定活动机型。检查料槽、喷嘴和单件转向能否放得下，核对库存，用包围盒估算耗时。复制份数与百分比缩放不会改变原文件。预览只在本进程保留五分钟，最多 32 份 |
@@ -36,6 +42,13 @@ claude mcp add --transport stdio printroom -- printroom-mcp --site https://print
 | cancel_job | 仅撤回自己的可取消待打印任务 |
 
 写入和对话都需要客户端提供 MCP 表单确认，用户必须明确选中批准。没有表单交互功能时只能查询和预览，请到网页或 CLI 完成操作。请求结果不明时先查询队列或模型，避免重复提交。无管理员控制、开打、任意路径读取、直接发送机器指令或任意 URL 工具。
+
+### 继续修改本人模型
+
+1. 查 providers 和 models，选自己的模型。请助手用 chat 传入 modelId 和 message。默认 local。确认卡展示本轮内容与是否选择了在线服务。
+2. 继续时用上次返回的 nextModelId 作为 modelId。可以传上一轮已确认的 settings，如 `{"copies":2,"infill":20}`。只提供要保留的字段，不支持备注。查看最新模型尺寸，再调整其他选项。
+3. MCP 不持久化对话。如确实需要上下文，可显式提供 history，最多 8 条，每条最多 4000 字，如 `[{"role":"user","content":"使用白色 PLA"}]`。只带同一助手中必要的 user 或 assistant 消息。不要把其他用户资料、联系信息或未授权历史交给在线模型。
+4. 生成或修改模型后仍要用 preview_job 核对完整参数和所选材料，再单独确认 submit_job。到站内或 notifications 看进度和交付提醒，查询不会发送邮件。
 
 ### 怎样读统计
 

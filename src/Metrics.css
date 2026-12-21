@@ -331,3 +331,104 @@ html:has(.mt-editor[open]) {
 .mt-editor .mt-ticket-full {
   margin-top: 4px;
 }
+
+.mt-search {
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+}
+.mt-search input {
+  min-width: 0;
+  flex: 1;
+  max-width: 250px;
+}
+.mt-diff {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  margin-top: 16px;
+  font-size: 13px;
+}
+.mt-diff > div {
+  padding: 0 14px;
+}
+.mt-diff button {
+  min-height: 44px;
+  color: var(--muted);
+}
+.mt-mark {
+  box-shadow: inset 0 0 0 1px var(--control-line);
+}
+.mt-mark-on {
+  background: var(--text);
+  color: var(--surface);
+}
+.mt-diff th,
+.mt-diff td {
+  border-top: 1px solid var(--line);
+  padding: 9px clamp(6px, 1vw, 14px);
+  text-align: right;
+}
+.mt-diff thead {
+  color: var(--muted);
+  background: var(--soft);
+}
+.mt-diff th {
+  font-weight: 500;
+}
+.mt-diff th:first-child {
+  text-align: left;
+}
+.mt-diff td:last-child {
+  font-weight: 550;
+}
+.mt-diff [data-tone='over'] td:last-child {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 6%, transparent);
+}
+.mt-diff [data-tone='under'] td:last-child {
+  color: color-mix(in srgb, #26a269 62%, var(--text));
+  background: color-mix(in srgb, #26a269 6%, transparent);
+}
+.mt-diff .mt-footnote {
+  border-top: 1px solid var(--line);
+  padding-block: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+@media (max-width: 560px) {
+  .mt-search {
+    width: 100%;
+  }
+  .mt-search input {
+    max-width: none;
+  }
+  .mt-search input,
+  .mt-search select {
+    font-size: 16px;
+    min-height: 44px;
+  }
+  .mt-diff {
+    font-size: 12px;
+  }
+  .mt-diff > div {
+    padding-inline: 9px;
+  }
+  .mt-diff th:first-child {
+    width: 20%;
+  }
+}
+
+.mt-usage {
+  margin-top: 14px;
+}
+.mt-usage p {
+  flex: 1 1 260px;
+}
+.mt-studio {
+  padding: 12px;
+  background: var(--soft);
+  border-radius: 12px;
+}
+.mt-studio p + p {
+  margin-top: 4px;
+}

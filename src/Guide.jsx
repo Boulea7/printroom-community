@@ -81,9 +81,7 @@ function Steps({ topic, steps, onChange }) {
           <input
             type="checkbox"
             checked={steps.includes(i)}
-            onChange={(e) =>
-              onChange(e.target.checked ? [...steps, i] : steps.filter((x) => x !== i))
-            }
+            onChange={(e) => onChange(e.target.checked ? [...steps, i] : steps.filter((x) => x !== i))}
           />
           <span className="guide-check">
             <Check />
@@ -106,8 +104,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
   const [checked, setChecked] = useState({})
   const term = normalize(query)
   const matches = topics.filter(
-    (topic, i) =>
-      index[i].includes(term) || (topic.id === 'filament' && findFilaments(term).length),
+    (topic, i) => index[i].includes(term) || (topic.id === 'filament' && findFilaments(term).length),
   )
   const topic = matches.find((t) => t.id === active) || matches[0]
   const nextTopic = () => {
@@ -138,6 +135,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
             type="search"
             value={query}
             placeholder="搜索首层、取件、TPU…"
+            maxLength={180}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Escape') setQuery('')
@@ -188,18 +186,18 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
             <Button className="btn" onClick={() => setQuery('')}>
               浏览全部主题
             </Button>
+            <Button className="btn" onClick={() => go(['', 'chat', { chatDraft: { text: query.trim() } }])}>
+              在对话中提问 <ArrowRight />
+            </Button>
           </article>
         ) : (
           <article key={topic.id}>
             <div className="guide-label">
-              {topic.title} <span /> {String(topics.indexOf(topic) + 1).padStart(2, '0')} /{' '}
-              {topics.length}
+              {topic.title} <span /> {String(topics.indexOf(topic) + 1).padStart(2, '0')} / {topics.length}
             </div>
             <h2>{topic.heading}</h2>
             <p className="guide-intro">{topic.intro}</p>
-            {topic.id === 'filament' && (
-              <QuickPick data={data} term={term} go={go} device={device} />
-            )}
+            {topic.id === 'filament' && <QuickPick data={data} term={term} go={go} device={device} />}
             {topic.checks && (
               <Steps
                 topic={topic}
@@ -212,11 +210,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
                 {topic.commands.map((line) => (
                   <div key={line}>
                     <code>{line}</code>
-                    <Button
-                      className="icon-btn"
-                      aria-label={'复制 ' + line}
-                      onClick={() => copy(line)}
-                    >
+                    <Button className="icon-btn" aria-label={'复制 ' + line} onClick={() => copy(line)}>
                       <Copy />
                     </Button>
                   </div>
@@ -232,7 +226,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
             {topic.prompt && (
               <Button
                 className="guide-prompt"
-                onClick={() => go(['', 'chat', { message: topic.prompt }])}
+                onClick={() => go(['', 'chat', { chatDraft: { text: topic.prompt } }])}
               >
                 <span>{topic.prompt}</span>
                 <strong>

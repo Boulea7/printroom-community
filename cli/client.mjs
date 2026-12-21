@@ -113,12 +113,21 @@ async function readPassword(stdin, site) {
   }
 }
 
-export function client(site) {
+export function client(site, { pinSession = false } = {}) {
+  let initialToken
+
   async function request(path, body, options = {}) {
     const headers = { 'X-Printroom-CLI': '1', Accept: 'application/json' }
     if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
     if (options.printerId) headers['X-Printroom-Printer'] = options.printerId
-    if (!options.anonymous) headers.Authorization = 'Bearer ' + (await tokenFor(site))
+    if (!options.anonymous) {
+      const token = await tokenFor(site)
+      if (pinSession) {
+        initialToken ??= token
+        if (initialToken !== token) throw Error('登录用户或会话已切换，请重新开始本次操作')
+      }
+      headers.Authorization = 'Bearer ' + token
+    }
     if (body !== undefined && !(body instanceof FormData)) {
       headers['Content-Type'] = 'application/json'
       body = JSON.stringify(body)

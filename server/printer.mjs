@@ -1,6 +1,7 @@
 import { readFileSync, lstatSync, realpathSync, mkdirSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, sep } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { registerStudio } from './studio-receipt.mjs'
 import { h3c } from '../src/catalog.mjs'
 
 const isH3C = (device) => device.id === 'h3c' && device.support === 'h3c' && device.model === 'H3C'
@@ -183,6 +184,7 @@ async function homeAssistant(file) {
 export default async function register(app, ctx) {
   const device = ctx.catalog?.active ?? h3c
   const native = isH3C(device)
+  if (ctx.db) registerStudio(app, ctx, native)
   const file =
     device.support === 'display' ? null : (ctx.config.printerFile ?? process.env.PRINTROOM_PRINTER_FILE)
   const ha = native ? (ctx.config.haFile ?? process.env.PRINTROOM_HA_FILE) : null

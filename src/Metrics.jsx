@@ -35,7 +35,12 @@ const fees = {
   other: '杂费',
   compensation: '赔付',
 }
-const timeFields = { waitMin: '等待', printMin: '净打印', pauseMin: '暂停', clearMin: '待清盘' }
+const timeFields = {
+  waitMin: '等待',
+  printMin: '净打印',
+  pauseMin: '暂停',
+  clearMin: '待清盘',
+}
 const rateFields = {
   materialPerKg: '耗材 · 元/kg',
   electricityPerKwh: '电费 · 元/kWh',
@@ -55,7 +60,13 @@ const inputs = {
 }
 const display = (n) => (n == null ? '—' : n.toLocaleString('zh-CN', { maximumFractionDigits: 3 }))
 const money = (n) =>
-  n == null ? '—' : '¥' + n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  n == null
+    ? '—'
+    : '¥' +
+      n.toLocaleString('zh-CN', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      })
 const grams = (n) => (n == null ? '—' : display(n) + ' g')
 function time(n) {
   if (n == null) return '—'
@@ -149,6 +160,40 @@ function download(rows, admin, period) {
   setTimeout(() => URL.revokeObjectURL(a.href), 30000)
 }
 
+// Use a whitelist. Never send a model name, note, private cost rate or owner profile to another ledger.
+function usageFor(job, admin) {
+  const { id, status, actual } = job
+  if (
+    !admin ||
+    !['completed', 'failed'].includes(status) ||
+    !Number.isFinite(actual?.grams) ||
+    Math.round(actual.grams * 100) <= 0
+  )
+    return null
+  const fields = [
+    'grams',
+    'wasteG',
+    'machineMin',
+    'laborMin',
+    'energyKwh',
+    'shipping',
+    'other',
+    'compensation',
+  ]
+  return {
+    schema: 'printroom.usage.v1',
+    id,
+    status,
+    actual: Object.fromEntries(fields.map((k) => [k, Number.isFinite(actual[k]) ? actual[k] : null])),
+  }
+}
+function downloadUsage(record) {
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }))
+  a.download = 'printroom-usage-' + record.id + '.json'
+  a.click()
+  setTimeout(() => URL.revokeObjectURL(a.href), 30000)
+}
 function Breakdown({ title, items, format }) {
   const max = Math.max(0, ...items.map(([, n]) => n || 0))
   return (
@@ -287,7 +332,8 @@ function Overview({ rows, admin }) {
           </div>
           <Comparison rows={rows} failed={failed} />
           <p className="mt-foot">
-            已补记用量或成本 {records.length} / {rows.length} 项，{counted.length} 项有金额，
+            已补记用量或成本 {records.length} / {rows.length} 项，
+            {counted.length} 项有金额，
             {counted.filter((j) => j.actual.cost.missing.length).length}{' '}
             项费用不全。已记成本含人工和设备，预估费用单列。用电{' '}
             {actual('energyKwh') == null ? '—' : display(actual('energyKwh')) + ' kWh'}。
@@ -356,8 +402,121 @@ function JobNumber({ id, short = false }) {
   )
 }
 
+// Beautiful UI DiffTable · MIT https://www.beautifului.dev/r/diff-table.json
+// See ui/LICENSE.beautiful-ui. Filter real measurements instead of accepting demo mutations.
+function IncludedMark({ included }) {
+  return (
+    <span
+      aria-hidden
+      className={`flex size-4.5 shrink-0 items-center justify-center rounded-[5px] transition-[background-color,color,transform,translate,scale] duration-150 ${
+        included ? 'mt-mark-on' : 'mt-mark'
+      }`}
+      style={{ transform: included ? 'scale(1)' : 'scale(0.92)' }}
+    >
+      {included ? (
+        <svg
+          width="11"
+          height="11"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="3"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M20 6L9 17l-5-5" />
+        </svg>
+      ) : null}
+    </span>
+  )
+}
+
+function DiffTable({ job }) {
+  const [changesOnly, setChangesOnly] = useState(false)
+  const { estimate, actual } = job
+  const rows = []
+  function pair(key, label, before, after, format) {
+    if (!Number.isFinite(before) || !Number.isFinite(after)) return
+    const delta = Math.round((after - before) * 1000) / 1000
+    rows.push({
+      key,
+      label,
+      before: format(before),
+      after: format(after),
+      delta,
+      formatted: delta === 0 ? '持平' : (delta > 0 ? '+' : '−') + format(Math.abs(delta)),
+    })
+  }
+  const decimalMins = (n) => display(n) + ' 分'
+  if (job.status === 'completed') pair('duration', '净打印', job.durationMin, job.printMin, decimalMins)
+  if (estimate && actual) {
+    if (!estimate.cost.missing.length && !actual.cost.missing.length)
+      pair('total', '总成本', estimate.cost.total, actual.cost.total, money)
+    for (const [k, v] of Object.entries(fees)) pair(k, v, feeValue(estimate, k), feeValue(actual, k), money)
+    pair('grams', '总耗材', estimate.grams, actual.grams, grams)
+    pair('waste', '废料', estimate.wasteG, actual.wasteG, grams)
+    pair('power', '电量', estimate.energyKwh, actual.energyKwh, (n) => display(n) + ' kWh')
+    pair('laborMin', '人工用时', estimate.laborMin, actual.laborMin, decimalMins)
+    pair('machineMin', '计费机时', estimate.machineMin, actual.machineMin, decimalMins)
+  }
+  if (!rows.length) return null
+  const increases = rows.filter((r) => r.delta > 0).length
+  const decreases = rows.filter((r) => r.delta < 0).length
+  return (
+    <div className="mt-diff relative overflow-hidden">
+      <div className="mt-flex">
+        <b>预估与实际</b>
+        <button
+          type="button"
+          className="inline-flex items-center gap-1.5"
+          aria-pressed={changesOnly}
+          onClick={() => setChangesOnly((value) => !value)}
+        >
+          <IncludedMark included={changesOnly} />
+          只看变化
+        </button>
+      </div>
+      <table className="w-full table-fixed border-collapse text-left">
+        <thead>
+          <tr>
+            {['项目', '预估', '实际', '差额'].map((h) => (
+              <th key={h} scope="col">
+                {h}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows
+            .filter((row) => !changesOnly || row.delta !== 0)
+            .map((row) => {
+              const out = row.delta > 0
+              return (
+                <tr
+                  key={row.key}
+                  data-tone={out ? 'over' : row.delta < 0 ? 'under' : 'same'}
+                  className="transition-colors duration-150"
+                >
+                  <th scope="row">{row.label}</th>
+                  <td>{row.before}</td>
+                  <td>{row.after}</td>
+                  <td>{row.formatted}</td>
+                </tr>
+              )
+            })}
+        </tbody>
+      </table>
+      <div className="mt-footnote" role="status">
+        {increases + decreases ? increases + ' 项增加 · ' + decreases + ' 项减少' : '全部持平'} ·
+        只比较两侧都有数据的项目。总成本须两侧费用完整。
+      </div>
+    </div>
+  )
+}
+
 function JobRow({ job: j, admin, open, onClick, edit }) {
   if (!admin && !j.own) return null
+  const usage = open ? usageFor(j, admin) : null
   const record = admin && j.actual?.cost?.total != null ? j.actual : j.estimate
   return (
     <article className="mt-job">
@@ -394,22 +553,40 @@ function JobRow({ job: j, admin, open, onClick, edit }) {
               </div>
             ))}
           </dl>
+          {admin && <DiffTable job={j} />}
           <div className="mt-pair">
             {['estimate', 'actual'].map((kind) => (
               <Expense key={kind} kind={kind} entry={j[kind]} admin={admin} edit={edit} />
             ))}
           </div>
+          {admin && ['completed', 'failed'].includes(j.status) && (
+            <div className="mt-flex mt-usage">
+              <p>
+                {usage
+                  ? '只含任务编号、结果、用料、时间、电量、运杂费和赔付。导入账本后再确认扣料。'
+                  : '填写实际耗材重量后可导出用料记录。'}
+              </p>
+              {usage && (
+                <Button className="btn sm" onClick={() => downloadUsage(usage)}>
+                  <Download />
+                  导出用料 JSON
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </article>
   )
 }
-function Editor({ job, kind, rates, api, close, saved }) {
+function Editor({ job, kind, rates, api, close, saved, studio }) {
   const dialog = useRef()
   const isRate = kind === 'rates'
   const fields = isRate ? rateFields : inputs
   const current = isRate ? rates : job[kind]
-  const [draft, setDraft] = useState(current || {})
+  const [draft, setDraft] = useState(() =>
+    studio ? { ...current, grams: studio.grams, machineMin: studio.durationMin } : current || {},
+  )
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const numbers = Object.fromEntries(
@@ -471,6 +648,20 @@ function Editor({ job, kind, rates, api, close, saved }) {
         </div>
         <div className="mt-body stack">
           {job && <strong>{job.title}</strong>}
+          {studio && (
+            <div className="mt-studio">
+              <p>
+                已带入 Studio 预估 {grams(studio.grams)} 和 {time(studio.durationMin)}
+                。核对后保存，不会登记实际消耗。
+              </p>
+              {current && (
+                <p>
+                  原预估 {grams(current.grams)} · {time(current.machineMin)}。关闭可保留原记录。
+                </p>
+              )}
+              {numbers.materialCost != null && <p>已有耗材总价覆盖按重量估算，请核对或留空重算。</p>}
+            </div>
+          )}
           <p>
             {isRate
               ? '新费率仅用于新记录。已有记录保留原费率，可逐条更新。'
@@ -565,7 +756,7 @@ export default function Metrics(props) {
   return <Report key={props.user.id + '-' + props.user.role} {...props} />
 }
 
-function Report({ api, user, notify, initial, setInitial }) {
+function Report({ api, user, notify, initial, setInitial, navigate, data }) {
   const [report, setReport] = useState(null)
   const [period, setPeriod] = useState(month(Date.now()))
   const [expanded, setExpanded] = useState(null)
@@ -573,8 +764,10 @@ function Report({ api, user, notify, initial, setInitial }) {
   const [error, setError] = useState('')
   const [revision, setRevision] = useState(0)
   const [limit, setLimit] = useState(30)
+  const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('all')
   const target = useRef(initial?.metricJobId)
+  const fromStudio = useRef(initial?.studioEstimate)
   const targetRef = useRef(null)
   const reload = () => {
     setError('')
@@ -598,7 +791,22 @@ function Report({ api, user, notify, initial, setInitial }) {
             setFilter('all')
             setLimit(Math.max(30, jobs.filter((j) => month(j.createdAt) === selected).indexOf(job) + 1))
             setExpanded(job.id)
-            targetRef.current = true
+            const studio = fromStudio.current
+            if (
+              admin &&
+              studio &&
+              studio.jobId === job.id &&
+              Number.isFinite(studio.grams) &&
+              studio.grams > 0 &&
+              Number.isFinite(studio.durationMin) &&
+              studio.durationMin > 0 &&
+              job.durationMin === studio.durationMin
+            ) {
+              setEditing({ job, kind: 'estimate', studio })
+            } else {
+              if (admin && studio) notify('切片时长与最新任务不符，请重新核对。', 'error')
+              targetRef.current = true
+            }
           } else notify('该任务没有可查看的记录。', 'error')
         }
         setReport({ admin, jobs, rates: result.rates })
@@ -617,7 +825,7 @@ function Report({ api, user, notify, initial, setInitial }) {
       el?.scrollIntoView({ block: 'center' })
       targetRef.current = false
     }
-    setInitial((prev) => ({ ...prev, metricJobId: undefined }))
+    setInitial((prev) => ({ ...prev, metricJobId: undefined, studioEstimate: undefined }))
   }, [report, target, setInitial])
   if (!report)
     return (
@@ -643,9 +851,17 @@ function Report({ api, user, notify, initial, setInitial }) {
     .sort()
     .reverse()
   const rows = jobs.filter((j) => period === 'all' || month(j.createdAt) === period)
+  const search = query.trim().toLowerCase()
   const filtered = rows.filter(
-    (j) => filter === 'all' || (filter === 'missing' ? !hasMeasurement(j.actual) : j.status === filter),
+    (j) =>
+      (filter === 'all' || (filter === 'missing' ? !hasMeasurement(j.actual) : j.status === filter)) &&
+      (!search || [j.title, '#' + j.id, date(j.createdAt)].some((v) => v?.toLowerCase().includes(search))),
   )
+  const reset = () => {
+    setFilter('all')
+    setQuery('')
+    setLimit(30)
+  }
   return (
     <div className="mt-page">
       <div className="page-heading">
@@ -677,8 +893,7 @@ function Report({ api, user, notify, initial, setInitial }) {
             value={period}
             onChange={(e) => {
               setPeriod(e.target.value)
-              setLimit(30)
-              setFilter('all')
+              reset()
               setExpanded(null)
             }}
           >
@@ -697,19 +912,38 @@ function Report({ api, user, notify, initial, setInitial }) {
               <h2>
                 任务明细 <small>{filtered.length}</small>
               </h2>
-              <select
-                aria-label="筛选任务"
-                value={filter}
-                onChange={(e) => {
-                  setFilter(e.target.value)
-                  setLimit(30)
-                }}
-              >
-                <option value="all">全部任务</option>
-                {admin && <option value="missing">待补记</option>}
-                <option value="failed">失败任务</option>
-                <option value="completed">已完成</option>
-              </select>
+              <div className="mt-search">
+                <Input
+                  type="search"
+                  placeholder="搜索标题、编号或日期"
+                  aria-label="搜索标题、编号或日期"
+                  value={query}
+                  onChange={(e) => {
+                    setQuery(e.target.value)
+                    setLimit(30)
+                  }}
+                />
+                <select
+                  aria-label="筛选任务"
+                  value={filter}
+                  onChange={(e) => {
+                    setFilter(e.target.value)
+                    setLimit(30)
+                  }}
+                >
+                  <option value="all">全部任务</option>
+                  {admin && <option value="missing">待补记</option>}
+                  <option value="failed">失败任务</option>
+                  <option value="completed">已完成</option>
+                  {Object.entries(status)
+                    .filter(([id]) => !['failed', 'completed'].includes(id))
+                    .map(([id, name]) => (
+                      <option value={id} key={id}>
+                        {name}
+                      </option>
+                    ))}
+                </select>
+              </div>
             </div>
             <div className="panel">
               {filtered.slice(0, limit).map((j) => (
@@ -722,7 +956,14 @@ function Report({ api, user, notify, initial, setInitial }) {
                   edit={(kind) => setEditing({ job: j, kind })}
                 />
               ))}
-              {!filtered.length && <p className="mt-empty">没有符合条件的任务。</p>}
+              {!filtered.length && (
+                <div className="mt-empty">
+                  没有符合条件的任务。
+                  <Button className="btn sm" onClick={reset}>
+                    重置筛选
+                  </Button>
+                </div>
+              )}
             </div>
             {filtered.length > limit && (
               <Button className="btn" onClick={() => setLimit(limit + 30)}>
@@ -735,6 +976,18 @@ function Report({ api, user, notify, initial, setInitial }) {
             <ReceiptText size={30} />
             <h3>这段时间还没有任务</h3>
             <p>{jobs.length ? '可切换月份查看其他记录。' : '提交任务后，这里会按月汇总等待和打印时间。'}</p>
+            {!jobs.length && navigate && (
+              <div className="row">
+                {data?.catalog?.active?.support !== 'display' && (
+                  <Button className="btn primary" onClick={() => navigate('submit')}>
+                    上传模型
+                  </Button>
+                )}
+                <Button className="btn" onClick={() => navigate('chat')}>
+                  对话建模
+                </Button>
+              </div>
+            )}
             {jobs.length > 0 && (
               <Button className="btn sm" onClick={() => setPeriod('all')}>
                 查看全部月份
@@ -755,7 +1008,10 @@ function Report({ api, user, notify, initial, setInitial }) {
             setReport((current) =>
               rates
                 ? { ...current, rates }
-                : { ...current, jobs: current.jobs.map((j) => (j.id === job.id ? job : j)) },
+                : {
+                    ...current,
+                    jobs: current.jobs.map((j) => (j.id === job.id ? job : j)),
+                  },
             )
           }}
         />

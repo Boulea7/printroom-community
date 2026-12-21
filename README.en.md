@@ -1,5 +1,7 @@
 # Printroom
 
+**[Open chat](http://127.0.0.1:38164/#chat) · [Model library](http://127.0.0.1:38164/#models)** after starting the local server.
+
 [中文](README.md) · [Operations](docs/operations.md) · [CLI](docs/cli.md) · [MCP](docs/mcp.md) · [Architecture](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Illustration of the H3C with AMS 3H" width="32%">
@@ -51,9 +53,17 @@ Browse [25 filament profiles](docs/filaments.md) in the guide. Check inventory f
 
 [Monthly reports](docs/metrics.md) group jobs by submission month and separate waiting, printing, pauses and bed clearance. Operators can compare estimates with recorded material, electricity, machine and labor costs. Members see their own timings and, if enabled by the operator, their own estimated totals.
 
+## From chat to a print draft
+
+[![Printroom chat and print settings](docs/preview/chat.webp)](http://127.0.0.1:38164/#chat)
+
+1. Preview a file in your model library and open it in [chat](docs/agent.md). Ask which colors are loaded, what is in stock and how much work is ahead of you.
+2. Try “用白色 PLA，层高 0.16，打两份” (two in white PLA at 0.16 mm), then “改成蓝色，再加一份” (switch to blue and add one). On the same model, adjustments preserve unchanged settings. Review the draft and visibility before submitting. Chats stay in the current tab by default. Saving recent chats in this browser for 30 days is optional.
+3. For supported H3C handoffs, the operator can [run a local Studio slice](docs/printer.md), refresh the receipt in the queue, check the settings and adopt the new time estimate. The estimate can feed a cost calculation. This neither consumes stock nor starts the printer.
+
 ## Terminal and agents
 
-Download the packages from the authenticated settings page. Substitute the actual site and username below. Only the CLI package is needed for terminal use.
+Download CLI 0.2.0 and MCP from Settings after signing in. MCP offers 16 tools, including job details, notifications and provider discovery. Substitute the actual site and username below. Only the CLI package is needed for terminal use.
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz
@@ -73,4 +83,4 @@ The [Skill](skills/printroom/SKILL.md) describes the workflow. The [MCP server](
 
 See the [printer handoff](docs/printer.md), [model limits](docs/models.md), [queue](docs/queue.md) and [notifications](docs/mail.md) guides for operational details.
 
-[MIT](LICENSE) · [Adapted coss ui components](docs/components.md) retain [their MIT license](src/ui/LICENSE.coss). Independent community project. Product names identify compatible equipment. The illustration does not indicate live printer state.
+[MIT](LICENSE) · [Frontend components and licenses](docs/components.md). Independent community project. Product names identify compatible equipment. The illustration does not indicate live printer state.

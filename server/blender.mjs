@@ -14,7 +14,13 @@ const limits = {
   tag: { width: [40, 12, 330], depth: [18, 8, 320], height: [2, 0.8, 325], hole: [4, 1, 20] },
   box: { width: [80, 8, 330], depth: [60, 8, 320], height: [32, 3, 325], wall: [2, 0.8, 20] },
   pad: { diameter: [24, 4, 320], height: [3, 0.8, 325] },
-  edit: { scale: [1, 0.01, 100], faces: [null, 4, 200000] },
+  edit: {
+    scale: [1, 0.01, 100],
+    faces: [null, 4, 200000],
+    width: [null, 0.1, 330],
+    depth: [null, 0.1, 320],
+    height: [null, 0.1, 325],
+  },
 }
 const labels = {
   width: '宽度',
@@ -43,6 +49,8 @@ function validate(spec) {
     cfg[key] = v
   }
   if (kind === 'edit') {
+    if (Object.hasOwn(spec, 'scale') && ['width', 'depth', 'height'].some((key) => Object.hasOwn(cfg, key)))
+      fail(400, '外尺寸和缩放比例只能选一种，请分两次调整')
     const a = Object.hasOwn(spec, 'rotate') ? spec.rotate : [0, 0, 0]
     if (
       !Array.isArray(a) ||
@@ -119,7 +127,9 @@ export async function transform(inputPath, spec) {
     if (e.statusCode) throw e
     if (e.killed) fail(504, '建模超过资源限制，请简化几何后再试')
     if (e.code === 'ENOENT' && e.syscall?.startsWith('spawn')) fail(503, '本机未配置 Blender')
-    if (e.stdout?.includes('OVER_SIZE')) fail(422, '结果超出 H3C 成型空间，请缩小或重新摆放')
+    if (e.stdout?.includes('FLAT_AXIS')) fail(422, '目标方向没有可缩放的厚度，请选其他轴或先修改原模型')
+    if (e.stdout?.includes('SCALE_RANGE')) fail(422, '目标尺寸需要的缩放倍数超出 0.01–100，请复核单位')
+    if (e.stdout?.includes('OVER_SIZE')) fail(422, '超出建模成型空间 330 × 320 × 325 mm，请缩小或重新摆放')
     fail(422, '建模失败，请检查 STL 网格与尺寸，输入限 20 万三角面')
   } finally {
     working = false

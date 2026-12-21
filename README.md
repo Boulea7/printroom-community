@@ -1,5 +1,7 @@
 # Printroom
 
+**[打开独立打印对话](http://127.0.0.1:38164/#chat) · [我的模型库](http://127.0.0.1:38164/#models)**　启动本机服务后登录使用。
+
 [English](README.en.md) · [自托管](docs/operations.md) · [设备与库存](docs/inventory.md) · [CLI](docs/cli.md) · [MCP](docs/mcp.md) · [架构](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C 与供料系统的三维示意图" width="32%">
@@ -57,11 +59,19 @@ mkdir -p -m 700 "$PRINTROOM_DATA"
 
 在「统计」按任务提交月份查看等待、净打印、暂停和待清盘时长。机主可分别记录预算和实绩，核算[耗材、电费、机时和人工](docs/metrics.md)。成员仅能查本人任务时间和机主允许分享的预估总价。
 
-## 从对话或终端开始
+## 从对话到打印草稿
+
+[![打印对话与参数建议](docs/preview/chat.webp)](http://127.0.0.1:38164/#chat)
+
+1. 在模型库预览自己的文件，带入[打印对话](docs/agent.md)，问「机上有哪些颜色？库存还有什么？前面要排多久？」
+2. 试着说「用白色 PLA，层高 0.16，打两份」，再说「改成蓝色，再加一份」。同一模型可沿用未改动的参数。核对草稿和可见性后再提交。对话默认仅保留在当前标签页，可在个人设备选择保留最近 30 天记录。
+3. 支持预切的 H3C 任务完成交接后，机主可在 Mac 上[运行 Studio 预切](docs/printer.md)，回到队列详情刷新回执，核对参数和诊断后采用新时长，再填入成本试算。采用预估不会扣料或启动打印机。
+
+## 终端与 Agent
 
 网页里的本地助手可以查库存、解释排队和生成参数建议。装好 [Blender](docs/blender.md) 后，可以试试“做一个宽 40、深 18、厚 2 毫米，孔径 4 毫米的挂牌”。检查生成的 STL 和参数，确认后再提交。[Codex 和 Claude](docs/agent.md) 按需配置。
 
-登录后从设置下载 CLI 和 MCP 包。在下载目录运行，替换示例用户名和站点根地址。
+登录后从设置下载 CLI 0.2.0 和 MCP 包。MCP 提供 16 个工具，包括任务详情、通知和可用助手查询。在下载目录运行，替换示例用户名和站点根地址。
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz
@@ -83,4 +93,4 @@ codex mcp add printroom -- printroom-mcp --site https://print.example.org --read
 - [架构与开发](docs/architecture.md)说明数据流、适配其他打印机时要调整的地方和测试命令。
 - [产品取舍](docs/product.md)与[设计参考](docs/design.md)分别记录共享场景和交互依据。
 
-[MIT](LICENSE) · [coss ui 复用说明](docs/components.md)及[原组件 MIT 许可](src/ui/LICENSE.coss) · 独立社区项目。设备名称用于说明兼容范围，示意图不代表实机遥测。
+[MIT](LICENSE) · [前端组件与许可](docs/components.md) · 独立社区项目。设备名称用于说明兼容范围，示意图不代表实机遥测。

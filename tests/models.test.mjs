@@ -32,6 +32,8 @@ async function setup(t) {
     as: (u) => {
       current = u
     },
+    remove: (id, confirmId = id) =>
+      app.inject({ method: 'DELETE', url: '/api/models/' + id, payload: { confirmId } }),
     get: (url) => app.inject({ url: '/api/models' + url }),
     upload: (name, bytes) =>
       app.inject({
@@ -138,4 +140,39 @@ test('个人库配额以去重后的文件为准，不占用其他成员的个�
   const next = Buffer.concat([obj, Buffer.from('# version 2\n')])
   await assert.rejects(ctx.saveModel(member, 'another.obj', next), { statusCode: 413 })
   assert.equal((await ctx.saveModel(second, 'another.obj', next)).triangles, 2)
+})
+
+test('模型数量、容量、引用保护和用户确认绑定到当前文件', async (t) => {
+  const { ctx, as, get, remove } = await setup(t)
+  const m = await ctx.saveModel(member, 'test.obj', obj)
+  const original = ctx.modelPath(member, m.id)
+  assert.equal((await remove(m.id)).statusCode, 503)
+  ctx.db.exec('CREATE TABLE jobs(model_id TEXT NOT NULL, status TEXT)')
+  const library = () => get('').then((r) => r.json())
+  assert.deepEqual((await library()).usage, {
+    entries: 1,
+    bytes: obj.length,
+    maxEntries: 200,
+    maxBytes: 512 * 1024 ** 2,
+  })
+  assert.equal((await library()).models[0].referenced, false)
+  assert.equal((await remove(m.id, 'wrong')).statusCode, 400)
+  for (const user of [second, owner, null]) {
+    as(user)
+    assert.equal((await remove(m.id)).statusCode, user ? 404 : 401)
+  }
+  as(member)
+  for (const status of ['queued', 'cancelled', 'completed', 'failed']) {
+    ctx.db.prepare('INSERT INTO jobs VALUES (?,?)').run(m.id, status)
+    assert.equal((await library()).models[0].referenced, true)
+    assert.equal((await remove(m.id)).statusCode, 409)
+    assert.deepEqual(await readFile(original), obj)
+    ctx.db.exec('DELETE FROM jobs')
+  }
+  const results = await Promise.all([remove(m.id), remove(m.id)])
+  assert.deepEqual(results.map((r) => r.statusCode).sort(), [200, 404])
+  await assert.rejects(readFile(original), { code: 'ENOENT' })
+  assert.equal((await library()).usage.bytes, 0)
+  assert.equal((await library()).models.length, 0)
+  assert.notEqual((await ctx.saveModel(member, 'test.obj', obj)).id, m.id)
 })

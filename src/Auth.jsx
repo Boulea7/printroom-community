@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import { Button, Input, Separator, Spinner } from './ui/coss'
+import { Meter as MeterPrimitive } from '@base-ui/react/meter'
 import { defaultCatalog } from './catalog.mjs'
 import {
   ArrowRight,
@@ -10,6 +11,8 @@ import {
   Eye,
   EyeOff,
   Moon,
+  MessageCircle,
+  LayoutGrid,
   Sun,
 } from 'lucide-react'
 import Printer3D from './Printer3D'
@@ -57,6 +60,25 @@ function strength(value) {
   return value.length < 16
     ? { score: 2, label: '中等，增加长度更好' }
     : { score: 3, label: '较强，避免与其他网站共用' }
+}
+
+// Adapted from coss ui registry/default/ui/meter.tsx (MIT, ui/LICENSE.coss).
+function PasswordMeter({ meter }) {
+  return (
+    <MeterPrimitive.Root
+      className="pr-auth-strength"
+      data-score={meter.score}
+      value={meter.score}
+      max={3}
+      aria-label="密码强度参考"
+      aria-valuetext={meter.label}
+    >
+      <MeterPrimitive.Track data-slot="meter-track">
+        <MeterPrimitive.Indicator data-slot="meter-indicator" />
+      </MeterPrimitive.Track>
+      <span role="status">{meter.label}</span>
+    </MeterPrimitive.Root>
+  )
 }
 
 // A product illustration, independent of account, inventory and telemetry.
@@ -141,7 +163,8 @@ const Exhibit = memo(function Exhibit({ catalog }) {
   )
 })
 
-export default function Auth({ api, onLogin, toggleTheme, catalog }) {
+export default function Auth({ api, onLogin, toggleTheme, catalog, destination }) {
+  const toChat = destination === 'chat'
   const [callback] = useState(() => new URLSearchParams(window.location.search).get('googleError'))
   const [registering, setRegistering] = useState(callback === 'invite' || callback === 'taken')
   const [google, setGoogle] = useState('loading')
@@ -187,8 +210,10 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
         : googleMessages.failed
       : '',
   )
+  const [hasEmail, setHasEmail] = useState(false)
   const [caps, setCaps] = useState(false)
   const [forgot, setForgot] = useState(false)
+  const [restored, setRestored] = useState({ username: '', remember: false })
   const changingMode = useRef(false)
   const errorNode = useRef(null)
 
@@ -201,11 +226,17 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
   }, [error, invalid])
 
   function switchMode() {
+    const fields = formNode.current.elements
+    setRestored({
+      username: fields.namedItem('username').value,
+      remember: fields.namedItem('remember').checked,
+    })
     changingMode.current = true
     setInvalid('')
     setMeter(null)
     setError('')
     setForgot(false)
+    setHasEmail(false)
     setCaps(false)
     setVisible(false)
     setRegistering(!registering)
@@ -266,6 +297,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
           )
             return problem('email', '请检查邮箱地址，或留空后在设置中添加。')
           body.email = email
+          body.notify = form.has('notify')
         }
       }
     }
@@ -287,9 +319,10 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
         await onLogin(user)
       }
     } catch (err) {
-      if (registering && err.message?.includes('邀请码')) {
-        setInvalid('invite')
-        requestAnimationFrame(() => formNode.current?.elements.namedItem('invite')?.focus())
+      if (registering && /邀请码|用户名/.test(err.message)) {
+        const fieldName = err.message.includes('邀请码') ? 'invite' : 'username'
+        setInvalid(fieldName)
+        requestAnimationFrame(() => formNode.current?.elements.namedItem(fieldName)?.focus())
       }
       setError(err.message || '暂时无法连接工作台，请稍后重试。')
     } finally {
@@ -312,6 +345,14 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
           <img alt="" src="/mark.svg" />
           Printroom
         </span>
+        <a
+          className="pr-auth-destination"
+          href={toChat ? '#home' : '#chat'}
+          aria-label={toChat ? '登录后打开工作台' : '登录后进入对话'}
+        >
+          {toChat ? <LayoutGrid aria-hidden="true" /> : <MessageCircle aria-hidden="true" />}
+          {toChat ? '工作台' : '进入对话'}
+        </a>
         {toggleTheme && (
           <Button className="pr-auth-theme" aria-label="切换深浅色" onClick={toggleTheme}>
             <Sun />
@@ -341,8 +382,22 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
             }}
           >
             <div className="pr-auth-heading">
-              <h1 id="pr-auth-title">{registering ? '加入打印工作台' : '登录工作台'}</h1>
-              <p>{registering ? '使用管理员提供的邀请码创建账号。' : '上传模型，选择耗材，跟进打印进度。'}</p>
+              <h1 id="pr-auth-title" aria-live="polite">
+                {registering
+                  ? toChat
+                    ? '注册后进入对话'
+                    : '加入打印工作台'
+                  : toChat
+                    ? '登录后进入对话'
+                    : '登录工作台'}
+              </h1>
+              <p>
+                {registering
+                  ? '使用管理员提供的邀请码创建账号。'
+                  : toChat
+                    ? '描述想法或上传模型，与助手一起调整打印方案。'
+                    : '上传模型，选择耗材，跟进打印进度。'}
+              </p>
             </div>
             <fieldset disabled={!!busy}>
               {registering && (
@@ -355,6 +410,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
+                    maxLength={128}
                     placeholder="粘贴邀请码"
                   />
                   {fieldError('invite')}
@@ -387,7 +443,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
                 <Input
                   nativeInput
                   required
-
+                  defaultValue={restored.username}
                   {...field('username')}
                   autoComplete="username"
                   autoCapitalize="none"
@@ -433,6 +489,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
                   />
                   <Button
                     type="button"
+                    aria-controls="pr-auth-password"
                     aria-label={visible ? '隐藏密码' : '显示密码'}
                     onClick={() => setVisible(!visible)}
                   >
@@ -440,16 +497,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
                   </Button>
                 </div>
                 {fieldError('password')}
-                {registering && meter && !invalid && (
-                  <div className="pr-auth-strength" data-score={meter.score} role="status">
-                    <span aria-hidden="true">
-                      <i />
-                      <i />
-                      <i />
-                    </span>
-                    {meter.label}
-                  </div>
-                )}
+                {registering && meter && !invalid && <PasswordMeter meter={meter} />}
                 {caps && <small role="status">大写锁定已开启</small>}
                 {!registering && (
                   <p id="pr-auth-reset" hidden={!forgot} role="status">
@@ -471,15 +519,21 @@ export default function Auth({ api, onLogin, toggleTheme, catalog }) {
                       maxLength={254}
                       spellCheck={false}
                       autoComplete="email"
+                      onChange={(e) => setHasEmail(!!e.currentTarget.value.trim())}
                       placeholder="name@example.com"
                     />
                     {fieldError('email')}
-                    <small>填写即开启邮件提醒，注册后需在设置中验证邮箱。</small>
+                    <small>可稍后添加。邮件提醒需站点开启发信并验证邮箱。</small>
                   </label>
+                  {hasEmail && (
+                    <label className="pr-auth-remember">
+                      <input name="notify" type="checkbox" /> 验证后接收打印进度邮件
+                    </label>
+                  )}
                 </>
               )}
               <label className="pr-auth-remember">
-                <input name="remember" type="checkbox" />
+                <input name="remember" type="checkbox" defaultChecked={restored.remember} />
                 在此设备上保持登录 30 天
               </label>
               {error && !invalid && (

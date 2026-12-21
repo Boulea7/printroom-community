@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Interactive operator utility, not imported by the web process. No send/start command.
 import { DatabaseSync } from 'node:sqlite'
+import { saveStudioReceipt } from '../server/studio-receipt.mjs'
 import { loadCatalog } from '../server/catalog.mjs'
 import {
   readFileSync,
@@ -59,7 +60,7 @@ export function loadTicket(dataDir) {
       createHash('sha256').update(readFileSync(path)).digest('hex') === row.digest,
     '模型文件已变动，请重新提交',
   )
-  return { ticket, path }
+  return { ticket, path, digest: row.digest }
 }
 
 function requireH3C(ticket) {
@@ -135,7 +136,7 @@ function main() {
     ['inspect', 'open', 'slice'].includes(mode),
     '用法：node scripts/printer-studio.mjs inspect | open 交接编号 | slice 交接编号',
   )
-  const { ticket, path } = loadTicket(dir)
+  const { ticket, path, digest } = loadTicket(dir)
   const device = loadCatalog().active
   check(
     ticket.printerId === device.id &&
@@ -156,7 +157,21 @@ function main() {
     console.log('已请求打开模型。请核对 H3C、板面、材料映射和切片参数，未发送打印。')
     return
   }
-  console.log(JSON.stringify(sliceEstimate(ticket, path), null, 2))
+  const result = sliceEstimate(ticket, path, digest)
+  const latest = loadTicket(dir)
+  check(
+    latest.digest === digest && JSON.stringify(latest.ticket) === JSON.stringify(ticket),
+    '交接发生变更，请重新预切',
+  )
+  const db = new DatabaseSync(join(dir, 'printroom.sqlite'))
+  try {
+    db.exec('PRAGMA busy_timeout=5000')
+    saveStudioReceipt(db, ticket, digest, result)
+  } finally {
+    db.close()
+  }
+  console.log(JSON.stringify(result, null, 2))
+  console.log('预切回执已保存，在队列详情刷新并复核后可采用预计时长。')
   console.log('仅供估算。请在 Studio 重新切片并核对结果，未发送打印。')
 }
 
@@ -177,7 +192,7 @@ function preset(app, kind, name, depth = 0) {
   for (const part of include) Object.assign(result, preset(app, kind, part, depth + 1))
   return Object.assign(result, fields)
 }
-export function sliceEstimate(ticket, path) {
+export function sliceEstimate(ticket, path, digest) {
   requireH3C(ticket)
   const app = findApp()
   check(
@@ -192,6 +207,13 @@ export function sliceEstimate(ticket, path) {
     for (const [key, obj] of Object.entries({ machine, process: profile, filament }))
       writeFileSync(join(out, key + '.json'), JSON.stringify(obj), { mode: 0o600, flag: 'wx' })
     copyFileSync(path, join(out, 'model.stl'))
+    if (digest)
+      check(
+        createHash('sha256')
+          .update(readFileSync(join(out, 'model.stl')))
+          .digest('hex') === digest,
+        '预切模型已变化',
+      )
     const sandbox = [
       '(version 1)',
       '(allow default)',
@@ -250,10 +272,11 @@ export function sliceEstimate(ticket, path) {
     )
     return {
       durationMin: Math.ceil(plate.total_predication / 60),
-      seconds: Math.round(plate.total_predication),
+      seconds: Math.ceil(plate.total_predication),
       grams: Math.round(plate.filaments[0].total_used_g * 1000) / 1000,
-      warning:
-        plate.warning_message || /\[error\]|\[warning\]/i.test(result.stdout + result.stderr)
+      warning: /T65535/.test(result.stdout + result.stderr)
+        ? 'Studio 报告 T65535，请在桌面端核对切片'
+        : plate.warning_message || /\[error\]|\[warning\]/i.test(result.stdout + result.stderr)
           ? 'Studio 输出诊断，请在桌面端核对'
           : '',
       dispatched: false,

@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+import { createInterface } from 'node:readline'
+import { setTimeout as delay } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 import { join, basename } from 'node:path'
 import { homedir } from 'node:os'
@@ -8,13 +10,14 @@ import { client, getSite } from './client.mjs'
 const usage = `Printroom · 共享打印
 用法  printroom 命令 [参数] [--site https://域名] [--json]
 
+  --version                        查看本地 CLI 版本
   login 用户名 [--password-stdin]   登录并记住当前站点
   whoami | logout                  查看当前账号或注销此站点
   filaments [关键词]                材料选型参考，现货请查 assets
   catalog                          当前机型、成型尺寸、兼容料槽与喷嘴
   status | assets | slots          打印机、共享库存、实机及手动槽位
   queue [--mine] | wait            排队、暂缓、交付进度和预估等待
-  job 任务ID                       查看任务及可用操作
+  job 任务ID [--watch 秒]           查看任务，可等待下一次状态或排位变化
   metrics [任务ID] [--rates]        本人任务耗时与费用，费率仅限管理员
   models | upload 文件路径          模型库、上传 STL / OBJ / 3MF
   download 模型ID --out 路径        下载到新文件
@@ -26,7 +29,9 @@ const usage = `Printroom · 共享打印
     submit 另可传 --request-id 唯一请求编号
   cancel 任务ID                    取消允许撤回的任务
   chat "问题" [--model 模型ID] [--provider local|codex|claude]
-  providers | notifications [--read]  可用助手、查看或标记已读
+  chat --interactive [--model 模型ID] [--provider local|codex|claude]
+  providers                        查看可用助手
+  notifications [--unread | --read-id 编号 | --read]  查通知、单条或全部已读
   skill install codex|claude       安装本地 Agent Skill，不覆盖现有文件
 `
 
@@ -39,7 +44,7 @@ const flags = {
   assets: [],
   slots: [],
   queue: ['mine'],
-  job: [],
+  job: ['watch'],
   filaments: [],
   metrics: ['rates'],
   wait: [],
@@ -63,14 +68,25 @@ const flags = {
     'shipping',
   ],
   cancel: [],
-  chat: ['model', 'provider'],
+  chat: ['model', 'provider', 'interactive'],
   providers: [],
-  notifications: ['read'],
+  notifications: ['read', 'read-id', 'unread'],
   skill: [],
 }
 flags.preview = [...flags.submit]
 flags.submit.push('request-id')
-const booleanFlags = ['json', 'rates', 'password-stdin', 'mine', 'private', 'supports', 'shipping', 'read']
+const booleanFlags = [
+  'interactive',
+  'unread',
+  'json',
+  'rates',
+  'password-stdin',
+  'mine',
+  'private',
+  'supports',
+  'shipping',
+  'read',
+]
 const json = process.argv.slice(2).includes('--json')
 const clean = (s) => s.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/gu, '')
 const idPath = (id) => {
@@ -199,8 +215,79 @@ function ownMetrics({ admin, jobs, rates }, id, includeRates) {
   }
 }
 
+// A conversation lives only in this process. Never forward a local reply to an
+// online provider, including a reply routed locally by the server for privacy.
+async function converse(request, options) {
+  const provider = options.provider ?? 'local'
+  let modelId = options.model
+  let settings
+  let history = []
+  const tty = process.stdin.isTTY && !json
+  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity })
+  const prompt = () => {
+    if (tty) process.stderr.write('你 › ')
+  }
+  if (tty)
+    process.stderr.write('当前助手 ' + provider + ' · /new 清空上下文 · /exit 退出。只生成草稿，不会入队。\n')
+  prompt()
+  try {
+    for await (const input of lines) {
+      const message = input.trim()
+      if (message === '/exit') break
+      if (message === '/new') {
+        modelId = undefined
+        settings = undefined
+        history = []
+      } else if (message) {
+        const result = await request('chat', { message, provider, modelId, history, settings })
+        if (result.provider === provider) {
+          if (result.model?.id) modelId = result.model.id
+          if (result.settings || result.model) settings = result.settings
+          history = [
+            ...history,
+            { role: 'user', content: message },
+            { role: 'assistant', content: result.reply.slice(0, 4000) },
+          ].slice(-8)
+        }
+        const response = { ...result, currentModelId: modelId ?? null }
+        if (tty) {
+          console.log(clean(result.reply))
+          if (result.warning) console.log(clean(result.warning))
+          if (result.settings) console.log('预览参数', JSON.stringify(result.settings))
+          if (modelId) console.log('当前模型', clean(modelId))
+        } else console.log(JSON.stringify(response))
+      }
+      prompt()
+    }
+  } finally {
+    lines.close()
+  }
+}
+
+async function watchJob(request, id, seconds) {
+  const limit = Number(seconds)
+  if (!Number.isInteger(limit) || limit < 1 || limit > 86400) throw Error('请指定 1–86400 秒的等待时间')
+  const deadline = Date.now() + limit * 1000
+  let initial
+  while (true) {
+    const { jobs } = await request('jobs')
+    const job = jobs.find((j) => j.id === id && j.own)
+    if (!job) throw Error('仅可跟踪本人可见的任务，请先查 queue --mine')
+    const key = JSON.stringify([job.status, job.position, job.deliveryStatus, job.holdReason])
+    initial ??= key
+    const changed = key !== initial
+    const remaining = deadline - Date.now()
+    if (changed || remaining <= 0) return { job, changed, timedOut: !changed }
+    await delay(Math.min(15000, remaining))
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2)
+  if (['--version', '-v'].includes(args[0]) && args.slice(1).every((a) => a === '--json')) {
+    const { version } = JSON.parse(await readFile(new URL('package.json', import.meta.url), 'utf8'))
+    return json ? { version } : 'Printroom CLI ' + version
+  }
   if (!args.length || args.includes('--help') || args.includes('-h') || args[0] === 'help')
     return json ? { usage } : usage
   const allowed = [...new Set(['site', 'json', ...Object.values(flags).flat()])]
@@ -217,13 +304,15 @@ async function main() {
   const [cmd, arg, arg2] = positionals
   if (!Object.hasOwn(flags, cmd)) throw Error('未知命令，请运行 printroom --help')
   const count =
-    ['metrics', 'filaments'].includes(cmd) && arg
-      ? 2
-      : cmd === 'skill'
-        ? 3
-        : ['login', 'job', 'upload', 'download', 'submit', 'preview', 'cancel', 'chat'].includes(cmd)
-          ? 2
-          : 1
+    cmd === 'chat' && o.interactive
+      ? 1
+      : ['metrics', 'filaments'].includes(cmd) && arg
+        ? 2
+        : cmd === 'skill'
+          ? 3
+          : ['login', 'job', 'upload', 'download', 'submit', 'preview', 'cancel', 'chat'].includes(cmd)
+            ? 2
+            : 1
   if (positionals.length !== count || positionals.some((x) => !x.trim()))
     throw Error('参数数量不正确，请运行 printroom --help')
   if (tokens.filter((t) => t.kind === 'option').length !== Object.keys(o).length)
@@ -235,7 +324,7 @@ async function main() {
     return installSkill(arg2)
   }
   const site = await getSite(o.site)
-  const { request, login, logout } = client(site)
+  const { request, login, logout } = client(site, { pinSession: true })
   switch (cmd) {
     case 'login':
       return login(arg, o['password-stdin'])
@@ -284,6 +373,7 @@ async function main() {
     case 'queue':
     case 'job':
     case 'wait': {
+      if (cmd === 'job' && o.watch !== undefined) return watchJob(request, arg, o.watch)
       const [{ jobs, waitMin, estimated, maxActiveJobs, turnaroundMin }, printer] = await Promise.all([
         request('jobs'),
         cmd === 'job' ? null : request('printer').catch(() => null),
@@ -305,8 +395,8 @@ async function main() {
         note: '等待分钟仅反映前方工作量。即使为零，开打时间仍待机主确认。',
       }
       if (cmd === 'job') {
-        const job = jobs.find((j) => j.id === arg)
-        if (!job) throw Error('当前可见的队列和最近历史中没有此任务')
+        const job = own.find((j) => j.id === arg)
+        if (!job) throw Error('本人队列和最近历史中没有此任务')
         return { job }
       }
       if (cmd === 'wait')
@@ -333,7 +423,25 @@ async function main() {
               deliveredAt,
             })),
         }
-      return { jobs: o.mine ? own : jobs, ...summary }
+      // A machine owner's web view can include other members' private files and notes.
+      // Keep the terminal safe to share with the operator's Agent.
+      const queue = o.mine
+        ? own
+        : jobs.map((j) =>
+            j.own
+              ? j
+              : {
+                  own: false,
+                  printerId: j.printerId,
+                  status: j.status,
+                  position: j.position,
+                  durationMin: j.durationMin,
+                  waitMin: j.waitMin,
+                  remainingMin: j.remainingMin,
+                  estimated: j.estimated,
+                },
+          )
+      return { jobs: queue, ...summary }
     }
     case 'models':
       return request('models')
@@ -405,19 +513,43 @@ async function main() {
         note: '等待与打印时长分别估算，实际时间以切片和现场清台进度为准。',
       }
     }
-    case 'cancel':
-      return request('jobs/' + idPath(arg) + '/action', { action: 'cancel' })
+    case 'cancel': {
+      const id = idPath(arg)
+      const { jobs } = await request('jobs')
+      if (!jobs.some((j) => j.id === arg && j.own && j.actions?.includes('cancel')))
+        throw Error('仅能撤销本人可取消的任务，请先查 queue --mine')
+      return request('jobs/' + id + '/action', { action: 'cancel' })
+    }
     case 'chat':
+      if (o.provider !== undefined && !['local', 'codex', 'claude'].includes(o.provider))
+        throw Error('请选择 local、codex 或 claude')
+      if (o.model !== undefined) idPath(o.model)
+      if (o.interactive) return converse(request, o)
       return request('chat', { message: arg, modelId: o.model, provider: o.provider })
     case 'providers':
       return request('chat')
-    case 'notifications':
-      return o.read ? request('notifications/read', {}) : request('notifications')
+    case 'notifications': {
+      if ([o.read, o.unread, o['read-id']].filter((v) => v !== undefined).length > 1)
+        throw Error('已读与筛选选项不能同时使用')
+      if (o.read) return request('notifications/read', {})
+      if (o['read-id'] !== undefined) {
+        const id = Number(o['read-id'])
+        if (!/^[1-9]\d*$/.test(o['read-id']) || !Number.isSafeInteger(id)) throw Error('请指定通知编号')
+        const { notifications } = await request('notifications')
+        const current = notifications.find((n) => n.id === id)
+        if (!current) throw Error('最近的通知中没有该编号')
+        if (!current.read) await request('notifications/read', { id })
+        return { ok: true, id }
+      }
+      const result = await request('notifications')
+      return o.unread ? { ...result, notifications: result.notifications.filter((n) => !n.read) } : result
+    }
   }
 }
 try {
   const value = await main()
-  console.log(typeof value === 'string' ? value : JSON.stringify(value, null, json ? 0 : 2))
+  if (value !== undefined)
+    console.log(typeof value === 'string' ? value : JSON.stringify(value, null, json ? 0 : 2))
 } catch (err) {
   const message =
     err.code === 'EEXIST'

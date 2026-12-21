@@ -1,17 +1,19 @@
 import {
-  AmbientLight,
+  Box3,
+  Box3Helper,
   BufferAttribute,
   BufferGeometry,
-  CircleGeometry,
   Color,
   DirectionalLight,
   DoubleSide,
   GridHelper,
+  HemisphereLight,
   Mesh,
-  MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
+  PlaneGeometry,
   Scene,
+  ShadowMaterial,
   Vector3,
   WebGLRenderer,
 } from 'three'
@@ -52,13 +54,16 @@ export async function mount(el, model, signal, lost) {
   const scene = new Scene()
   let observer,
     controls,
+    frame,
     disposeActive = true
   const dispose = () => {
     if (!disposeActive) return
     disposeActive = false
+    if (frame != null) cancelAnimationFrame(frame)
     observer?.disconnect()
     controls?.dispose()
     scene.traverse((obj) => {
+      obj.shadow?.dispose()
       obj.geometry?.dispose()
       obj.material?.dispose()
     })
@@ -80,8 +85,8 @@ export async function mount(el, model, signal, lost) {
     signal.throwIfAborted()
     const geometry = readGeometry(bytes)
     const material = new MeshStandardMaterial({
-      roughness: 0.68,
-      metalness: 0.05,
+      roughness: 0.56,
+      metalness: 0.025,
       side: DoubleSide,
       flatShading: true,
     })
@@ -97,20 +102,51 @@ export async function mount(el, model, signal, lost) {
     grid.material.transparent = true
     grid.material.opacity = 0.21
     scene.add(grid)
-    const shadow = new Mesh(
-      new CircleGeometry(1, 64),
-      new MeshBasicMaterial({ color: 0x333333, opacity: 0.08, transparent: true }),
-    )
-    shadow.scale.set(Math.max(0.05, dim.x * scale * 0.56), Math.max(0.05, dim.z * scale * 0.56), 1)
-    shadow.rotation.x = -Math.PI / 2
-    shadow.position.y = floor + 0.002
-    scene.add(shadow)
+    // Model coordinates are millimetres. Convert Z-up to Three's Y-up frame.
+    const bounds = new Box3()
+    const envelope = new Box3Helper(bounds, 0x8491a0)
+    envelope.visible = false
+    envelope.material.transparent = true
+    envelope.material.opacity = 0.62
+    scene.add(envelope)
     const camera = new PerspectiveCamera(36, 1, 0.025, 80)
-    const light = new DirectionalLight(0xffffff, 2.5)
-    light.position.set(4, 7, 4)
-    const rim = new DirectionalLight(0xf7faff, 1.9)
-    rim.position.set(-4, 1, -4)
-    scene.add(new AmbientLight(0xffffff, 1.32), light, rim)
+    // Raking light crosses the opening. Keep the side facing +X out of the
+    // key light so the two walls remain legible even without a shadow map.
+    const key = new DirectionalLight(0xfffaf5, 3.05)
+    key.position.set(-1.45, 5, 4.2)
+    const rim = new DirectionalLight(0xe2edff, 0.92)
+    rim.position.set(4, 2, -5)
+    scene.add(new HemisphereLight(0xfffbf5, 0xc8cee0, 1.03), key, rim)
+    // One static 512² depth pass for modest meshes. Orbiting and recoloring
+    // reuse it. Large meshes and the software renderer skip it altogether.
+    let ground
+    if (context && geometry.attributes.position.count <= 360000) {
+      renderer.shadowMap.enabled = true
+      renderer.shadowMap.autoUpdate = false
+      renderer.shadowMap.needsUpdate = true
+      key.castShadow = mesh.castShadow = mesh.receiveShadow = true
+      key.shadow.mapSize.set(512, 512)
+      Object.assign(key.shadow.camera, {
+        left: -1.2,
+        right: 1.2,
+        top: 1.2,
+        bottom: -1.2,
+        near: 4,
+        far: 10,
+      })
+      key.shadow.camera.updateProjectionMatrix()
+      key.shadow.normalBias = 0.006
+      key.shadow.bias = -0.0003
+      key.shadow.radius = 3.5
+      ground = new Mesh(
+        new PlaneGeometry(6, 6),
+        new ShadowMaterial({ color: 0x0b1120, opacity: 0.24, depthWrite: false }),
+      )
+      ground.receiveShadow = true
+      ground.rotation.x = -Math.PI / 2
+      ground.position.y = floor + 0.001
+      scene.add(ground)
+    }
     controls = new OrbitControls(camera, canvas)
     controls.enablePan = false
     controls.minDistance = 0.5
@@ -118,14 +154,30 @@ export async function mount(el, model, signal, lost) {
     controls.maxPolarAngle = Math.PI
     controls.minPolarAngle = 0
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
+    // The software path already coalesces redraws. OrbitControls may emit
+    // several changes before a single frame during a drag or a reset.
+    let initial = true
     const draw = () => {
-      if (disposeActive) renderer.render(scene, camera)
+      if (!disposeActive || initial || frame != null) return
+      if (!context) return renderer.render(scene, camera)
+      frame = requestAnimationFrame(() => {
+        frame = null
+        if (disposeActive) renderer.render(scene, camera)
+      })
     }
-    const reset = () => {
+    const reset = (view) => {
+      const position =
+        view === '俯视'
+          ? [0, 1, 0.0001]
+          : view === '正视'
+            ? [0, 0, 1]
+            : view === '侧视'
+              ? [1, 0, 0]
+              : [1, 1.22, 1.4]
       camera.position
-        .set(1, 0.78, 1.4)
+        .set(...position)
         .normalize()
-        .multiplyScalar(4.2 / Math.min(1, Math.max(0.35, camera.aspect)))
+        .multiplyScalar(3.65 / Math.min(1, Math.max(0.35, camera.aspect)))
       controls.target.set(0, 0, 0)
       controls.update()
       draw()
@@ -145,9 +197,39 @@ export async function mount(el, model, signal, lost) {
     observer.observe(el)
     resize()
     reset()
+    initial = false
+    renderer.render(scene, camera)
     return {
       reset,
       dispose,
+      hasVolume: Boolean(context),
+      plate(volume, percent) {
+        const enabled = Boolean(context && volume && percent > 0)
+        envelope.visible = enabled
+        const [x, y, z] = enabled ? volume : [1, 1, 1]
+        const bedScale = 2 / Math.hypot(x, y, z)
+        const factor = enabled ? (bedScale * percent) / 100 : scale
+        const base = enabled ? (-z * bedScale) / 2 : (-dim.y * scale) / 2
+        const center = base + (dim.y * factor) / 2
+        if (ground) {
+          if (mesh.scale.x !== factor || mesh.position.y !== center) renderer.shadowMap.needsUpdate = true
+          ground.position.y = base - 0.001
+        }
+        mesh.scale.setScalar(factor)
+        mesh.position.y = center
+        grid.position.y = base - 0.002
+        grid.scale.set(enabled ? (x * bedScale) / 5 : 1, 1, enabled ? (y * bedScale) / 5 : 1)
+        if (enabled) {
+          bounds.max.set(x, z, y).multiplyScalar(bedScale / 2)
+          bounds.min.copy(bounds.max).negate()
+          envelope.material.color.set(
+            dim.x * factor > x * bedScale || dim.z * factor > y * bedScale || dim.y * factor > z * bedScale
+              ? 0xf05d2c
+              : 0x8491a0,
+          )
+        }
+        draw()
+      },
       paint(hex) {
         material.color.set(/^#[a-fA-F0-9]{6}$/.test(hex) ? hex : '#ff5428')
         material.color.lerp(new Color(0xdddddd), 0.018)
@@ -155,6 +237,10 @@ export async function mount(el, model, signal, lost) {
       },
       wire(on) {
         material.wireframe = on
+        if (ground) {
+          ground.visible = !on
+          if (!on) renderer.shadowMap.needsUpdate = true
+        }
         draw()
       },
       zoom(factor) {

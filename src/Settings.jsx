@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef, useLayoutEffect } from 'react'
 import {
   Bell,
   UserRound,
@@ -25,6 +25,7 @@ import {
   LoaderCircle,
 } from 'lucide-react'
 import { Button, Input, Spinner } from './ui/coss'
+import { SegmentedControl } from './ui/SegmentedControl'
 import './Settings.css'
 
 const personal = [
@@ -66,7 +67,7 @@ function useAction(notify) {
       setBusy('')
     }
   }
-  return { busy, run, error }
+  return { busy, run, error, clearError: () => setError('') }
 }
 
 function ErrorText({ children }) {
@@ -90,31 +91,61 @@ function Card({ title, children, action, description }) {
     </section>
   )
 }
+// Adapted from coss ui registry/default/hooks/use-copy-to-clipboard.ts (MIT, ui/LICENSE.coss).
+function useCopyToClipboard(notify) {
+  const [isCopied, setIsCopied] = useState(false)
+  const timeoutIdRef = useRef(null)
+  useEffect(() => () => clearTimeout(timeoutIdRef.current), [])
+  async function copyToClipboard(value) {
+    try {
+      await navigator.clipboard.writeText(value)
+      clearTimeout(timeoutIdRef.current)
+      setIsCopied(true)
+      notify('已复制')
+      timeoutIdRef.current = setTimeout(() => setIsCopied(false), 2000)
+    } catch {
+      notify('无法访问剪贴板，请选中文字后复制', 'error')
+    }
+  }
+  return { copyToClipboard, isCopied }
+}
 function CopyButton({ value, notify }) {
-  const [copied, setCopied] = useState(false)
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 2000)
-    return () => clearTimeout(timer)
-  }, [copied])
+  const { copyToClipboard, isCopied } = useCopyToClipboard(notify)
   return (
     <Button
       className="icon-btn"
       type="button"
-      title={copied ? '已复制' : '复制'}
-      aria-label={copied ? '已复制' : '复制'}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value)
-          setCopied(true)
-          notify('已复制')
-        } catch {
-          notify('无法访问剪贴板，请选中文字后复制', 'error')
-        }
-      }}
+      title={isCopied ? '已复制' : '复制'}
+      aria-label={isCopied ? '已复制' : '复制'}
+      onClick={() => copyToClipboard(value)}
     >
-      {copied ? <Check /> : <Copy />}
+      {isCopied ? <Check /> : <Copy />}
     </Button>
+  )
+}
+
+// Based on Beautiful UI components/atoms/Switch.tsx (MIT, ui/LICENSE.beautiful-ui).
+function Switch({ checked, onChange, label, disabled }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className="st-toggle"
+    >
+      <span aria-hidden="true">
+        <i
+          style={{
+            transform: checked ? 'translateX(16px)' : 'translateX(0)',
+            transitionTimingFunction: 'cubic-bezier(0.23, 1, 0.32, 1)',
+          }}
+        />
+      </span>
+      {label}
+    </button>
   )
 }
 function NewPassword() {
@@ -371,14 +402,118 @@ function SignInMethods(props) {
   )
 }
 
+// Adapted from affectUI registry/otp-input/otp-input.tsx (MIT, ui/LICENSE.affect).
+// One native input keeps autofill, paste, validation and screen reader navigation.
+const cleanCode = (text) =>
+  text
+    .normalize('NFKC')
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x660))
+    .replace(/[\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) - 0x6f0))
+    .replace(/[^0-9]/g, '')
+    .slice(0, 6)
+function OtpInput({ busy, error, input, code, change }) {
+  const [idx, setIdx] = useState(0)
+  const boxes = useRef([])
+  const active = Math.min(idx, code.length, 5)
+  const commit = (next, caret) => {
+    change(next)
+    setIdx(Math.max(0, Math.min(caret, next.length, 5)))
+  }
+  const syncSelection = () => {
+    const el = input.current
+    if (el && document.activeElement === el) el.setSelectionRange(active, Math.min(active + 1, code.length))
+  }
+  useLayoutEffect(syncSelection)
+  return (
+    <label className="field">
+      邮箱验证码
+      <span className="st-otp" dir="ltr">
+        {Array.from({ length: 6 }, (_, i) => (
+          <span
+            key={i}
+            ref={(el) => {
+              boxes.current[i] = el
+            }}
+            aria-hidden="true"
+            data-active={active === i || undefined}
+          >
+            {code[i] && <span key={code[i]}>{code[i]}</span>}
+          </span>
+        ))}
+        <input
+          ref={input}
+          type="text"
+          name="code"
+          autoComplete="one-time-code"
+          inputMode="numeric"
+          pattern="[0-9]{6}"
+          required
+          aria-label="六位邮箱验证码"
+          aria-invalid={error || undefined}
+          readOnly={busy}
+          value={code}
+          onFocus={syncSelection}
+          onClick={(e) => {
+            const i = boxes.current.findIndex((b) => b && e.clientX < b.getBoundingClientRect().right + 3)
+            setIdx(i < 0 ? 5 : i)
+            requestAnimationFrame(() => {
+              if (input.current && input.current === document.activeElement)
+                input.current.setSelectionRange(
+                  Math.min(i < 0 ? 5 : i, code.length),
+                  Math.min(i < 0 ? 6 : i + 1, code.length),
+                )
+            })
+          }}
+          onKeyDown={(e) => {
+            const moves = { ArrowLeft: active - 1, ArrowRight: active + 1, Home: 0, End: 5 }
+            if (Object.hasOwn(moves, e.key) && !e.shiftKey && !e.metaKey) {
+              e.preventDefault()
+              commit(code, moves[e.key])
+            }
+          }}
+          onChange={(e) => {
+            const el = e.currentTarget
+            const next = cleanCode(el.value)
+            const caret = cleanCode(el.value.slice(0, el.selectionStart ?? el.value.length)).length
+            if (next === code) {
+              el.value = code
+              syncSelection()
+              return
+            }
+            commit(next, caret)
+          }}
+          onPaste={(e) => {
+            e.preventDefault()
+            if (busy) return
+            const text = cleanCode(e.clipboardData.getData('text'))
+            if (!text) return
+            if (text.length === 6) return commit(text, 5)
+            commit(
+              (code.slice(0, active) + text + code.slice(active + text.length)).slice(0, 6),
+              active + text.length,
+            )
+          }}
+        />
+      </span>
+    </label>
+  )
+}
+
 function Verification({ api, notify, refresh }) {
-  const { run, busy, error } = useAction(notify)
+  const { run, busy, error, clearError } = useAction(notify)
   const [remaining, setRemaining] = useState(0)
+  const [code, setCode] = useState('')
+  const input = useRef(null)
+  const deadline = useRef(0)
+  const counting = remaining > 0
   useEffect(() => {
-    if (!remaining) return
-    const timer = setTimeout(() => setRemaining((n) => n - 1), 1000)
-    return () => clearTimeout(timer)
-  }, [remaining])
+    if (!counting) return
+    const timer = setInterval(
+      () => setRemaining(Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000))),
+      1000,
+    )
+    return () => clearInterval(timer)
+  }, [counting])
   return (
     <form
       className="st-verification"
@@ -395,20 +530,16 @@ function Verification({ api, notify, refresh }) {
         )
       }}
     >
-      <label className="field">
-        邮箱验证码
-        <Input
-          nativeInput
-          type="text"
-          inputMode="numeric"
-          name="code"
-          autoComplete="one-time-code"
-          maxLength={6}
-          pattern="[0-9]{6}"
-          placeholder="6 位数字"
-          required
-        />
-      </label>
+      <OtpInput
+        code={code}
+        change={(next) => {
+          if (next !== code) clearError()
+          setCode(next)
+        }}
+        busy={!!busy}
+        error={!!error}
+        input={input}
+      />
       <Button
         className="btn"
         type="button"
@@ -418,7 +549,10 @@ function Verification({ api, notify, refresh }) {
             const result = await post(api, 'notifications/verify/request')
             if (result.emailVerified) await refresh()
             else {
+              setCode('')
+              deadline.current = Date.now() + 60000
               setRemaining(60)
+              input.current?.focus()
               notify('验证码已发送，10 分钟内有效')
             }
           })
@@ -426,7 +560,7 @@ function Verification({ api, notify, refresh }) {
       >
         {remaining ? remaining + ' 秒后重发' : busy === 'request' ? '发送中…' : '获取验证码'}
       </Button>
-      <Button type="submit" className="btn primary" disabled={!!busy}>
+      <Button type="submit" className="btn primary" disabled={!!busy || code.length !== 6}>
         {busy === 'verify' ? '验证中…' : '验证'}
       </Button>
       <ErrorText>{error}</ErrorText>
@@ -436,13 +570,14 @@ function Verification({ api, notify, refresh }) {
 function Profile(props) {
   const { api, notify, refresh, user, data, onLogout } = props
   const { run, busy, error } = useAction(notify)
+  const [logoutAll, askLogoutAll] = useState(false)
   const [email, setEmail] = useState(user.email || '')
   const [enabled, setEnabled] = useState(user.notify)
   const changed = email.trim() !== (user.email || '')
   const opted = !!email.trim() && enabled
   const dirty = changed || opted !== user.notify
   const status = !data.emailEnabled
-    ? '邮件服务未启用，仍可接收站内通知。'
+    ? '邮件服务尚未启用。可以预留邮箱和接收偏好，启用后需验证邮箱。目前仅发送站内通知。'
     : !user.email
       ? '保存邮箱并验证后，即可接收排队、开打和取件提醒。'
       : !data.emailVerified
@@ -469,6 +604,20 @@ function Profile(props) {
           </div>
         </div>
         <SignInMethods {...props} />
+        <div className="st-between">
+          <p>在其他设备上登录过？</p>
+          <Button className="btn sm" disabled={!!busy} onClick={() => askLogoutAll(true)}>
+            退出所有设备
+          </Button>
+        </div>
+        {logoutAll && (
+          <Confirm
+            item={{ kind: 'logout', row: user }}
+            close={() => askLogoutAll(false)}
+            update={() => onLogout({ all: true })}
+            notify={notify}
+          />
+        )}
       </Card>
       <Card
         title="邮件通知"
@@ -522,18 +671,12 @@ function Profile(props) {
             <p>{email.trim() ? '更新地址后需要重新验证。' : '保存后将解绑当前邮箱并关闭邮件通知。'}</p>
           )}
           <div className="st-between">
-            <label className="st-toggle">
-              <Input
-                nativeInput
-                type="checkbox"
-                role="switch"
-                checked={opted}
-                onChange={(e) => setEnabled(e.target.checked)}
-                disabled={!email.trim()}
-              />
-              <span />
-              接收打印进度邮件
-            </label>
+            <Switch
+              checked={opted}
+              onChange={setEnabled}
+              label={data.emailEnabled ? '接收打印进度邮件' : '启用后接收进度邮件'}
+              disabled={!email.trim() || !!busy}
+            />
             <Button type="submit" className="btn primary" disabled={!dirty || !!busy}>
               {busy === 'save' ? '保存中…' : '保存更改'}
             </Button>
@@ -549,6 +692,7 @@ function Profile(props) {
 }
 function Notifications({ api, notify, data, refresh, open }) {
   const { busy, error, run } = useAction(notify)
+  const [view, setView] = useState('全部')
   const items = data.notifications || []
   const unread = items.filter((item) => !item.read).length
   const mark = (id) =>
@@ -568,6 +712,18 @@ function Notifications({ api, notify, data, refresh, open }) {
       }
     >
       <ErrorText>{error}</ErrorText>
+      {items.length > 0 && (
+        <SegmentedControl label="筛选站内通知" options={['全部', '未读']} value={view} onChange={setView} />
+      )}
+      {items.length > 0 && view === '未读' && !unread && (
+        <div className="st-blank">
+          <CheckCheck />
+          <strong>消息已读完</strong>
+          <Button className="btn sm" onClick={() => setView('全部')}>
+            查看全部
+          </Button>
+        </div>
+      )}
       {items.length === 0 && (
         <div className="st-blank">
           <Inbox />
@@ -575,26 +731,28 @@ function Notifications({ api, notify, data, refresh, open }) {
           <p>任务进入队列或状态变化时，会在这里提醒你。</p>
         </div>
       )}
-      {items.map((item) => (
-        <article className={'st-item st-inbox' + (item.read ? '' : ' fresh')} key={item.id}>
-          <div>
-            <strong>{item.title}</strong>
-            <p>{item.body}</p>
-            <time dateTime={item.createdAt}>{stamp(item.createdAt)}</time>
-          </div>
-          {!item.read && (
-            <Button
-              className="icon-btn"
-              disabled={!!busy}
-              aria-label={'标为已读 ' + item.title}
-              title="标为已读"
-              onClick={() => mark(item.id)}
-            >
-              <Check />
-            </Button>
-          )}
-        </article>
-      ))}
+      {items
+        .filter((item) => view !== '未读' || !item.read)
+        .map((item) => (
+          <article className={'st-item st-inbox' + (item.read ? '' : ' fresh')} key={item.id}>
+            <div>
+              <strong>{item.title}</strong>
+              <p>{item.body}</p>
+              <time dateTime={item.createdAt}>{stamp(item.createdAt)}</time>
+            </div>
+            {!item.read && (
+              <Button
+                className="icon-btn"
+                disabled={!!busy}
+                aria-label={'标为已读 ' + item.title}
+                title="标为已读"
+                onClick={() => mark(item.id)}
+              >
+                <Check />
+              </Button>
+            )}
+          </article>
+        ))}
       <Button type="button" className="btn sm" onClick={() => open('profile')}>
         <Mail />
         管理邮件通知
@@ -758,15 +916,26 @@ function Confirm({ item, close, api, update, notify }) {
   const { kind, row } = item
   const reset = kind === 'reset'
   const revoke = kind === 'revoke'
-  const title = reset ? '重置成员密码' : revoke ? '撤销邀请码' : row.disabled ? '启用成员' : '禁用成员'
+  const logout = kind === 'logout'
+  const title = logout
+    ? '退出所有设备'
+    : reset
+      ? '重置成员密码'
+      : revoke
+        ? '撤销邀请码'
+        : row.disabled
+          ? '启用成员'
+          : '禁用成员'
   const target = revoke ? row.label || '邀请码 #' + row.id : row.username
-  const desc = reset
-    ? '成员的所有登录会话将失效。请通过私密渠道交付新密码，提醒对方登录后修改。'
-    : revoke
-      ? '撤销后该邀请码不能再使用，已注册的成员不受影响。'
-      : row.disabled
-        ? '这位成员将可以使用原账号重新登录。'
-        : '这位成员将立即退出所有设备和 CLI，重新启用后才能登录。'
+  const desc = logout
+    ? '当前浏览器、其他设备和 CLI 均需重新登录。已提交的打印任务会保留。'
+    : reset
+      ? '成员的所有登录会话将失效。请通过私密渠道交付新密码，提醒对方登录后修改。'
+      : revoke
+        ? '撤销后该邀请码不能再使用，已注册的成员不受影响。'
+        : row.disabled
+          ? '这位成员将可以使用原账号重新登录。'
+          : '这位成员将立即退出所有设备和 CLI，重新启用后才能登录。'
   useEffect(() => {
     const el = ref.current
     el.showModal()
@@ -791,6 +960,7 @@ function Confirm({ item, close, api, update, notify }) {
           run(
             'submit',
             async () => {
+              if (logout) return update()
               const result = revoke
                 ? await post(api, 'admin/invites/' + row.id + '/revoke')
                 : await post(
@@ -905,18 +1075,14 @@ function CreateInvite({ api, notify, add, loading }) {
               />
             </label>
           </div>
+          {unlimited && <p role="status">撤销前，任何持有此码的人都能注册。建议仅在可信小组内分享。</p>}
           <div className="st-between">
-            <label className="st-toggle">
-              <Input
-                nativeInput
-                role="switch"
-                type="checkbox"
-                checked={unlimited}
-                onChange={(e) => setUnlimited(e.target.checked)}
-              />
-              <span />
-              不限次数
-            </label>
+            <Switch
+              checked={unlimited}
+              onChange={setUnlimited}
+              label="不限次数"
+              disabled={!!busy || loading}
+            />
             <Button type="submit" className="btn primary" disabled={!!busy || loading}>
               <Plus />
               {busy ? '创建中…' : '创建邀请码'}
@@ -928,7 +1094,11 @@ function CreateInvite({ api, notify, add, loading }) {
     </Card>
   )
 }
+function inviteState(row) {
+  return row.disabled ? '已撤销' : row.limit !== null && row.used >= row.limit ? '已用完' : '可使用'
+}
 function Admin({ tab, api, notify }) {
+  const [state, selectState] = useState('全部')
   const invites = tab === 'invites'
   const [rows, setRows] = useState(null)
   const [pending, setPending] = useState(null)
@@ -954,9 +1124,11 @@ function Admin({ tab, api, notify }) {
       active = false
     }
   }, [api, tab, version])
-  const filtered = (rows || []).filter((r) =>
-    [r.username, r.label, String(r.id)].some((s) => s?.toLowerCase().includes(filter.trim().toLowerCase())),
-  )
+  const filtered = (rows || [])
+    .filter((r) => !invites || state === '全部' || inviteState(r) === state)
+    .filter((r) =>
+      [r.username, r.label, String(r.id)].some((s) => s?.toLowerCase().includes(filter.trim().toLowerCase())),
+    )
   return (
     <>
       {invites && rows && (
@@ -967,6 +1139,7 @@ function Admin({ tab, api, notify }) {
           add={(item) => {
             setRows((items) => [item, ...items])
             search('')
+            selectState('全部')
           }}
         />
       )}
@@ -987,6 +1160,15 @@ function Admin({ tab, api, notify }) {
             载入中…
           </div>
         )}
+        {invites && rows?.length > 0 && (
+          <SegmentedControl
+            label="筛选邀请记录"
+            options={['全部', '可使用', '已用完', '已撤销']}
+            value={state}
+            onChange={selectState}
+            className="st-invite-filter"
+          />
+        )}
         {rows?.length > 0 && (
           <Input
             nativeInput
@@ -997,11 +1179,30 @@ function Admin({ tab, api, notify }) {
             onChange={(e) => search(e.target.value)}
           />
         )}
-        {rows && !filtered.length && <div className="st-blank">{filter ? '没有匹配的记录' : '暂无记录'}</div>}
+        {rows && !filtered.length && (
+          <div className="st-blank">
+            {filter || state !== '全部' ? (
+              <>
+                <span>没有匹配的记录</span>
+                <Button
+                  className="btn sm"
+                  onClick={() => {
+                    search('')
+                    selectState('全部')
+                  }}
+                >
+                  清除筛选
+                </Button>
+              </>
+            ) : (
+              '暂无记录'
+            )}
+          </div>
+        )}
         {filtered.map((row) => {
           if (invites) {
             const exhausted = row.limit !== null && row.used >= row.limit
-            const status = row.disabled ? '已撤销' : exhausted ? '已用完' : '可使用'
+            const status = inviteState(row)
             return (
               <div key={row.id} className="st-item">
                 <div>
@@ -1013,7 +1214,7 @@ function Admin({ tab, api, notify }) {
                   </p>
                 </div>
                 <div className="st-actions">
-                  <span className="st-chip">{status}</span>
+                  <span className={status === '可使用' ? 'st-chip live' : 'st-chip'}>{status}</span>
                   {!row.disabled && !exhausted && (
                     <Button
                       className="btn sm"

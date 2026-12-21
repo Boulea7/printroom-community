@@ -1,6 +1,6 @@
 import { filaments, filamentTiers } from '../src/filaments.mjs'
 import { defaultCatalog } from '../src/catalog.mjs'
-import { fitWarning, materialWarning } from '../src/preview-settings.mjs'
+import { estimate, fitWarning, materialWarning, settingsFrom } from '../src/preview-settings.mjs'
 import { z } from 'zod'
 import { cliAvailable, codexExec } from '../scripts/agent-codex.mjs'
 
@@ -12,8 +12,29 @@ const request = z
     message: z.string().trim().min(1).max(2000),
     provider: z.enum(['local', 'codex', 'claude']).default('local'),
     modelId: z.string().min(1).max(160).optional(),
+    settings: z
+      .object({
+        materialIds: z.array(z.string().min(1).max(160)).max(16),
+        nozzle: z.number().positive(),
+        layerHeight: z.number().min(0.04).max(0.48),
+        copies: z.number().int().min(1).max(100),
+        infill: z.number().min(0).max(100),
+        walls: z.number().int().min(1).max(20),
+        scale: z.number().min(1).max(1000),
+        supports: z.boolean(),
+      })
+      .strict()
+      .partial()
+      .optional(),
     history: z
-      .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().max(4000) }).strict())
+      .array(
+        z
+          .object({
+            role: z.enum(['user', 'assistant']),
+            content: z.string().max(4000),
+          })
+          .strict(),
+      )
       .max(8)
       .default([]),
   })
@@ -61,7 +82,7 @@ const instructions = [
   'printer.connected 为 false 时，队列数字只表示前方工作量，即使为零也绝不能承诺开打，开打时间待机主确认。reference 只作材料参考，不等于库存、设备支持或上盘。仅在实际材料清单中按具体系列和线径精确匹配，无法确认时不自动替换。',
   '只填写与本次请求相关的建议，不确定就填 null 或空数组。materialIds 只选 available 的实际 id。kind 默认 none。',
   '只按用户最新明确建模请求生成草稿。单位 mm。tag 矩形挂孔牌 width depth height hole；box 开口盒 width depth height wall；pad 圆垫 diameter height。',
-  'edit 仅限已选模型，输出 STL，支持 scale 倍数（80% 为 0.8）、rotateX/Y/Z 角度和 faces 目标三角面数。其他需求描述局限，请用户澄清。',
+  'edit 仅限已选模型，输出 STL，支持 width/depth/height 外尺寸（指定一个轴等比缩放，多个轴独立变形，与 scale 互斥），或 scale 倍数（80% 为 0.8）、rotateX/Y/Z 角度和 faces 目标三角面数。其他需求描述局限，请用户澄清。',
 ].join('\n')
 
 const isH3 = (device) => device.id === 'h3c' && device.support === 'h3c'
@@ -95,7 +116,11 @@ function context(ctx, user, model) {
       own: q.jobs
         .filter((j) => j.own && j.position != null)
         .slice(0, 8)
-        .map(({ position, waitMin, status }) => ({ position, waitMin, status })),
+        .map(({ position, waitMin, status }) => ({
+          position,
+          waitMin,
+          status,
+        })),
     },
     inventory: a.connected,
     materials: a.materials
@@ -117,16 +142,45 @@ function context(ctx, user, model) {
       .filter((t) => isH3(device) || !/(H3C|AMS 3H|打印头|打印机)/i.test(t.name + t.category))
       .slice(0, 40)
       .map(({ name, count, verified }) => ({ name, count, verified })),
-    model: model ? { format: model.format, dimensions: model.dimensions, triangles: model.triangles } : null,
+    model: model
+      ? {
+          format: model.format,
+          dimensions: model.dimensions,
+          triangles: model.triangles,
+        }
+      : null,
   }
 }
 
 function parseShape(text) {
   if (/不要.*(?:生成|修改|建模)|只问|先别|能否|可以吗|[?？]/.test(text)) return
+  if (/不(?:用|要|必|许)?(?:再)?(?:改|放大|缩小|缩放|减面|旋转)|别(?:改|旋转|缩放|减面)/.test(text)) return
   const edit = { kind: 'edit' }
+  if (!/(?:生成|创建|设计|做个|做一个|制作|新建)/.test(text)) {
+    const axes = { 宽: 'width', 深: 'depth', 高: 'height' }
+    for (const m of text.matchAll(
+      /(?<!层|壁|线|槽|孔|边|字|墙|底|喷嘴)([宽深高])(?:度)?\s*(?:调|改|设|变|缩放)(?:为|到|成|至)\s*(\d+(?:\.\d+)?)/g,
+    ))
+      edit[axes[m[1]]] = +m[2]
+    if (
+      Object.keys(edit).length > 1 &&
+      /厘米|公分|英寸|cm|inches|倍|(?:宽|深|高)(?:度)?\s*(?:调|改|设|变|缩放)(?:为|到|成|至)\s*[.\d]+\s*%/i.test(
+        text,
+      )
+    )
+      fail(400, '请只用毫米指定目标外尺寸，比例缩放可分开进行。')
+  }
   const scale = text.match(/(?:缩放|放大|缩小|scale)\s*(?:到|为|成)?\s*(\d+(?:\.\d+)?)\s*(%|倍|x)/i)
-  if (scale) edit.scale = Number(scale[1]) / (scale[2] === '%' ? 100 : 1)
-  const faces = text.match(/(?:减面|简化|面数|目标面数)\s*(?:到|为|至)?\s*(\d+)(?![\d.])/)
+  if (scale) {
+    const value = Number(scale[1])
+    const relative = scale[2] === '%' && /^(放大|缩小)\s*\d/.test(scale[0])
+    edit.scale = relative
+      ? 1 + (scale[0].startsWith('缩小') ? -value : value) / 100
+      : value / (scale[2] === '%' ? 100 : 1)
+    if (/^缩小\s*\d/.test(scale[0]) && scale[2] !== '%' && value >= 1)
+      fail(400, '请明确目标比例，例如「缩放到 50%」。')
+  }
+  const faces = text.match(/(?:减面|简化|面数|目标面数)\s*(?:改|调)?(?:到|为|至|成)?\s*(\d+)(?![\d.万千])/)
   if (faces) edit.faces = Number(faces[1])
   for (const m of text.matchAll(
     /(?:绕\s*)?([XYZ])?\s*轴?\s*(?:旋转|转动|rotate)\s*([XYZ])?\s*轴?\s*(-?\d+(?:\.\d+)?)\s*(?:度|°)?/gi,
@@ -144,7 +198,7 @@ function parseShape(text) {
         ? 'pad'
         : null
   if (!kind) return
-  if (/厘米|公分|英寸|\bcm\b|inches/i.test(text)) fail(400, '请把建模尺寸换成毫米（mm）再提交。')
+  if (/厘米|公分|英寸|cm\b|inches/i.test(text)) fail(400, '请把建模尺寸换成毫米（mm）再提交。')
   const spec = { kind }
   const dims = text.match(/(\d+(?:\.\d+)?)\s*[x×*]\s*(\d+(?:\.\d+)?)(?:\s*[x×*]\s*(\d+(?:\.\d+)?))?/i)
   if (dims) {
@@ -213,7 +267,17 @@ function queryScope(text) {
   const popular = !full && /常用|常见|高频|主流|日常|优先|最常|选哪|选一|新手/.test(text)
   const one = !full && /选哪一|选一款|选一种|只选|只买一/.test(text)
   const filter = (f) => both || (!excluded.has(f) && (!families.length || families.includes(f)))
-  return { excluded, families, both, inventory, full, popular, one, filter, positive }
+  return {
+    excluded,
+    families,
+    both,
+    inventory,
+    full,
+    popular,
+    one,
+    filter,
+    positive,
+  }
 }
 function matchReferences(text, c, scope = queryScope(text)) {
   const { excluded, families, inventory, full, popular, filter, positive } = scope
@@ -277,7 +341,17 @@ function matchReferences(text, c, scope = queryScope(text)) {
                   .map((m) => m.color)
                   .join('、')
               : '待验收 ' + matches.map((m) => m.color).join('、')
-    return { family: f.family, material, tier, diameter, use, advice, risk, compatibility, state }
+    return {
+      family: f.family,
+      material,
+      tier,
+      diameter,
+      use,
+      advice,
+      risk,
+      compatibility,
+      state,
+    }
   })
 }
 function guide(rows, scope) {
@@ -323,7 +397,47 @@ function guide(rows, scope) {
   ].join('\n')
 }
 
-function local(text, c) {
+// Interpret historical parameter choices only. Never replay a file operation or an assistant's free text.
+function tweaks(text) {
+  const result = {}
+  text = text.replace(
+    /(?<![一二两三四五六七八九十百])([一二两三四五六七八九十])(?=\s*(?:份|件|个|道墙|层墙|圈墙))/g,
+    (_, n) => String(n === '两' ? 2 : '零一二三四五六七八九十'.indexOf(n)),
+  )
+  const fields = {
+    nozzle: /喷嘴(?:直径)?\s*(?:改为|改成|改到|设为|换成)?\s*(\d+(?:\.\d+)?)/,
+    layerHeight: /层高\s*(?:改为|改成|改到|设为|调到|调成|用)?\s*(\d+(?:\.\d+)?)/,
+    infill:
+      /填充(?:率|密度)?\s*(?:改为|改成|改到|设为|调到|调成)?\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*%\s*填充/,
+    walls: /壁数\s*(?:改为|改成|改到|设为)?\s*(\d+)|(\d+)\s*(?:层墙|道墙|圈墙)/,
+    copies: /(\d+)\s*(?:份|件)|(?:份数|数量|打|改成|做)\s*(?:改成|改为|改到|设为)?\s*(\d+)\s*(?:个|份|件)/,
+  }
+  for (const [k, re] of Object.entries(fields)) {
+    const m = text.match(re)
+    if (m) result[k] = Number(m[1] ?? m[2])
+  }
+  if (/支撑/.test(text) && !/(?:要不要|是否|需要.*吗|[?？]|支撑(?:颜色|耗材|材料|种类|库存))/.test(text))
+    result.supports = !/不要支撑|无支撑|免支撑|不用支撑|关闭支撑|不加支撑|取消支撑|去掉支撑|不需要支撑/.test(
+      text,
+    )
+  if (/结实|耐用|强度/.test(text)) {
+    result.walls ??= 4
+    result.infill ??= 25
+  }
+  if (/精细|摆件/.test(text)) result.layerHeight ??= 0.12
+  return result
+}
+
+function carry(history) {
+  const values = {}
+  for (const { role, content } of history) {
+    if (role !== 'user' || privateStats.test(content) || /[?？]|能否|可以吗/.test(content)) continue
+    Object.assign(values, tweaks(content.normalize('NFKC')))
+  }
+  return values
+}
+
+function local(text, c, base = {}) {
   const { printer: p, queue: q, model, materials } = c
   const settings = {},
     parts = []
@@ -365,12 +479,24 @@ function local(text, c) {
     .filter(
       (f, _, items) => !items.some((other) => other !== f && norm(other.material).includes(norm(f.material))),
     )
+  const lastMaterial =
+    base.materialIds?.length === 1 ? materials.find((m) => m.id === base.materialIds[0]) : null
+  const retainSeries =
+    lastMaterial &&
+    !family &&
+    !scope.families.length &&
+    !scope.excluded.size &&
+    /(?:改|换|调)(?:成|为|到|个|一下)?\s*(?:半透黑|品红|透明|黑|白|灰|银|红|黄|蓝|绿|橙|青|紫|粉|金|棕|咖啡|褐|米色|彩虹)/.test(
+      text,
+    )
+  if (retainSeries) parts.push('沿用原来的 ' + lastMaterial.material + '，如要更换系列，请一并指定。')
   const materialList = materials.filter(
     (m) =>
       c.inventory &&
       m.available &&
       m.grams > 0 &&
       scope.filter(familyOf(m.material)) &&
+      (!retainSeries || (lastMaterial.diameter === m.diameter && lastMaterial.material === m.material)) &&
       (!family || m.material.toLowerCase().includes(family.toLowerCase())) &&
       (!requestedSeries.length ||
         requestedSeries.some((f) => norm(m.material) === norm(f.material) && m.diameter === f.diameter)) &&
@@ -436,7 +562,12 @@ function local(text, c) {
   )
     parts.push('待验收数量仅供预排，需机主确认收货与上盘后才能开打。')
   if (timing.test(text)) {
-    const state = { idle: '空闲', printing: '打印中', paused: '暂停', error: '异常' }[p.state]
+    const state = {
+      idle: '空闲',
+      printing: '打印中',
+      paused: '暂停',
+      error: '异常',
+    }[p.state]
     parts.push(
       (p.connected
         ? '设备' +
@@ -468,7 +599,7 @@ function local(text, c) {
           c.tools.map((t) => t.name + ' × ' + t.count + (t.verified ? '' : '（待核）')).join('、')
         : '暂无已登记工具') + '。拆支撑、修边时戴护目镜，先留余量再一点点修平。',
     )
-  if (/机型|打印机|成型|尺寸|喷嘴|料槽|槽位|线径/.test(text)) {
+  if (/机型|打印机|成型|料槽|槽位|线径/.test(text) || (!spec && /尺寸|喷嘴/.test(text))) {
     parts.push(
       p.brand +
         ' ' +
@@ -490,9 +621,9 @@ function local(text, c) {
     parts.push(
       '调色盘需核对青、品红、黄、半透黑和白五卷及叠色预设。蓝和粉仅按外观匹配青与品红，先做同朝向小样。',
     )
-  if (model) {
+  if (model && !spec) {
     parts.push(
-      '已选 ' +
+      '原稿 ' +
         model.format.toUpperCase() +
         '，' +
         (model.dimensions
@@ -503,50 +634,104 @@ function local(text, c) {
         ' 个三角面。',
     )
   }
+  const changes = tweaks(text)
+  if (/重置参数|恢复默认/.test(text)) Object.assign(changes, { scale: 100, supports: false, materialIds: [] })
+  if (/再加一份|多打一份|再打一份|少打一份|减少一份/.test(text))
+    changes.copies = (base.copies ?? 1) + (/少打一份|减少一份/.test(text) ? -1 : 1)
+  const smaller = /小一点|小一些|小一号/.test(text)
   if (
-    /建议|参数|层高|填充|喷嘴|支撑|精细|结实|强度|快速|省料|外壳|摆件|壁数|打个|打印\s*\d+\s*(?:份|件)/.test(
-      text,
-    ) ||
-    spec ||
-    settings.materialIds?.length
+    !spec &&
+    !/[?？]|不要|先别|能否/.test(text) &&
+    /(?:再|稍微|整体|模型|尺寸|调|变|改|缩|放)?[大小](?:一点|一些|一号)/.test(text)
   ) {
-    const sturdy = /结实|耐用|强度/.test(text)
-    const nozzle = Number(text.match(/喷嘴(?:直径)?\s*(\d+(?:\.\d+)?)/)?.[1] ?? preferredNozzle(p))
-    Object.assign(settings, {
+    if (!model) parts.push('请先选择模型，再调整打印尺寸。')
+    else if (/(?:孔|层高|喷嘴|圆角|厚度|填充|文字|字体|壁厚|间隙)/.test(text))
+      parts.push('局部调整请指定具体数值，不会整体缩放。')
+    else {
+      changes.scale = Number(((base.scale ?? 100) * (smaller ? 0.9 : 1.1)).toFixed(2))
+      if (changes.scale < 1 || changes.scale > 1000) fail(400, '草稿缩放需保持在 1%–1000%。')
+      parts.push(
+        '仅把打印草稿等比' +
+          (smaller ? '缩小' : '放大') +
+          ' 10%，当前为原稿的 ' +
+          changes.scale +
+          '%。未改写模型文件。',
+      )
+    }
+  }
+  const estimateRequested = model && /多久|估时|用时|几分钟|多少时间|多长时间|耗时|试算/.test(text)
+  if (
+    Object.keys(changes).length ||
+    /建议|参数|层高|填充|喷嘴|支撑|快速|省料|外壳|打个/.test(text) ||
+    spec ||
+    settings.materialIds?.length ||
+    estimateRequested
+  ) {
+    const nozzle = changes.nozzle ?? base.nozzle ?? preferredNozzle(p)
+    const defaults = {
       nozzle,
-      layerHeight: Number(
-        text.match(/层高\s*(\d+(?:\.\d+)?)/)?.[1] ??
-          Math.min(nozzle / 2, /精细|摆件/.test(text) ? 0.12 : 0.2),
-      ),
-      infill: Number(text.match(/填充(?:率|密度)?\s*(\d+(?:\.\d+)?)/)?.[1] ?? (sturdy ? 25 : 15)),
-      walls: Number(
-        text
-          .match(/壁数\s*(\d+)|(\d+)\s*(?:层墙|道墙|圈墙)/)
-          ?.slice(1)
-          .find(Boolean) ?? (sturdy ? 4 : 3),
-      ),
-      copies: Number(text.match(/(\d+)\s*(?:份|件)/)?.[1] ?? 1),
-    })
-    if (/支撑/.test(text)) settings.supports = !/不要支撑|无支撑|免支撑|不用支撑|关闭支撑|不加支撑/.test(text)
-    parts.push(
-      '建议从 ' +
-        settings.nozzle +
-        ' mm 喷嘴、' +
-        settings.layerHeight +
-        ' mm 层高、' +
-        settings.walls +
-        ' 道墙、' +
-        settings.infill +
-        '% 填充开始。请在切片预览核对悬空、支撑和总用料。',
+      layerHeight: Math.min(nozzle / 2, 0.2),
+      infill: 15,
+      walls: 3,
+      copies: 1,
+    }
+    const previous = { ...base }
+    if (
+      !base.materialIds?.length ||
+      requested.length ||
+      family ||
+      scope.excluded.size ||
+      scope.families.length ||
+      !c.inventory
     )
+      delete previous.materialIds
+    else if (
+      previous.materialIds.some((id) => !materials.some((m) => m.id === id && m.available && m.grams > 0))
+    ) {
+      delete previous.materialIds
+      parts.push('先前的配色已不可用，请重新选料。')
+    }
+    if (changes.nozzle && previous.layerHeight > nozzle * 0.8) delete previous.layerHeight
+    Object.assign(settings, defaults, previous, changes)
+    if (base.materialIds?.length && !settings.materialIds?.length) settings.materialIds = []
+    if (!spec)
+      parts.push(
+        '建议从 ' +
+          settings.nozzle +
+          ' mm 喷嘴、' +
+          settings.layerHeight +
+          ' mm 层高、' +
+          settings.walls +
+          ' 道墙、' +
+          settings.infill +
+          '% 填充开始。共 ' +
+          settings.copies +
+          ' 份' +
+          (settings.supports == null ? '' : settings.supports ? '，开启支撑' : '，关闭支撑') +
+          '。请在切片预览核对悬空、支撑和总用料。',
+      )
   }
   if (/暂停|取消|开始打印|立刻打印|停止打印|直接打印|加入队列|帮我下单/.test(text))
     parts.push('当前只提供方案和模型草稿。请在提交或队列页确认操作，助手不能控制打印机。')
-  if (!parts.length)
+  if (!parts.length && !spec)
     parts.push(
       '我能查队列、已上盘颜色、库存和打印参数。可以试试「做一个 40×18×2 mm 标签，孔径 4 mm」，或上传模型后说「缩放到 80%，减面到 5000 面」。',
     )
   return { reply: parts.join('\n\n').slice(0, 3600), settings, spec }
+}
+
+function modelSummary(spec, axes) {
+  if (spec.kind !== 'edit') {
+    const shape = { tag: '带孔标签（无字）', pad: '圆垫', box: '开口盒' }[spec.kind]
+    return '已生成' + shape + '的 STL 草稿，未加入队列。'
+  }
+  const edits = []
+  if (spec.rotate?.some(Boolean)) edits.push('旋转')
+  if (spec.faces != null) edits.push('减面')
+  if (axes.length > 1) edits.push('多轴独立调整（比例可能改变）')
+  else if (axes.length) edits.push('等比缩放')
+  else if (spec.scale != null) edits.push('缩放至原稿的 ' + Number((100 * spec.scale).toFixed(3)) + '%')
+  return '已' + (edits.join('、') || '调整模型') + '并另存为 STL 草稿，原稿保留，未加入队列。'
 }
 
 function providerDraft(raw, message) {
@@ -554,7 +739,14 @@ function providerDraft(raw, message) {
     output.parse(raw)
   const settings = {}
   if (materialIds.length) settings.materialIds = materialIds
-  for (const [k, v] of Object.entries({ layerHeight, nozzle, infill, walls, supports, copies }))
+  for (const [k, v] of Object.entries({
+    layerHeight,
+    nozzle,
+    infill,
+    walls,
+    supports,
+    copies,
+  }))
     if (v !== null) settings[k] = k === 'nozzle' ? Number(v) : v
   // Never let a historical turn or a model acting on its own create files.
   if (
@@ -562,7 +754,7 @@ function providerDraft(raw, message) {
     !/(?:创建|设计|生成|修改|建模|调整|制作|做|旋转|缩放|减面|放大|缩小|简化|create|make|rotate|scale|decimate)/i.test(
       message,
     ) ||
-    /不要.*(?:生成|修改|建模)|只问|先别|能否|可以吗|[?？]/.test(message)
+    /不要.*(?:生成|修改|建模|调整|缩放|旋转|减面)|只问|先别|能否|可以吗|[?？]/.test(message)
   )
     return { reply, settings }
   const spec = { kind }
@@ -606,7 +798,10 @@ async function remote(provider, prompt, env, http, useCli) {
   const url = openai ? 'https://api.openai.com/v1/responses' : 'https://api.anthropic.com/v1/messages'
   const headers = openai
     ? { authorization: 'Bearer ' + env.PRINTROOM_OPENAI_API_KEY }
-    : { 'x-api-key': env.PRINTROOM_ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' }
+    : {
+        'x-api-key': env.PRINTROOM_ANTHROPIC_API_KEY,
+        'anthropic-version': '2023-06-01',
+      }
   const body = openai
     ? {
         model: env.PRINTROOM_OPENAI_MODEL || 'gpt-5.3-codex',
@@ -615,7 +810,14 @@ async function remote(provider, prompt, env, http, useCli) {
         tools: [],
         tool_choice: 'none',
         store: false,
-        text: { format: { type: 'json_schema', name: 'print_advice', strict: true, schema } },
+        text: {
+          format: {
+            type: 'json_schema',
+            name: 'print_advice',
+            strict: true,
+            schema,
+          },
+        },
         max_output_tokens: 2400,
         reasoning: { effort: 'low' },
       }
@@ -710,7 +912,10 @@ export default async function register(app, ctx) {
         timing.test(message) &&
         !/(?:生成|新建|修改|做个|做一个|缩放|旋转|减面)/.test(message)
       if (provider === 'local' || queueOnly) {
-        plan = local(message.normalize('NFKC'), c)
+        const base = /重新开始|重置参数|恢复默认|从头来/.test(message)
+          ? {}
+          : (parsed.data.settings ?? carry(history))
+        plan = local(message.normalize('NFKC'), c, base)
       } else {
         consume('online:' + user.id, 30, 86400000)
         consume('online:all', 150, 86400000)
@@ -725,13 +930,21 @@ export default async function register(app, ctx) {
           })
           const value = await remote(provider, prompt, env, http, cli(user) && provider === 'codex')
           plan = providerDraft(value, message)
+          // Keep local-only preset values out of the remote prompt. Carry non-material settings locally.
+          if (parsed.data.settings && (plan.spec || Object.keys(plan.settings).length)) {
+            const { materialIds, ...prior } = parsed.data.settings
+            plan.settings = { ...prior, ...plan.settings }
+          }
         } catch {
           fail(503, '模型未能返回有效建议。请切换到本地助手，或稍后再试。')
         }
       }
       const { settings, spec } = plan
       validateSettings(settings, c.materials, c.printer)
-      const result = { provider: queueOnly ? 'local' : provider, reply: plan.reply }
+      const result = {
+        provider: queueOnly ? 'local' : provider,
+        reply: plan.reply,
+      }
       if (!c.printer.connected && result.provider !== 'local') {
         const advice = result.reply
           .split(/(?<=[。！？!?\n])/)
@@ -743,6 +956,7 @@ export default async function register(app, ctx) {
           )
         result.reply = offline(c.queue) + '\n\n' + advice.join('')
       }
+      let title = ''
       if (spec) {
         if (spec.kind === 'edit' && !model) fail(400, '请先选择一个模型文件再调整几何。')
         if (!ctx.transform) fail(503, '本机尚未启用建模服务。')
@@ -752,22 +966,40 @@ export default async function register(app, ctx) {
             ? await ctx.withMesh(owner, modelId, (path) => ctx.transform(path, spec))
             : await ctx.transform(null, spec)
         result.model = await ctx.saveModel(user, filename, buffer)
-        result.settings = { ...settings, scale: 100 }
-        const desc = { tag: '带孔标签', pad: '圆垫', box: '开口盒', edit: '调整后的 STL' }[spec.kind]
-        result.reply =
-          '已生成' +
-          desc +
-          '草稿，未加入队列。' +
-          (spec.kind === 'tag' ? '当前为无字底牌。' : '') +
-          '\n\n' +
-          result.reply
+        const axes = ['width', 'depth', 'height'].filter((key) => spec[key] != null)
+        result.settings = { ...settings }
+        if (spec.kind !== 'edit' || spec.scale != null || axes.length) result.settings.scale = 100
+        title = modelSummary(spec, axes)
       } else if (Object.keys(settings).length) result.settings = settings
       if (result.settings) {
         const warning = fitWarning(
           result.model ?? model,
-          { nozzle: result.settings.nozzle ?? preferredNozzle(c.printer), scale: 100 },
+          {
+            nozzle: result.settings.nozzle ?? preferredNozzle(c.printer),
+            scale: result.settings.scale ?? 100,
+          },
           c.printer,
         )
+        const draft = result.model ?? model
+        if (result.provider === 'local' && draft?.dimensions?.length === 3 && !warning) {
+          const cfg = settingsFrom(result.settings, c.printer)
+          const size = draft.dimensions.map((x) => Number(((x * cfg.scale) / 100).toFixed(2))).join(' × ')
+          if (!cfg.materialIds.length) cfg.materialIds = ['single']
+          const duration =
+            cfg.copies +
+            ' 份按包围盒粗估 ' +
+            estimate(draft, cfg) +
+            ' 分钟' +
+            (result.settings.materialIds?.length ? '' : '（暂按单色）') +
+            '，不含排队和清台。以切片为准。'
+          const sizeLabel = cfg.scale === 100 ? '单件' : '按 ' + cfg.scale + '% 打印时单件'
+          const summary = sizeLabel + ' ' + size + ' mm，' + duration
+          if (spec) title += '\n' + summary
+          else title = summary
+        } else if (spec && result.provider === 'local') {
+          title += '\n共 ' + result.settings.copies + ' 份，尺寸与耗时待切片核对。'
+        }
+        if (title) result.reply = [title, result.reply].filter(Boolean).join('\n\n').slice(0, 3600)
         result.warning = warning || '参数仅供切片预览，确认尺寸、材料和支撑后再提交。'
       }
       return result

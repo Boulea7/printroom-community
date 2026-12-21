@@ -1,6 +1,6 @@
 # Printroom 的交互与复用决策
 
-第一次来的人通常只有三个问题。手里的模型能不能打，有哪些颜色，什么时候能拿到。首页按这个顺序给出上传入口、机器与材料状态、等待预估。知道想要什么但还没有模型时，从打印助手开始。两条路径共用提交页，最后由机主核对切片和机器。
+第一次来的人通常只有三个问题。手里的模型能不能打，有哪些颜色，什么时候能拿到。首页按这个顺序给出上传入口、机器与材料状态、等待预估。知道想要什么但还没有模型时，从[对话页](../src/Chat.jsx)开始。两条路径共用提交页，最后由机主核对切片和机器。
 
 以下按源码核对。实际设备、发信与在线推理仍取决于站点配置。共享场景见[产品说明](product.md)，运行流程见[队列与交接](queue.md)，实现建议见文末。
 
@@ -21,8 +21,8 @@ MCP 的[资源](https://modelcontextprotocol.io/specification/2025-06-18/server/
 | --- | --- | --- |
 | [Kaze](https://kaze.build/) | 页面标题、短说明、主动作和产品图之间的留白 | 仅作视觉参考 |
 | [Base UI](https://base-ui.com/react/overview/quick-start) · [MIT](https://github.com/mui/base-ui) | 已在登录按钮和队列对话框使用，与现有主题共用焦点、禁用和加载样式 | 继续用同一套组件基础。弹框按 [WAI-ARIA 模式](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/)验证 Tab 循环、Esc 和关闭后归还焦点 |
-| [coss Chat](https://coss.com/ui/docs/chat) · [注册表](https://coss.com/ui/r/chat.json) | 消息区、附件和输入框可以独立组合。若扩展聊天抽屉，先试最小 Chat + Composer | 独立 [cosscom/ui 许可证](https://raw.githubusercontent.com/cosscom/ui/main/LICENSE)为 MIT。线上注册表本次声明 Base UI 1.8 和 Motion 14，还依赖多个组件。整包覆盖前要逐份核对源码版本与授权，避免降级现有组件 |
-| [Beautiful UI](https://www.beautifului.dev/#approval-card) | 参数差异、待确认、过期和执行回执的区分 | 仅借鉴状态呈现。未核实可再分发的独立源码许可 |
+| [coss Chat](https://coss.com/ui/docs/chat) · [注册表](https://coss.com/ui/r/chat.json) | 对话页沿用输入框、发送操作区和状态播报，与 Beautiful UI 的会话组件组合 | 独立 [cosscom/ui 许可证](https://raw.githubusercontent.com/cosscom/ui/main/LICENSE)为 MIT。线上注册表本次声明 Base UI 1.8 和 Motion 14，还依赖多个组件。整包覆盖前要逐份核对源码版本与授权，避免降级现有组件 |
+| [Beautiful UI](https://www.beautifului.dev/#approval-card) | 参数差异、待确认、过期和执行回执的区分 | 直接适配[MIT 组件](https://www.beautifului.dev/license)，覆盖对话、队列、选材、参数、统计和设置。详见[源码与使用位置](components.md) |
 | [assistant-ui Thread](https://www.assistant-ui.com/docs/primitives/thread) · [MIT](https://github.com/assistant-ui/assistant-ui) | 长对话视口、空状态和滚动跟随。需要跨设备历史和分支时再评估接入 | 当前对话沿用站点 API 和 React 状态，避免额外引入一个会话运行时 |
 | [OpenAI ChatKit JS](https://github.com/openai/chatkit-js) · Apache-2.0 | 可选的嵌入式聊天方案，适合已有配套后端的部署方 | 本项目需要离线规则、可切换服务和专用模型操作卡，未捆绑托管客户端。SDK 授权不涵盖其他服务的网页代码与品牌 |
 | [Open WebUI 许可](https://github.com/open-webui/open-webui/blob/main/LICENSE) | 参考自托管会话体验 | 现行许可涉及品牌条件，未复制其前端或资产 |

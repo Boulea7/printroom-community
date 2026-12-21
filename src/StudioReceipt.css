@@ -1,0 +1,64 @@
+.studio-receipt {
+  display: grid;
+  gap: 10px;
+  width: 100%;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+.studio-receipt .studio-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.studio-receipt strong,
+.studio-receipt dd {
+  color: var(--text);
+  font-weight: 600;
+}
+.studio-receipt dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(96px, 100%), 1fr));
+  gap: 12px;
+}
+.studio-receipt label,
+.studio-receipt .studio-warning,
+.studio-receipt .studio-top span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.studio-receipt .studio-warning {
+  color: var(--danger);
+}
+.studio-receipt svg {
+  flex: none;
+}
+.studio-receipt label {
+  cursor: pointer;
+  min-height: 34px;
+}
+.studio-receipt input {
+  accent-color: var(--text);
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.studio-receipt .btn {
+  min-height: 36px;
+  height: auto;
+  white-space: normal;
+}
+.studio-receipt small {
+  font-size: 12px;
+}
+.studio-receipt [role='status']:empty {
+  display: none;
+}

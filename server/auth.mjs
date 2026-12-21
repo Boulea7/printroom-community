@@ -96,7 +96,11 @@ export default async function register(app, ctx) {
       kind TEXT NOT NULL, expires_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS auth_sessions_user ON sessions(user_id);
-    CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON sessions(expires_at)
+    CREATE INDEX IF NOT EXISTS auth_sessions_expiry ON sessions(expires_at);
+    CREATE TABLE IF NOT EXISTS history_namespaces (
+      user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      history_id TEXT NOT NULL UNIQUE
+    )
   `)
   const byId = db.prepare('SELECT * FROM users WHERE id=?')
   const byName = db.prepare('SELECT * FROM users WHERE username=?')
@@ -113,6 +117,21 @@ export default async function register(app, ctx) {
     'SELECT id FROM invites WHERE code_hash=? AND disabled=0 AND (max_uses IS NULL OR used<max_uses)',
   )
   const byInvite = db.prepare('SELECT * FROM invites WHERE id=?')
+  // Scope browser history to one account even if a fresh database reuses its numeric ID.
+  // Only self-service responses include this value, never member lists or job owners.
+  const namespace = db.prepare('SELECT history_id FROM history_namespaces WHERE user_id=?')
+  const createNamespace = db.prepare(
+    'INSERT INTO history_namespaces(user_id,history_id) VALUES(?,?) ON CONFLICT(user_id) DO NOTHING',
+  )
+  function self(user) {
+    if (!user) return null
+    let row = namespace.get(user.id)
+    if (!row) {
+      createNamespace.run(user.id, randomBytes(16).toString('hex'))
+      row = namespace.get(user.id)
+    }
+    return { ...person(user), historyId: row.history_id }
+  }
 
   if (!db.prepare("SELECT 1 FROM users WHERE role='admin'").get()) {
     const name = config.adminUser ?? process.env.PRINTROOM_ADMIN
@@ -144,7 +163,7 @@ export default async function register(app, ctx) {
     addSession.run(digest(token), user.id, cli ? 'cli' : 'web', expiresAt)
     if (cli) return { user: person(user), token, expiresAt }
     reply.setCookie(cookieName, token, { ...cookie(req), ...(remember ? { maxAge: seconds } : {}) })
-    return { user: person(user) }
+    return { user: self(user) }
   }
   app.decorateRequest('user', null)
   app.decorateRequest('authHash', null)
@@ -169,7 +188,7 @@ export default async function register(app, ctx) {
   const limited = (max) => ({ config: { rateLimit: { max, timeWindow: 60_000 } } })
   const privileged = { preHandler: admin, ...limited(30) }
   const idOf = (req) => read(z.coerce.number().int().positive(), req.params.id)
-  app.get('/api/me', async (req) => ({ user: req.user }))
+  app.get('/api/me', async (req) => ({ user: self(req.user) }))
   app.post('/api/login', limited(12), async (req, reply) => {
     const input = read(
       account.extend({ cli: z.boolean().optional(), password: z.string().min(1).max(128) }),
@@ -184,15 +203,24 @@ export default async function register(app, ctx) {
     return signIn(req, reply, fresh, input.remember, input.cli)
   })
   app.post('/api/logout', async (req, reply) => {
-    if (req.authHash) erase.run(req.authHash)
+    const { all } = read(z.strictObject({ all: z.boolean().optional() }), req.body ?? {})
+    if (all) {
+      if (!req.user) fail(401, '登录已过期，请重新登录以退出所有设备')
+      revoke.run(req.user.id)
+    } else if (req.authHash) erase.run(req.authHash)
     reply.clearCookie(cookieName, cookie(req))
     return { ok: true }
   })
   app.post('/api/register', limited(8), async (req, reply) => {
     const data = read(
-      account.extend({ invite: z.string().trim().min(1).max(128), email: email.optional() }),
+      account.extend({
+        invite: z.string().trim().min(1).max(128),
+        email: email.optional(),
+        notify: z.boolean().optional(),
+      }),
       req.body,
     )
+    if (data.notify && !data.email) fail(400, '请先填写通知邮箱')
     const code = digest(data.invite)
     if (!available.get(code)) fail(400, '邀请码无效或次数已用完')
     const encoded = await encode(data.password)
@@ -203,7 +231,8 @@ export default async function register(app, ctx) {
       if (!invite) fail(400, '邀请码无效或次数已用完')
       if (byName.get(data.username)) fail(409, '该用户名已使用')
       db.prepare('UPDATE invites SET used=used+1 WHERE id=?').run(invite.id)
-      const row = insert.run(data.username, encoded, 'member', data.email || null, data.email ? 1 : 0, now())
+      const notify = Number(Boolean(data.email) && data.notify !== false)
+      const row = insert.run(data.username, encoded, 'member', data.email || null, notify, now())
       const result = signIn(req, reply, byId.get(row.lastInsertRowid), data.remember)
       db.exec('COMMIT')
       return result
@@ -232,7 +261,12 @@ export default async function register(app, ctx) {
       replacement = await encode(input.password)
     }
     const fresh = byId.get(previous.id)
-    if (!fresh || fresh.disabled || fresh.password_hash !== previous.password_hash)
+    if (
+      !fresh ||
+      fresh.disabled ||
+      fresh.password_hash !== previous.password_hash ||
+      !current.get(req.authHash, req.headers.authorization ? 'cli' : 'web', now())
+    )
       fail(409, '账号已变化，请重新登录')
     const contact = input.email === undefined ? fresh.email : input.email || null
     if (input.notify && !contact) fail(400, '请先填写通知邮箱')
@@ -252,7 +286,7 @@ export default async function register(app, ctx) {
       throw err
     }
     if (replacement) reply.clearCookie(cookieName, cookie(req))
-    return { user: person(byId.get(fresh.id)), reauthenticate: Boolean(replacement) }
+    return { user: self(byId.get(fresh.id)), reauthenticate: Boolean(replacement) }
   })
   app.get('/api/admin/users', { preHandler: admin }, async () => ({
     users: db
@@ -275,12 +309,10 @@ export default async function register(app, ctx) {
     db.exec('BEGIN IMMEDIATE')
     try {
       const fresh = byId.get(id)
-      if (
-        !fresh ||
-        fresh.role !== 'member' ||
-        !current.get(req.authHash, req.headers.authorization ? 'cli' : 'web', now())
-      )
-        fail(403, '权限已变化')
+      const actor = current.get(req.authHash, req.headers.authorization ? 'cli' : 'web', now())
+      if (!fresh || fresh.role !== 'member' || actor?.role !== 'admin') fail(403, '权限已变化')
+      if (replacement && fresh.password_hash !== target.password_hash)
+        fail(409, '成员密码已更新，请刷新后再确认')
       db.prepare('UPDATE users SET disabled=?,password_hash=? WHERE id=?').run(
         Number(input.disabled ?? fresh.disabled),
         replacement || fresh.password_hash,

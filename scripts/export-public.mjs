@@ -27,11 +27,16 @@ const allow = new Set(
     'cli/.gitignore cli/README.md cli/package.json cli/pack-skill.mjs cli/printroom.mjs cli/client.mjs cli/LICENSE ' +
     'mcp/.gitignore mcp/main.mjs mcp/package.json mcp/package-lock.json mcp/pack.mjs mcp/LICENSE skills/printroom/SKILL.md ' +
     'scripts/printer-gallery.py scripts/reel.py scripts/agent-codex.mjs scripts/blender-worker.py scripts/bundle.mjs scripts/export-public.mjs scripts/h3c-studio.py scripts/printer-snapshot.mjs scripts/printer-studio.mjs ' +
-    'public/mark.svg public/h3c-studio.glb public/h3c-studio.webp public/refill-black.png public/refill-white.png public/spool-black.png public/spool-white.png ' +
+    'docs/preview/chat.webp public/mark.svg public/h3c-studio.glb public/h3c-studio.webp public/refill-black.png public/refill-white.png public/spool-black.png public/spool-white.png ' +
+    'src/chat-history.mjs src/ui/ChatParts.jsx src/ui/ChatParts.css src/ui/SegmentedControl.jsx src/ui/SegmentedControl.css ' +
+    'server/studio-receipt.mjs src/StudioReceipt.jsx src/StudioReceipt.css ' +
+    'src/ui/ModelLibrary.jsx src/ui/ModelLibrary.css ' +
+    'src/ui/LICENSE.beautiful-ui src/ui/LICENSE.affect src/ui/LICENSE.arc ' +
     'src/ui/coss.jsx src/ui/LICENSE.coss src/catalog.mjs src/filaments.mjs src/estimate-cost.mjs src/api.mjs src/base.css src/main.jsx src/preview-canvas.mjs src/preview-model.css src/preview-scene.mjs src/preview-settings.mjs src/guides/QuickPick.jsx src/guides/topics.mjs'
   ).split(' '),
 )
-const names = 'agent app assets auth blender catalog google jobs mail metrics models printer start'.split(' ')
+const names =
+  'agent app assets auth blender catalog google jobs mail metrics models printer start'.split(' ')
 for (const module of names) allow.add('server/' + module + '.mjs')
 for (const component of 'App Auth Chat Guide Home Materials Metrics ModelViewer Printer3D Queue Reel Settings Submit'.split(
   ' ',
@@ -43,7 +48,16 @@ for (const doc of 'architecture operations accounts agent google catalog filamen
   ' ',
 ))
   allow.add('docs/' + doc + '.md')
-for (const suite of [...names, 'cli', 'filaments', 'integration', 'journey', 'export', 'e2e'])
+for (const suite of [
+  ...names,
+  'chat-history',
+  'cli',
+  'filaments',
+  'integration',
+  'journey',
+  'export',
+  'e2e',
+])
   allow.add('tests/' + suite + '.test.mjs')
 allow.add('mcp/tests/stdio.test.mjs')
 for (const printer of 'a1-mini a1 p3c p2s p1s p1p x1 x1e x1c h2d h2d-pro h2s h2c generic a2l x2d'.split(
