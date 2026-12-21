@@ -296,7 +296,12 @@ test('Chat → actual Blender draft → model library → second draft', { skip:
   assert.notEqual(edit.id, draft.id)
   const target = await post({ message: '把宽改到 18 mm', modelId: edit.id })
   assert.deepEqual(target.dimensions.map(Math.round), [18, 40, 2])
-  assert.equal((await app.inject('/api/models')).json().models.length, 3)
+  const box = await post({ message: '做一个桌面收纳盒，80 × 60 × 32 mm，壁厚 2 mm' })
+  assert.deepEqual(box.dimensions.map(Math.round), [80, 60, 32])
+  const enlarged = await post({ message: '等比例放大到宽 100 mm，层高 0.16，做 2 份', modelId: box.id })
+  assert.deepEqual(enlarged.dimensions.map(Math.round), [100, 75, 40])
+  assert.notEqual(enlarged.id, box.id)
+  assert.equal((await app.inject('/api/models')).json().models.length, 5)
 })
 
 test('Anonymous clients cannot view providers, projected inventory or slots', async (t) => {
@@ -637,5 +642,131 @@ test('Local model replies give only the resulting dimensions and leave detailed 
   for (const draft of [first, edit]) {
     assert.match(draft.reply, /不含排队和清台。以切片为准/)
     assert.doesNotMatch(draft.reply, /建议从|喷嘴|层高|填充|已选|STL草稿|\n\n/)
+  }
+})
+
+test('A width-first or action-first request preserves the axis, copies and print parameters', async (t) => {
+  const { post, rendered } = await setup(t)
+  const opts = { modelId: 'm1', settings: { scale: 125, infill: 20 } }
+  const edit = (await post('等比例放大到宽 100 mm，层高 0.16，做 2 份', opts)).json()
+  assert.deepEqual(rendered[0]?.spec, { kind: 'edit', width: 100 })
+  assert.equal(edit.settings.scale, 100)
+  assert.equal(edit.settings.copies, 2)
+  assert.equal(edit.settings.layerHeight, 0.16)
+  assert.equal(edit.settings.infill, 20)
+  for (const [message, params] of [
+    ['把宽改到 100 mm', { width: 100 }],
+    ['等比缩放至宽度为 100 毫米', { width: 100 }],
+    ['把高度等比例缩小到 25.5mm', { height: 25.5 }],
+    ['调整为深 ７５ ｍｍ', { depth: 75 }],
+    ['把模型宽度调整到 98，填充 15%', { width: 98 }],
+    ['放大至 100 mm 宽', { width: 100 }],
+    ['宽改为 120，深调到 70，高设成 30', { width: 120, depth: 70, height: 30 }],
+    ['等比例放大到宽 100 mm，不要支撑', { width: 100 }],
+  ]) {
+    const before = rendered.length
+    const response = await post(message, opts)
+    assert.equal(response.statusCode, 200, message)
+    assert.deepEqual(rendered[before]?.spec, { kind: 'edit', ...params }, message)
+  }
+  assert.equal((await post('等比例放大到宽 100 mm')).statusCode, 400)
+})
+
+test('Questions, negated edits and retracted requests never edit a model', async (t) => {
+  const { post, rendered } = await setup(t)
+  for (const message of [
+    '不要等比例放大到宽 100 mm，层高 0.16',
+    '别把宽度改到100',
+    '暂时不用把模型放大到宽 100 mm',
+    '我不是要等比例放大到宽 100 mm',
+    '我没让你把宽度改到 100',
+    '等比例放大到宽 100 mm，算了不要改',
+    '等比例放大到宽 100 mm 可以吗',
+    '请问等比例放大到宽 100 mm 后多高',
+    '如果等比例放大到宽 100 mm，层高选多少',
+    '能否放大至 100 mm 宽',
+    '把宽度改为 100？',
+  ]) {
+    assert.equal((await post(message, { modelId: 'm1' })).statusCode, 200, message)
+    assert.equal(rendered.length, 0, message)
+  }
+})
+
+test('Only explicit outer dimensions count, never layer height, cavity or line width', async (t) => {
+  const { post, rendered } = await setup(t)
+  for (const message of [
+    '原稿宽度 100 mm，层高改到 0.16',
+    '把线宽改到 0.42 mm',
+    '孔深调整到 10mm',
+    '壁高调整到 25mm',
+    '内宽改到 85',
+    '底层高度调整到 0.2',
+    '支撑高度改到 10',
+    '把填充改为 10%，打印 2 份',
+  ]) {
+    assert.equal((await post(message, { modelId: 'm1' })).statusCode, 200, message)
+    assert.equal(rendered.length, 0, message)
+  }
+})
+
+test('Unsupported units, ambiguous ranges and conflicting targets fail before geometry generation', async (t) => {
+  const { post, rendered } = await setup(t)
+  for (const suffix of [
+    '10 cm',
+    '4 英寸',
+    '10 厘米',
+    '0.1 m',
+    '125%',
+    '2倍',
+    '100–120 mm',
+    '100 mm 到 120 mm',
+    '100.5.5 mm',
+    '100 mm，宽改到 120',
+    '100 mm，深改到 75',
+    '-5mm',
+  ]) {
+    const r = await post('等比例放大到宽 ' + suffix, { modelId: 'm1' })
+    assert.equal(r.statusCode, 400, suffix)
+  }
+  assert.equal(rendered.length, 0)
+})
+
+test('Target sizes pass through existing Blender limits', async (t) => {
+  const { post, ctx } = await setup(t)
+  ctx.transform = transform
+  for (const request of ['放大到宽 331 mm', '缩小到高 0.05 mm', '调整为深 321 mm']) {
+    const response = await post(request, { modelId: 'm1' })
+    assert.equal(response.statusCode, 400, request)
+    assert.match(response.json().message, /范围/)
+  }
+})
+
+test('Preserving print settings or proportions does not cancel an explicit geometry edit', async (t) => {
+  const { post, rendered } = await setup(t)
+  const opts = { modelId: 'm1', settings: { layerHeight: 0.16, copies: 2, infill: 20 } }
+  for (const message of [
+    '把宽改到100 mm，其他打印参数不变',
+    '等比放大到宽100 mm，层高和份数不变',
+    '将模型等比例缩放至宽度 100 mm，比例不变',
+    '层高不变，把宽改到100 mm',
+  ]) {
+    const before = rendered.length
+    const result = (await post(message, opts)).json()
+    assert.deepEqual(rendered[before]?.spec, { kind: 'edit', width: 100 }, message)
+    for (const [key, value] of Object.entries(opts.settings)) assert.equal(result.settings[key], value)
+  }
+  for (const message of ['宽和深分别改到100和75 mm', '宽度、深度分别调整为 100 mm、75 mm']) {
+    const before = rendered.length
+    await post(message, opts)
+    assert.deepEqual(rendered[before]?.spec, { kind: 'edit', width: 100, depth: 75 }, message)
+  }
+  for (const message of [
+    '宽度不变，宽改到100 mm',
+    '等比放大到宽100 mm，宽度保持不变',
+    '别把宽和深分别改到100和75 mm',
+  ]) {
+    const before = rendered.length
+    await post(message, opts)
+    assert.equal(rendered.length, before, message)
   }
 })

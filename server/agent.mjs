@@ -152,26 +152,63 @@ function context(ctx, user, model) {
   }
 }
 
-function parseShape(text) {
-  if (/不要.*(?:生成|修改|建模)|只问|先别|能否|可以吗|[?？]/.test(text)) return
-  if (/不(?:用|要|必|许)?(?:再)?(?:改|放大|缩小|缩放|减面|旋转)|别(?:改|旋转|缩放|减面)/.test(text)) return
-  const edit = { kind: 'edit' }
-  if (!/(?:生成|创建|设计|做个|做一个|制作|新建)/.test(text)) {
-    const axes = { 宽: 'width', 深: 'depth', 高: 'height' }
-    for (const m of text.matchAll(
-      /(?<!层|壁|线|槽|孔|边|字|墙|底|喷嘴)([宽深高])(?:度)?\s*(?:调|改|设|变|缩放)(?:为|到|成|至)\s*(\d+(?:\.\d+)?)/g,
-    ))
-      edit[axes[m[1]]] = +m[2]
-    if (
-      Object.keys(edit).length > 1 &&
-      /厘米|公分|英寸|cm|inches|倍|(?:宽|深|高)(?:度)?\s*(?:调|改|设|变|缩放)(?:为|到|成|至)\s*[.\d]+\s*%/i.test(
-        text,
-      )
+// A mention of dimensions, an example or a question is not a request to create a file.
+function advisoryOnly(text) {
+  return (
+    /只问|只想知道|请问|问一下|先别|能否|可否|是否|能不能|可不可以|怎么|如何|假如|如果|假设|比如|例如|多高|多宽|多深|会不会|[?？]|[吗么呢](?:[。!，,]|$)/.test(
+      text,
+    ) ||
+    /(?:不(?!变)(?:想|用|要|必|许|需要)?|(?<!分)别|勿|没有|并非|无需|禁止|取消)(?!支撑|加支撑)[^,。;!，；！]{0,32}(?:改|调|设为|变为|放大|缩小|缩放|减面|旋转|生成|建模|创建|制作)/.test(
+      text,
+    ) ||
+    /不要.*(?:生成|修改|建模)|不是要|没让|没要求|没说|不用动|(?<!分)别动|算了|先不做/.test(text) ||
+    /(?:^|[,。;]|模型|外?尺寸|原稿|(?<!层|线|孔|壁)[宽深高]度?)\s*(?:仍然|仍|都|保持)?\s*(?:不变|保持原样)/.test(
+      text,
     )
-      fail(400, '请只用毫米指定目标外尺寸，比例缩放可分开进行。')
+  )
+}
+
+function targetAxes(text) {
+  const axes = { 宽: 'width', 深: 'depth', 高: 'height' }
+  const targets = {}
+  // Expand only explicit pairs, then apply the same unit and conflict checks to each target.
+  text = text.replace(
+    /(?<!层|壁|线|槽|孔|边|字|墙|底|喷嘴|挤出|内|腔|支撑|凸台|台阶)([宽深高])度?\s*(?:和|与|、)\s*([宽深高])度?\s*分别(?:改|调|设|调整|设置)(?:为|到|成|至)\s*(\d+(?:\.\d+)?\s*(?:mm|毫米)?)\s*(?:和|与|、|,)\s*(?=\d)/gi,
+    '$1改到$3,$2改到',
+  )
+  // Require an explicit action. Bare dimensions can describe the input model.
+  const patterns = [
+    /(?<!层|壁|线|槽|孔|边|字|墙|底|喷嘴|挤出|内|腔|支撑|凸台|台阶)(?<axis>[宽深高])度?\s*(?:等比例?\s*)?(?:调整|设置|调|改|设|变|缩放|放大|缩小)(?:为|到|成|至)\s*(?<value>[+-]?\d+(?:\.\d+)?)\s*(?:mm|毫米)?/gi,
+    /(?:调整|设置|调|改|设|变|缩放|放大|缩小)(?:为|到|成|至)\s*(?:模型的?)?(?<axis>[宽深高])度?\s*(?:为|到|是|=|:)?\s*(?<value>[+-]?\d+(?:\.\d+)?)\s*(?:mm|毫米)?/gi,
+    /(?:缩放|放大|缩小)(?:为|到|成|至)\s*(?<value>[+-]?\d+(?:\.\d+)?)\s*(?:mm|毫米)\s*(?<axis>[宽深高])度?/gi,
+  ]
+  for (const pattern of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      const axis = axes[match.groups.axis]
+      const value = Number(match.groups.value)
+      const rest = text.slice(match.index + match[0].length).trimStart()
+      if (
+        !Number.isFinite(value) ||
+        value <= 0 ||
+        !/^(?:$|[,、。;!]|并|再|然后|同时|层高|填充|打印|做|支撑|喷嘴|壁数|要|不要)/.test(rest)
+      )
+        fail(400, '请用毫米指定单一的目标外尺寸，例如「等比放大到宽 100 mm」。')
+      if (axis in targets && targets[axis] !== value) fail(400, '同一方向有多个尺寸，请只指定一个目标值。')
+      targets[axis] = value
+    }
   }
+  if (Object.keys(targets).length > 1 && /等比|保持比例|比例不变/.test(text))
+    fail(400, '等比缩放请只指定宽、深或高中的一项。')
+  return targets
+}
+
+function parseShape(text) {
+  if (advisoryOnly(text)) return
+  const edit = { kind: 'edit' }
+  if (!/(?:生成|创建|设计|做个|做一个|制作|新建)/.test(text)) Object.assign(edit, targetAxes(text))
   const scale = text.match(/(?:缩放|放大|缩小|scale)\s*(?:到|为|成)?\s*(\d+(?:\.\d+)?)\s*(%|倍|x)/i)
   if (scale) {
+    if (Object.keys(edit).length > 1) fail(400, '外尺寸和缩放比例只能选一种，请分两次调整。')
     const value = Number(scale[1])
     const relative = scale[2] === '%' && /^(放大|缩小)\s*\d/.test(scale[0])
     edit.scale = relative
@@ -754,7 +791,8 @@ function providerDraft(raw, message) {
     !/(?:创建|设计|生成|修改|建模|调整|制作|做|旋转|缩放|减面|放大|缩小|简化|create|make|rotate|scale|decimate)/i.test(
       message,
     ) ||
-    /不要.*(?:生成|修改|建模|调整|缩放|旋转|减面)|只问|先别|能否|可以吗|[?？]/.test(message)
+    advisoryOnly(message) ||
+    /不要.*(?:调整|缩放|旋转|减面)/.test(message)
   )
     return { reply, settings }
   const spec = { kind }
