@@ -93,7 +93,7 @@ async function setup(t, config = {}) {
     }),
   }
   app.addHook('preHandler', async (req) => {
-    if (!req.headers.anonymous) req.user = { id: 5, role: 'member', email: 'private-email' }
+    if (!req.headers.anonymous) req.user = config.actor ?? { id: 5, role: 'member', email: 'private-email' }
   })
   await register(app, ctx)
   t.after(async () => {
@@ -191,7 +191,7 @@ test('Opt-in providers receive only scoped summaries, no tools or files', async 
       const props = (body.text || body.output_config).format.schema.properties
       const result = Object.fromEntries(Object.keys(props).map((k) => [k, null]))
       Object.assign(result, {
-        reply: '无需等待，可以立即开打。建议试印。',
+        reply: '设备离线。无需等待，可以立即开打。建议试印。设备离线，开打时间待机主确认。',
         materialIds: ['w'],
         layerHeight: 0.2,
         kind: 'pad',
@@ -219,7 +219,7 @@ test('Opt-in providers receive only scoped summaries, no tools or files', async 
       materialIds: ['w'],
       layerHeight: 0.2,
     })
-    assert.match(reply.json().reply, /开打时间待机主确认/)
+    assert.equal(reply.json().reply, '建议试印。\n设备离线，开打时间待机主确认。')
     assert.doesNotMatch(reply.json().reply, /立即开打/)
   }
   assert.equal(rendered.length, 0)
@@ -769,4 +769,214 @@ test('Preserving print settings or proportions does not cancel an explicit geome
     await post(message, opts)
     assert.equal(rendered.length, before, message)
   }
+})
+
+function mockCli(overrides = {}) {
+  const calls = []
+  let available = true
+  const actor = { id: 5, role: 'admin', email: 'private-email' }
+  const agentEnv = { PRINTROOM_CODEX_USE_OWNER_LOGIN: '1', PRINTROOM_CODEX_OWNER_ID: '5', ...overrides }
+  const agentCli = {
+    cliAvailable() {
+      return available
+    },
+    async codexExec(env, prompt, schema) {
+      calls.push({ prompt, schema })
+      return {
+        ...Object.fromEntries(Object.keys(schema.properties).map((k) => [k, null])),
+        reply: '建议试印白色。',
+        materialIds: ['w'],
+        layerHeight: 0.16,
+        kind: 'none',
+      }
+    },
+  }
+  return {
+    actor,
+    agentEnv,
+    agentCli,
+    calls,
+    disable() {
+      available = false
+    },
+  }
+}
+
+test('Only the explicitly bound admin sees owner Codex CLI; default selection is opt-in and backwards compatible', async (t) => {
+  const cli = mockCli()
+  const { app, post } = await setup(t, cli)
+  const get = async () => (await app.inject('/api/chat')).json()
+  assert.deepEqual(await get(), { providers: ['local', 'codex'], codexMode: 'cli', defaultProvider: 'codex' })
+  assert.equal((await post('打印建议')).json().provider, 'local')
+  assert.equal(cli.calls.length, 0)
+  const advice = (await post('给这个模型一些打印建议', { provider: 'codex', modelId: 'm1' })).json()
+  assert.equal(advice.provider, 'codex')
+  assert.equal(advice.codexMode, 'cli')
+  assert.deepEqual(advice.settings, { layerHeight: 0.16, materialIds: ['w'] })
+  assert.equal(cli.calls.length, 1)
+  const { prompt, schema } = cli.calls[0]
+  assert.equal(schema.additionalProperties, false)
+  assert.deepEqual(schema.required.sort(), Object.keys(schema.properties).sort())
+  assert.doesNotMatch(prompt, /private-|m1|ownerId|PRINTROOM_|@/)
+  assert.match(prompt, /H3C/)
+  assert.match(prompt, /PLA Basic/)
+  assert.match(prompt, /\[23,10,7\]/)
+  assert.match(prompt, /"waitMin":45/)
+  for (const [id, role, disabled] of [
+    [6, 'admin', false],
+    [5, 'member', false],
+    [6, 'member', false],
+    [5, 'admin', true],
+  ]) {
+    Object.assign(cli.actor, { id, role, disabled })
+    assert.deepEqual(await get(), { providers: ['local'], codexMode: null, defaultProvider: 'local' })
+    assert.equal((await post('打印建议', { provider: 'codex' })).statusCode, 409)
+  }
+  assert.equal(cli.calls.length, 1)
+})
+
+test('Owner ID is required, canonical, and does not repurpose shared API or dedicated CLI', async (t) => {
+  for (const id of [undefined, '05', '5.0', '5 ', '0', '-1']) {
+    const cli = mockCli({ PRINTROOM_CODEX_OWNER_ID: id })
+    cli.agentCli.cliAvailable = () => {
+      throw Error('must not access an owner profile')
+    }
+    const { app } = await setup(t, cli)
+    assert.deepEqual((await app.inject('/api/chat')).json(), {
+      providers: ['local'],
+      codexMode: null,
+      defaultProvider: 'local',
+    })
+  }
+  const dedicated = mockCli({
+    PRINTROOM_CODEX_USE_OWNER_LOGIN: undefined,
+    PRINTROOM_CODEX_OWNER_ID: undefined,
+  })
+  const { app } = await setup(t, dedicated)
+  assert.deepEqual((await app.inject('/api/chat')).json(), {
+    providers: ['local', 'codex'],
+    codexMode: 'cli',
+    defaultProvider: 'local',
+  })
+  const api = mockCli({ PRINTROOM_OPENAI_API_KEY: 'test-only' })
+  api.actor.role = 'member'
+  const shared = await setup(t, api)
+  assert.deepEqual((await shared.app.inject('/api/chat')).json(), {
+    providers: ['local', 'codex'],
+    codexMode: 'api',
+    defaultProvider: 'local',
+  })
+})
+
+test('Explicit owner mode never uses API on CLI failure; queue status and private stats remain local', async (t) => {
+  const cli = mockCli({ PRINTROOM_OPENAI_API_KEY: 'test-only' })
+  let http = 0
+  const { app, post, ctx } = await setup(t, {
+    ...cli,
+    agentFetch: async () => {
+      http++
+      throw Error('test-only')
+    },
+  })
+  ctx.printer = () => ({ connected: true, state: 'printing', progress: 32, remainingMin: 16 })
+  for (const message of ['设备状态和队列还有多久？', '我的打印成本', '前方工作量有多少？']) {
+    const result = (await post(message, { provider: 'codex' })).json()
+    assert.equal(result.provider, 'local')
+    assert.match(result.localReason, /本机/)
+    assert.equal(result.codexMode, undefined)
+  }
+  assert.equal(cli.calls.length, 0)
+  cli.agentCli.codexExec = async () => {
+    throw Error('private-network-log')
+  }
+  const response = await post('建议一款耗材', { provider: 'codex' })
+  assert.equal(response.statusCode, 503)
+  assert.match(response.json().error, /Codex CLI.*网络.*未自动切换/)
+  assert.doesNotMatch(response.body, /private-network-log/)
+  cli.agentCli.codexExec = async () => ({ reply: 'not a structured result' })
+  assert.match((await post('给一些建议', { provider: 'codex' })).json().error, /结构化/)
+  for (const [code, label] of [
+    ['AUTH', /登录/],
+    ['NETWORK', /网络/],
+    ['TIMEOUT', /超时/],
+    ['INIT', /启动失败/],
+    ['UNAVAILABLE', /暂不可用/],
+  ]) {
+    cli.agentCli.codexExec = async () => {
+      throw Object.assign(Error('do-not-display'), { code })
+    }
+    const problem = await post('打印建议', { provider: 'codex' })
+    assert.equal(problem.statusCode, 503)
+    assert.match(problem.json().error, label)
+    assert.doesNotMatch(problem.body, /do-not-display/)
+  }
+  cli.disable()
+  assert.deepEqual((await app.inject('/api/chat')).json(), {
+    providers: ['local'],
+    codexMode: null,
+    defaultProvider: 'local',
+  })
+  assert.equal((await post('打印建议', { provider: 'codex' })).statusCode, 409)
+  assert.equal(http, 0)
+})
+
+test('Draft confirmation refers to this input and reports the saved dimensions, with no implicit job', async (t) => {
+  const cli = mockCli()
+  const render = cli.agentCli.codexExec
+  cli.agentCli.codexExec = async (...args) => ({
+    ...(await render(...args)),
+    kind: 'edit',
+    scale: 1.5,
+    reply: '请复核实际尺寸。',
+  })
+  const { ctx, post, rendered } = await setup(t, cli)
+  ctx.saveModel = async () => ({ id: 'm3', format: 'stl', dimensions: [34.5, 15, 10.5] })
+  for (const provider of ['local', 'codex']) {
+    const draft = (await post('把这个模型缩放到 150%', { provider, modelId: 'm1' })).json()
+    assert.match(draft.reply, /缩放至本次输入模型的 150%.*原稿保留.*未加入队列。\n单件 34.5 × 15 × 10.5 mm/)
+    assert.equal(draft.settings.scale, 100)
+    if (provider === 'codex') {
+      assert.match(draft.reply, /请复核实际尺寸。\n设备离线，开打时间待机主确认。$/)
+      assert.doesNotMatch(draft.reply, /前方工作量|无法确认实际进度/)
+    }
+    assert.equal(draft.model.id, 'm3')
+    assert.equal(draft.modelOperation, 'edit')
+  }
+  assert.equal(rendered.length, 2)
+})
+
+test('Optional Codex channel pin rejects stale CLI and API selections before sending', async (t) => {
+  const cli = mockCli({ PRINTROOM_OPENAI_API_KEY: 'test-only' })
+  let apiCalls = 0
+  const { post } = await setup(t, {
+    ...cli,
+    agentFetch: async (_, options) => {
+      apiCalls++
+      const props = JSON.parse(options.body).text.format.schema.properties
+      const text = JSON.stringify({
+        ...Object.fromEntries(Object.keys(props).map((k) => [k, null])),
+        reply: '建议先试印。',
+        kind: 'none',
+        materialIds: [],
+      })
+      return {
+        ok: true,
+        json: async () => ({ output: [{ type: 'message', content: [{ type: 'output_text', text }] }] }),
+      }
+    },
+  })
+  const send = (codexMode) => post('请推荐耗材', { provider: 'codex', codexMode })
+  const staleApi = await send('api')
+  assert.equal(staleApi.statusCode, 409)
+  assert.match(staleApi.body, /重新选择/)
+  assert.equal(cli.calls.length, 0)
+  assert.equal((await send('cli')).json().codexMode, 'cli')
+  assert.equal((await send()).json().codexMode, 'cli')
+  cli.actor.role = 'member'
+  assert.equal((await send('cli')).statusCode, 409)
+  assert.equal(apiCalls, 0)
+  assert.equal((await send('api')).json().codexMode, 'api')
+  assert.equal((await send()).json().codexMode, 'api')
+  assert.equal(apiCalls, 2)
+  assert.equal(cli.calls.length, 2)
 })

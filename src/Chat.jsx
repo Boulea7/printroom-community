@@ -27,7 +27,7 @@ SOFTWARE.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from '@assistant-ui/react'
-import { ArrowDown, Box, ChevronDown, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { ArrowDown, X, Box, ChevronDown, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
 import {
   Dialog,
@@ -46,7 +46,8 @@ import History from './chat/History'
 import Composer from './chat/Composer'
 import Thread from './chat/Thread'
 import Toolbar from './chat/Toolbar'
-import { AssistantAvatar } from './ui/ChatParts'
+import { ActionIconGroup } from './chat/AttachmentPromptBar'
+import { AssistantAvatar, PreviewPanel } from './ui/ChatParts'
 import { Uploads, useUploads, uploadModel } from './chat/Uploads'
 import { createDraftBuffer, conversationInput, submissionDraft, resultingModel } from './chat/draft.mjs'
 import './Chat.css'
@@ -218,6 +219,8 @@ function useMessageList(chat) {
     const thread = {
       selectedId,
       staged,
+      dockId: chat.dockId,
+      dockModel: chat.canDock ? (...args) => actions.current.dockModel(...args) : null,
       followUp: (message) => actions.current.append(message),
       useSource: (model) => actions.current.useSource(model),
       current,
@@ -229,7 +232,7 @@ function useMessageList(chat) {
       busy,
       data,
       provider,
-      sources,
+      sources: chat.sources,
       speechReady,
       notify: (...args) => actions.current.notify(...args),
       apply: (entry) => actions.current.apply(entry),
@@ -251,6 +254,9 @@ function useMessageList(chat) {
     speechReady,
     selectedId,
     staged,
+    chat.sources,
+    chat.dockId,
+    chat.canDock,
   ])
 }
 
@@ -467,21 +473,95 @@ function Conversation(props) {
       setInitial((prev) => ({ ...prev, message: '', chatDraft: undefined }))
   }, [])
   const [localModels, setLocalModels] = useState([])
-  const [provider, setProvider] = useState('local')
+  // Only a blank thread inherits the server default. A restored draft owns its channel.
+  const [defaultProvider, setDefaultProvider] = useState('local')
+  const preferenceKey = user.historyId ? 'printroom:local-only:' + user.historyId : null
+  const [preference, setPreference] = useState(() => {
+    try {
+      if (preferenceKey && sessionStorage.getItem(preferenceKey) === '1') return 'local'
+    } catch {
+      /* Storage may be disabled. The page-level choice still applies. */
+    }
+    return null
+  })
+  const [selection, setSelection] = useState(() => {
+    if (initial?.chatDraft?.provider === 'default') return null
+    if (initial?.chatDraft || initial?.message || initial?.draft || initial?.fromSubmit)
+      return initial?.chatDraft?.provider || 'local'
+    if (boot?.messages.length) return preference || boot.messages.at(-1).provider || 'local'
+    return null
+  })
+  const provider = selection ?? preference ?? defaultProvider
+  function setProvider(id) {
+    if (request.current || !providers.includes(id)) return
+    setSelection(id)
+    setPreference(id)
+    try {
+      // Persist only an opt-out, never consent to send text to a remote service.
+      if (preferenceKey) {
+        if (id === 'local') sessionStorage.setItem(preferenceKey, '1')
+        else sessionStorage.removeItem(preferenceKey)
+      }
+    } catch {
+      /* Keep the in-memory preference. */
+    }
+  }
   const [providers, setProviders] = useState([])
   const [providerError, setProviderError] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [refreshingProviders, setRefreshingProviders] = useState(false)
+  const [providerStatus, setProviderStatus] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   // Only the active response mounts ModelViewer, including when a thread is restored.
   const [preview, setPreview] = useState(() => latestPreview(boot?.messages))
+  const [dock, setDock] = useState(null)
+  const [canDock, setCanDock] = useState(false)
+  useLayoutEffect(() => {
+    const query = window.matchMedia(
+      '(min-width: ' + (collapsed ? 1040 : 1240) + 'px) and (min-height: 560px)',
+    )
+    function resize() {
+      setCanDock(query.matches)
+      if (!query.matches) setDock(null)
+    }
+    resize()
+    query.addEventListener('change', resize)
+    return () => query.removeEventListener('change', resize)
+  }, [collapsed])
+  const showInline = useMemo(
+    () => (key) => {
+      setDock(null)
+      setPreview(key)
+    },
+    [],
+  )
+  function closePanel() {
+    const trigger = dock?.trigger
+    setDock(null)
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+    })
+  }
   const [dragging, setDragging] = useState(false)
   const [pending, setPending] = useState(null)
-  const { scrollRef, contentRef, scrollToBottom, stopScroll, isAtBottom, isNearBottom } = useStickToBottom({
+  const {
+    scrollRef,
+    contentRef,
+    scrollToBottom,
+    stopScroll,
+    isAtBottom,
+    isNearBottom,
+    state: scrollState,
+  } = useStickToBottom({
     initial: 'instant',
     resize: 'instant',
   })
   const [codexMode, setCodexMode] = useState(null)
+  const labels = useMemo(
+    () => (codexMode === 'cli' ? { ...sources, codex: '本机 Codex' } : sources),
+    [codexMode],
+  )
 
   const focusAfter = useRef(false)
   const request = useRef(null)
@@ -523,13 +603,34 @@ function Conversation(props) {
         if (!active) return
         const list = result.providers.filter((v) => Object.hasOwn(sources, v))
         if (!list.length) throw Error('无可用助手')
+        if (attempt > 0) {
+          // Refresh capabilities, not consent. Keep the old route for any draft opened during this request.
+          setSelection((current) => {
+            const pinned = current ?? preference ?? defaultProvider
+            if (!list.includes(pinned) || (pinned === 'codex' && result.codexMode !== codexMode)) return ''
+            return pinned
+          })
+          setProviderStatus('已刷新，当前可用 ' + list.length + ' 项')
+        }
         setCodexMode(result.codexMode)
         setProviders(list)
-        setProvider(list.includes('local') ? 'local' : '')
+        setDefaultProvider(
+          result.defaultProvider === 'codex' &&
+            result.codexMode === 'cli' &&
+            user.role === 'admin' &&
+            list.includes('codex')
+            ? 'codex'
+            : 'local',
+        )
         setProviderError(false)
       })
       .catch(() => {
-        if (active) setProviderError(true)
+        if (!active) return
+        if (providers.length) setProviderStatus('刷新失败，已保留原列表。请稍后重试。')
+        else setProviderError(true)
+      })
+      .finally(() => {
+        if (active) setRefreshingProviders(false)
       })
     return () => {
       active = false
@@ -546,15 +647,36 @@ function Conversation(props) {
     void scrollToBottom({ animation: animate ? { damping: 0.8, stiffness: 0.15, mass: 1 } : 'instant' })
     if (event?.detail === 0) scrollRef.current?.focus({ preventScroll: true })
   }
-  // Keep the start of a tall answer visible instead of landing on its parameter table.
+  // Detach before assistant-ui commits the response and its lazy viewer changes height.
+  // Keep a previous manual scroll, otherwise align the new question with the top edge.
   useLayoutEffect(() => {
-    if (pending || !focusAfter.current || !isAtBottom || error) return
+    if (pending || !focusAfter.current || error || (scrollState?.escapedFromLock && !scrollState.isAtBottom))
+      return
     const pane = scrollRef.current
-    const answer = contentRef.current?.lastElementChild
-    if (!pane || !answer || answer.offsetHeight + 32 <= pane.clientHeight) return
+    if (!pane) return
     stopScroll()
-    pane.scrollTop += answer.getBoundingClientRect().top - pane.getBoundingClientRect().top - 20
-  }, [messages, pending, error, isAtBottom, stopScroll, scrollRef, contentRef])
+    let frame,
+      attempts = 0
+    const cancel = () => cancelAnimationFrame(frame)
+    function align() {
+      const question = contentRef.current?.querySelector('[data-turn="' + messages.at(-2)?.key + '"]')
+      if (!question && ++attempts < 5) {
+        frame = requestAnimationFrame(align)
+        return
+      }
+      if (!question) return
+      const distance = question.getBoundingClientRect().top - pane.getBoundingClientRect().top
+      const offset = Math.max(0, question.offsetHeight - pane.clientHeight * 0.45)
+      pane.scrollTop = messages.length === 2 && !offset ? 0 : pane.scrollTop + distance + offset - 16
+    }
+    frame = requestAnimationFrame(align)
+    const events = ['wheel', 'touchstart', 'keydown', 'pointerdown']
+    for (const event of events) pane.addEventListener(event, cancel, { passive: true })
+    return () => {
+      cancel()
+      for (const event of events) pane.removeEventListener(event, cancel)
+    }
+  }, [messages, pending, error, stopScroll, scrollRef, contentRef, scrollState])
   useEffect(() => {
     if (pending) latest()
     if (focusAfter.current && !pending) {
@@ -656,7 +778,11 @@ function Conversation(props) {
       return props.notify('这条对话已不存在。', 'error')
     }
     if (!current || store.get(current)) {
-      drafts.park(current, { file, text, model, unresolved, context, uploads: batch.items }, temporary)
+      drafts.park(
+        current,
+        { file, text, model, unresolved, context, provider, uploads: batch.items },
+        temporary,
+      )
     }
     // Only an explicit recovery can attach a file to a brand-new conversation.
     const savedDraft = recovered || (id && !nextTemporary ? drafts.take(id) : undefined)
@@ -674,8 +800,16 @@ function Conversation(props) {
       ...savedDraft?.context,
       private: savedDraft?.context?.private === true || next?.private === true,
     })
-    setProvider(providers.includes('local') ? 'local' : '')
-    setPreview(latestPreview(next?.messages))
+    setSelection(
+      preference === 'local'
+        ? 'local'
+        : savedDraft
+          ? savedDraft.provider || 'local'
+          : next
+            ? next.messages.at(-1)?.provider || 'local'
+            : null,
+    )
+    showInline(latestPreview(next?.messages))
     setError('')
     setNotice('')
     requestAnimationFrame(() => {
@@ -714,6 +848,10 @@ function Conversation(props) {
     request.current?.abort()
   }
   function retryProvider() {
+    if (request.current || refreshingProviders) return
+    setSelection(provider)
+    setRefreshingProviders(true)
+    setProviderStatus('')
     setProviderError(false)
     setAttempt((n) => n + 1)
   }
@@ -723,6 +861,8 @@ function Conversation(props) {
     if (request.current || original?.role !== 'user') return
     if (original.missingModel) return setError('原附件已不可用。请编辑问题并重新选择模型。')
     if (!providers.includes(channel)) return setError('原助手暂不可用。请编辑问题并选择新的助手。')
+    if (channel === 'codex' && original.codexMode !== codexMode)
+      return setError('Codex 连接方式已变化。请编辑原问题，检查内容并重新选择助手。')
     if (hasFiles) return setError('请先处理输入框中的待上传文件。')
     setRegenerate({ index, original, channel })
   }
@@ -751,6 +891,10 @@ function Conversation(props) {
       const value = event.detail?.text
       if (typeof value !== 'string' || !value.trim()) return
       if (request.current) return props.notify('请等待当前操作结束后再引用。', 'error')
+      const localQuote =
+        event.detail.provider &&
+        (event.detail.provider !== provider || (provider === 'codex' && event.detail.codexMode !== codexMode))
+      if (localQuote) setSelection('local')
       append(
         value
           .trim()
@@ -758,6 +902,7 @@ function Conversation(props) {
           .map((line) => '> ' + line)
           .join('\n') + '\n\n',
       )
+      if (localQuote) setNotice('为保护跨助手引用，已切换到本地规则。')
     }
     function paste(event) {
       if (
@@ -791,8 +936,9 @@ function Conversation(props) {
     setModel(turn.model || null)
     setFile(null)
     setUnresolved(turn.missingModel ? turn.modelId : null)
-    setNotice('已复制到输入框。修改后发送，原消息会保留。')
-    setProvider(providers.includes('local') ? 'local' : '')
+    const localEdit = provider !== turn.provider || (provider === 'codex' && turn.codexMode !== codexMode)
+    setNotice(localEdit ? '已复制到本地规则，原消息会保留。' : '已复制到输入框。修改后发送，原消息会保留。')
+    setSelection(localEdit ? 'local' : turn.provider)
     composer.current?.focus()
   }
   function stage(f) {
@@ -827,8 +973,19 @@ function Conversation(props) {
         storeModel(source)
       }
       setBusy('send')
+      // Older clients stored the requested channel even for questions handled locally.
+      // Exclude those turns, including legacy Codex turns with an unknown CLI/API route.
+      const scoped =
+        channel === 'local'
+          ? messages
+          : messages.map((turn, i) => {
+              const reply = turn.role === 'user' ? messages[i + 1] : turn
+              if (reply?.provider !== channel || (channel === 'codex' && reply.codexMode !== codexMode))
+                return { ...turn, provider: 'local' }
+              return turn
+            })
       const { history, settings } = conversationInput({
-        messages,
+        messages: scoped,
         context,
         source,
         channel,
@@ -838,20 +995,31 @@ function Conversation(props) {
       const result = await api('/api/chat', {
         method: 'POST',
         signal: control.signal,
-        body: { message: content, modelId: source?.id, provider: channel, history, settings },
+        body: {
+          message: content,
+          modelId: source?.id,
+          provider: channel,
+          ...(channel === 'codex' && codexMode && { codexMode }),
+          history,
+          settings,
+        },
       })
       if (control.signal.aborted) throw Error()
       if (result.model) storeModel(result.model, !retryTurn)
+      const route = { provider: result.provider || channel }
+      if (route.provider === 'codex') route.codexMode = result.codexMode || codexMode
       const next = [
         ...messages,
-        { ...turn, model: source },
+        { ...turn, ...route, model: source },
         {
           key: turn.key + 1,
           role: 'assistant',
           content: result.reply,
-          provider: result.provider || channel,
+          ...route,
+          localReason: route.provider === 'local' ? result.localReason : undefined,
           warning: result.warning,
           model: result.model,
+          modelOperation: result.modelOperation,
           sourceModel: source,
           settings: result.settings,
         },
@@ -874,7 +1042,7 @@ function Conversation(props) {
       setError(
         control.signal.aborted
           ? '已停止等待。已生成的模型可在「我的模型」查找。'
-          : err.message || '请求未完成，请重试。',
+          : labels[channel] + ' · ' + (err.message || '请求未完成，请重试。'),
       )
       if (control.signal.aborted && composer.current) Promise.resolve(refresh()).catch(() => {})
     } finally {
@@ -918,15 +1086,24 @@ function Conversation(props) {
     provider,
     setProvider,
     providers,
-    sources,
+    sources: labels,
     codexMode,
     providerError,
+    refreshingProviders,
+    providerStatus,
     retryProvider,
     messages,
     pending,
     busy,
-    preview,
-    setPreview,
+    preview: dock || batch.visible ? null : preview,
+    setPreview: showInline,
+    canDock,
+    dockId: dock?.id,
+    dockModel(id, key, trigger) {
+      if (dock?.id === id) return closePanel()
+      setPreview(key)
+      setDock({ id, trigger })
+    },
     apply,
     edit,
     retry,
@@ -979,6 +1156,7 @@ function Conversation(props) {
     <section
       className="prc-chat bui-theme"
       data-empty={empty}
+      data-docked={!!dock}
       data-collapsed={collapsed}
       ref={rootRef}
       aria-label="打印对话"
@@ -1004,7 +1182,13 @@ function Conversation(props) {
           <section className="prc-main" aria-label={title} data-scrolled={scrolled && !empty}>
             <Toolbar chat={chat} />
             {!empty && (
-              <ThreadPrimitive.Viewport asChild autoScroll={false}>
+              <ThreadPrimitive.Viewport
+                asChild
+                autoScroll={false}
+                scrollToBottomOnRunStart={false}
+                scrollToBottomOnInitialize={false}
+                scrollToBottomOnThreadSwitch={false}
+              >
                 <div
                   className="prc-scroll"
                   ref={scrollRef}
@@ -1080,11 +1264,9 @@ function Conversation(props) {
                   {notice}
                 </p>
               )}
-              {provider && provider !== 'local' && (
-                <p className="prc-warning">
-                  {sources[provider]}
-                  {provider === 'codex' && codexMode === 'cli' ? ' CLI' : ''}{' '}
-                  将收到本条文字、该渠道最近的对话、材料与队列摘要和模型尺寸，不传模型文件。
+              {!providerError && providers.length > 0 && !providers.includes(provider) && (
+                <p role="alert" className="prc-warning">
+                  助手连接已变化，请在顶部选择助手后再发送。
                 </p>
               )}
               {temporary && <p className="prc-status">此对话不记入历史。上传和生成的模型仍保存在模型库。</p>}
@@ -1107,10 +1289,38 @@ function Conversation(props) {
               <Composer chat={chat} />
               {empty && !temporary && !hasFiles && <AgentAsk chat={chat} append={append} />}
             </div>
-            <p className="prc-note">{temporary ? '临时对话' : '请核对模型与打印参数'} · 确认后才加入队列</p>
+            <p
+              className="prc-note"
+              role="status"
+              data-online={provider !== 'local' && providers.includes(provider)}
+            >
+              {provider !== 'local' && providers.includes(provider)
+                ? (provider === 'codex' && codexMode === 'cli'
+                    ? '通过本机 Codex'
+                    : provider === 'codex'
+                      ? '通过 OpenAI API'
+                      : '通过 Anthropic API') + ' 在线处理文字与打印摘要，不发送模型文件。'
+                : '请核对模型与参数，确认提交后才会排队。'}
+            </p>
           </section>
         </ThreadPrimitive.Root>
       </RuntimeProvider>
+      {dock && canDock && (
+        <PreviewPanel
+          id={dock.id}
+          messages={messages}
+          volume={data.catalog?.active?.volume}
+          paused={batch.visible}
+          onChange={(id) => setDock({ ...dock, id })}
+          onClose={closePanel}
+          actions={
+            <ActionIconGroup
+              variant="borderless"
+              items={[{ icon: X, key: 'close', label: '关闭右侧预览', onClick: closePanel }]}
+            />
+          }
+        />
+      )}
       <History chat={chat} />
       <Dialog open={recovering} onOpenChange={setRecovering}>
         <DialogPopup className="overflow-y-auto overscroll-contain">
@@ -1134,7 +1344,7 @@ function Conversation(props) {
         </DialogPopup>
       </Dialog>
       {dragging && !batch.visible && <div className="prc-drop">松开以添加模型 · STL、OBJ、3MF</div>}
-      {batch.visible && <Uploads batch={batch} previous={model} clearPreview={() => setPreview(null)} />}
+      {batch.visible && <Uploads batch={batch} previous={model} clearPreview={() => showInline(null)} />}
       <Dialog
         open={!!replace || !!regenerate}
         onOpenChange={(open) => {
@@ -1151,8 +1361,11 @@ function Conversation(props) {
               {replace
                 ? '将替换未发送的文字和待上传文件，已入库的模型不受影响。'
                 : '向 ' +
-                  (sources[regenerate?.channel] || '原助手') +
-                  ' 发送原问题、原模型尺寸和此前最多 8 条同一助手的消息。新回复会添加到对话末尾。'}
+                  (labels[regenerate?.channel] || '原助手') +
+                  ' 发送原问题、模型尺寸和此前最多 8 条同一助手的消息。' +
+                  (regenerate?.channel === 'codex' && codexMode === 'cli'
+                    ? '文字交由官方 Codex 处理，不传模型文件。'
+                    : '新回复会添加到对话末尾。')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

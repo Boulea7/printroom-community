@@ -51,6 +51,7 @@ import {
   Paperclip,
   CornerDownRight,
   GitBranch,
+  Ellipsis,
   Pencil,
   RefreshCwIcon,
   Volume2,
@@ -59,6 +60,7 @@ import {
 import { UserBubble } from '../upstream/beautiful/Chat'
 import { Button } from '../upstream/coss/ui/button'
 import { Card } from '../upstream/coss/ui/card'
+import { Menu, MenuTrigger, MenuItem, MenuPopup } from '../upstream/coss/ui/menu'
 import { cn } from '../upstream/coss/lib/utils'
 import {
   DraftCard,
@@ -426,10 +428,10 @@ const defaultComponents = memoizeMarkdownComponents({
 })
 
 // One listener per thread. Quotes stay within a single visible message body.
-function quoteText(text) {
+function quoteText(text, provider, codexMode) {
   if (!text) return
   window.getSelection()?.removeAllRanges()
-  window.dispatchEvent(new CustomEvent('printroom:quote', { detail: { text } }))
+  window.dispatchEvent(new CustomEvent('printroom:quote', { detail: { text, provider, codexMode } }))
 }
 function QuoteSelection() {
   const [quote, setQuote] = useState(null)
@@ -450,7 +452,8 @@ function QuoteSelection() {
         const rect = range.getBoundingClientRect()
         const left = Math.max(70, Math.min(window.innerWidth - 70, rect.left + rect.width / 2))
         const top = rect.top > 64 ? rect.top - 48 : Math.min(window.innerHeight - 50, rect.bottom + 8)
-        setQuote({ text, left, top })
+        const origin = el.closest('.pt-message')?.dataset
+        setQuote({ text, left, top, provider: origin?.provider || 'local', codexMode: origin?.codexMode })
       })
     }
     const escape = (e) => {
@@ -477,7 +480,7 @@ function QuoteSelection() {
         style={{ left: quote.left, top: quote.top }}
         onMouseDown={(e) => e.preventDefault()}
         onClick={() => {
-          quoteText(quote.text)
+          quoteText(quote.text, quote.provider, quote.codexMode)
           setQuote(null)
         }}
       >
@@ -667,37 +670,59 @@ function MessageActions({ entry, index }) {
         </TooltipIconButton>
       ) : (
         <>
-          {entry.content && (
-            <TooltipIconButton tooltip="引用回复" disabled={busy} onClick={() => quoteText(entry.content)}>
-              <TextQuote />
-            </TooltipIconButton>
-          )}
           {chat.messages[index - 1]?.role === 'user' && (
             <TooltipIconButton tooltip="重新生成" disabled={busy} onClick={() => chat.retry(index)}>
               <RefreshCwIcon />
             </TooltipIconButton>
           )}
-          {chat.speechReady &&
-            speakable &&
-            entry.content &&
-            (speaking ? (
-              <ActionBarPrimitive.StopSpeaking asChild>
-                <TooltipIconButton tooltip="停止朗读">
-                  <Square />
-                </TooltipIconButton>
-              </ActionBarPrimitive.StopSpeaking>
-            ) : (
-              <ActionBarPrimitive.Speak asChild>
-                <TooltipIconButton tooltip="朗读回复">
-                  <Volume2 />
-                </TooltipIconButton>
-              </ActionBarPrimitive.Speak>
-            ))}
-          {!chat.temporary && chat.current && (
-            <TooltipIconButton tooltip="从这里创建分支" disabled={busy} onClick={() => chat.fork(index)}>
-              <GitBranch />
-            </TooltipIconButton>
+          {speaking && (
+            <ActionBarPrimitive.StopSpeaking asChild>
+              <TooltipIconButton tooltip="停止朗读">
+                <Square />
+              </TooltipIconButton>
+            </ActionBarPrimitive.StopSpeaking>
           )}
+          {/* Lobe UI src/ActionIconGroup/ActionIconGroup.tsx · MIT. Keep secondary actions behind one trigger. */}
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="aui-button-icon"
+                  aria-label="更多回复操作"
+                  title="更多回复操作"
+                />
+              }
+            >
+              <Ellipsis />
+            </MenuTrigger>
+            <MenuPopup align="start" className="bui-theme ctb-menu pt-more">
+              {entry.content && (
+                <MenuItem
+                  disabled={busy}
+                  onClick={() => quoteText(entry.content, entry.provider, entry.codexMode)}
+                >
+                  <TextQuote />
+                  引用回复
+                </MenuItem>
+              )}
+              {chat.speechReady && speakable && entry.content && !speaking && (
+                <ActionBarPrimitive.Speak asChild>
+                  <MenuItem>
+                    <Volume2 />
+                    朗读回复
+                  </MenuItem>
+                </ActionBarPrimitive.Speak>
+              )}
+              {!chat.temporary && chat.current && (
+                <MenuItem disabled={busy} onClick={() => chat.fork(index)}>
+                  <GitBranch />
+                  从这里创建分支
+                </MenuItem>
+              )}
+            </MenuPopup>
+          </Menu>
           <ReplySources entry={entry} />
         </>
       )}
@@ -724,7 +749,15 @@ function ChatItem({ placement = 'left', variant = 'bubble', avatarSize = 34, chi
 
 function UserMessage({ entry, index, pending }) {
   return (
-    <ChatItem placement="right" className="pt-question" data-role="user" aria-label="我的问题">
+    <ChatItem
+      placement="right"
+      className="pt-question"
+      data-turn={entry.key}
+      data-provider={entry.provider}
+      data-codex-mode={entry.codexMode}
+      data-role="user"
+      aria-label="我的问题"
+    >
       <UserBubble>
         {(entry.model || entry.missingModel) && (
           <span className="pt-file">
@@ -803,19 +836,68 @@ function Suggestions({ entry, index }) {
   return <FollowUp items={suggestions} onFollowUp={chat.followUp} />
 }
 
-function AssistantMessage({ entry, index }) {
-  const { apply, preview, setPreview, busy, data, sources } = useContext(ChatContext)
+// Lobe UI src/chat/ChatItem/components/Title.tsx · MIT. Name each actual route, not the currently selected one.
+function MessageTitle({ entry, sources }) {
+  const name =
+    entry.provider === 'codex'
+      ? entry.codexMode === 'cli'
+        ? '本机 Codex'
+        : entry.codexMode === 'api'
+          ? 'Codex API'
+          : 'Codex'
+      : sources?.[entry.provider] || entry.provider || '打印助手'
   return (
-    <ChatItem variant="docs" className="pt-answer" data-role="assistant" aria-label="助手回复">
+    <div className="pt-provider">
+      <span>{name}</span>
+      {entry.localReason && <span className="pt-route">{entry.localReason}</span>}
+    </div>
+  )
+}
+
+// Only inspect earlier turns. The active composer and later edits cannot change a reply's origin.
+function inputLabel(entry, messages, index) {
+  const inputId = entry.sourceModel?.id || entry.sourceModelId
+  if (!inputId) return null
+  let usedAsInput = false
+  let lastOutput
+  for (let i = index - 1; i >= 0; i--) {
+    const turn = messages[i]
+    if (turn.role !== 'assistant') continue
+    const out = turn.model?.id || turn.modelId
+    const source = turn.sourceModel?.id || turn.sourceModelId
+    if (out && out !== source) {
+      lastOutput ??= out
+      if (out === inputId) return lastOutput === inputId ? '上次结果' : '历史结果'
+      if (source === inputId) usedAsInput = true
+    }
+  }
+  return usedAsInput ? '原件' : '输入'
+}
+
+function AssistantMessage({ entry, index }) {
+  const { apply, preview, setPreview, busy, data, sources, messages, dockId, dockModel } =
+    useContext(ChatContext)
+  return (
+    <ChatItem
+      variant="docs"
+      className="pt-answer"
+      data-provider={entry.provider}
+      data-codex-mode={entry.codexMode}
+      data-role="assistant"
+      aria-label="助手回复"
+    >
       <div className="pt-agent">
         <span className="pt-agent-mark" aria-hidden="true">
           <AssistantAvatar provider={entry.provider} size={34} state="idle" />
         </span>
-        <span className="pt-provider">{sources?.[entry.provider] || entry.provider || '打印助手'}</span>
+        <MessageTitle entry={entry} sources={sources} />
       </div>
       <div className="pt-response">
         <MessageBoxChat output={entry.content} />
         <DraftCard
+          inputLabel={inputLabel(entry, messages, index)}
+          dockId={dockId}
+          dockModel={dockModel}
           volume={data.catalog?.active?.volume}
           entry={entry}
           materials={data.materials || []}

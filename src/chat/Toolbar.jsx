@@ -237,10 +237,10 @@ function SharePreview({ messages, temporary }) {
 }
 
 function assistantDetail(id, codexMode) {
-  if (id === 'local') return '按本地规则查询、建模和调整参数'
+  if (id === 'local') return '规则查询、建模和调参，文字留在工作台'
   if (id === 'codex')
     return codexMode === 'cli'
-      ? '通过机主配置的 Codex CLI 处理'
+      ? '本机 CLI 调用官方 Codex，文字和摘要联网处理'
       : codexMode === 'api'
         ? '通过 OpenAI API 处理'
         : '通过机主启用的 Codex 处理'
@@ -342,6 +342,7 @@ function Rows({ children }) {
 }
 function AssistantMenu({ chat, open, setOpen, info }) {
   const { provider, providers, sources, setProvider, providerError, retryProvider, busy, codexMode } = chat
+  const { refreshingProviders, providerStatus } = chat
   const selected = !providerError && providers.includes(provider) ? provider : ''
   const label = providerError
     ? '连接失败'
@@ -362,19 +363,22 @@ function AssistantMenu({ chat, open, setOpen, info }) {
           />
         }
       >
+        {selected && <ProviderSymbol id={selected} codexMode={codexMode} />}
         <span>{label}</span>
         <ChevronDown size={16} />
       </MenuTrigger>
       <MenuPopup align="start" className="bui-theme ctb-menu ctb-assistants" sideOffset={6}>
         <Rows>
           <div className="ctb-heading" role="status">
-            {providerError
-              ? '暂时无法读取助手'
-              : busy
-                ? '当前请求完成后可以切换'
-                : active.length
-                  ? '选择助手'
-                  : '正在获取助手…'}
+            {refreshingProviders
+              ? '正在刷新助手列表…'
+              : providerError
+                ? '暂时无法读取助手'
+                : busy
+                  ? '当前请求完成后可以切换'
+                  : active.length
+                    ? providerStatus || '选择助手'
+                    : '正在获取助手…'}
           </div>
           <MenuRadioGroup
             value={selected}
@@ -398,14 +402,16 @@ function AssistantMenu({ chat, open, setOpen, info }) {
               </MenuRadioItem>
             ))}
           </MenuRadioGroup>
-          {active.length === 1 && <p className="ctb-hint">机主当前仅为此账号启用这一项。</p>}
-          {providerError && (
-            <MenuItem onClick={retryProvider} disabled={!!busy}>
-              <RefreshCw />
-              重新连接助手
-            </MenuItem>
-          )}
           <hr />
+          <MenuItem
+            closeOnClick={false}
+            onClick={retryProvider}
+            disabled={!!busy || refreshingProviders || (!active.length && !providerError)}
+            aria-busy={!!refreshingProviders}
+          >
+            <RefreshCw aria-hidden="true" />
+            刷新助手列表
+          </MenuItem>
           <MenuItem onClick={info}>
             <Info />
             关于打印助手
@@ -647,7 +653,7 @@ export default function Toolbar({ chat }) {
           </>
         }
       >
-        {!mobile && !empty && current && !temporary && (
+        {!mobile && chat.collapsed && !empty && current && !temporary && (
           <span className="ctb-title" title={title}>
             <bdi>{title}</bdi>
           </span>

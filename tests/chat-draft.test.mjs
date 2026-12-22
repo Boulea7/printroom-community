@@ -133,3 +133,23 @@ test('regeneration of A never switches the active model or the saved thread away
     assert.equal(resultingModel({ source: a, generated }), generated || a)
   }
 })
+
+test('restored null references keep unbound conversation history scoped to its own assistant', () => {
+  const noFile = { model: null, modelId: null, sourceModel: null, sourceModelId: null }
+  const messages = [
+    { ...noFile, role: 'user', content: 'local only', provider: 'local' },
+    { ...noFile, role: 'assistant', content: 'local draft', provider: 'local', settings: { copies: 3 } },
+    { ...noFile, role: 'user', content: 'remote only', provider: 'codex' },
+    { ...noFile, role: 'user', content: 'missing file', provider: 'local', sourceModelId: 'gone' },
+  ]
+  const input = (channel, source) => conversationInput({ messages, context: {}, channel, source })
+  assert.deepEqual(input('local', null), {
+    history: [
+      { role: 'user', content: 'local only' },
+      { role: 'assistant', content: 'local draft' },
+    ],
+    settings: { copies: 3 },
+  })
+  assert.deepEqual(input('codex').history, [{ role: 'user', content: 'remote only' }])
+  assert.deepEqual(input('local', a), { history: [], settings: {} })
+})

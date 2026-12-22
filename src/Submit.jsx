@@ -677,9 +677,7 @@ function FileArea({
               </Button>
             </div>
           )}
-          <p className="ps-caption">
-            {!swatch && '橙色仅用于预览。'}旋转只改变视角，实际摆放和分色以切片为准。
-          </p>
+          <p className="ps-caption">{!swatch && '未选材料，橙色为示意色。'}旋转只改变视角。</p>
         </>
       )}
       {fileError && (
@@ -688,29 +686,29 @@ function FileArea({
           {fileError}
         </p>
       )}
-      {(models.length > 0 || fileError) && (
-        <div className="ps-library">
-          {models.length > 0 && (
-            <Select
-              items={entries}
-              value={model?.id || null}
-              onValueChange={(id) => choose(models.find((m) => m.id === id) || null)}
-              disabled={uploading}
-            >
-              <SelectTrigger aria-label="从我的模型中选择">
-                <SelectValue placeholder="选择已上传的模型" />
-              </SelectTrigger>
-              <SelectPopup alignItemWithTrigger={false}>
-                {models.map((m) => (
-                  <SelectItem key={m.id} value={m.id}>
-                    <span className="ps-model-option">
-                      {m.name} · {size(m.size)} · {m.id.slice(0, 6)}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          )}
+      <div className="ps-library">
+        {models.length > 0 && (
+          <Select
+            items={entries}
+            value={model?.id || null}
+            onValueChange={(id) => choose(models.find((m) => m.id === id) || null)}
+            disabled={uploading}
+          >
+            <SelectTrigger aria-label="从我的模型中选择">
+              <SelectValue placeholder="选择已上传的模型" />
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false}>
+              {models.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  <span className="ps-model-option">
+                    {m.name} · {size(m.size)} · {m.id.slice(0, 6)}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+        )}
+        {(models.length > 0 || fileError) && (
           <Dialog>
             <DialogTrigger render={<Button variant="ghost" disabled={uploading} />}>
               <Library />
@@ -727,13 +725,23 @@ function FileArea({
               </DialogFooter>
             </DialogPopup>
           </Dialog>
-        </div>
-      )}
-      <Button className="ps-chat" size="lg" variant="outline" disabled={uploading || replace} onClick={chat}>
-        <MessageCircle />
-        {model ? '带着模型和参数去对话' : '描述想打印的东西'}
-        <ArrowRight />
-      </Button>
+        )}
+        <Button
+          className="ps-chat"
+          aria-label={model ? '带着模型和参数去对话' : '描述想打印的东西'}
+          size="lg"
+          variant="outline"
+          disabled={uploading || replace}
+          onClick={chat}
+        >
+          <MessageCircle />
+          <span className={model ? 'ps-chat-long' : ''}>
+            {model ? '带着模型和参数去对话' : '描述想打印的东西'}
+          </span>
+          {model && <span className="ps-chat-short">去对话</span>}
+          <ArrowRight />
+        </Button>
+      </div>
     </div>
   )
 }
@@ -745,6 +753,8 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
   const ordered = [...list].sort((a, b) => Boolean(b.loaded?.length) - Boolean(a.loaded?.length))
   const groupNames = [...new Set(ordered.map((m) => m.material))]
   const first = selected[0]
+  const compact = list.length <= 3
+  const showNames = compact || expanded
   return (
     <div className="ps-materials">
       <div className="ps-head">
@@ -774,70 +784,74 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
         </div>
       ) : (
         <>
-          {groupNames.map((name) => (
-            <div className="ps-chips" key={name}>
-              <span>{name}</span>
-              <div>
-                {ordered
-                  .filter((m) => m.material === name)
-                  .map((m) => {
-                    const title = [
-                      m.brand,
-                      label(m),
-                      mass(m.grams),
-                      m.loaded?.length ? '已上机 ' + m.loaded.join('、') + ' 号' : '库存',
-                      !m.verified ? '待验收' : '',
-                      !fits(m) ? '线径不匹配' : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')
-                    return (
-                      <Tooltip key={m.id}>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={title}
-                              aria-pressed={ids.includes(m.id)}
-                              disabled={disabled(m)}
-                              onClick={() => toggle(m.id)}
-                            />
-                          }
-                        >
-                          <i className="ps-dot" style={{ backgroundColor: m.hex }} />
-                          {ids.includes(m.id) && <b>{ids.indexOf(m.id) + 1}</b>}
-                          {!!m.loaded?.length && <em />}
-                        </TooltipTrigger>
-                        <TooltipPopup>{title}</TooltipPopup>
-                      </Tooltip>
-                    )
-                  })}
+          {!compact && (
+            <>
+              {groupNames.map((name) => (
+                <div className="ps-chips" key={name}>
+                  <span>{name}</span>
+                  <div>
+                    {ordered
+                      .filter((m) => m.material === name)
+                      .map((m) => {
+                        const title = [
+                          m.brand,
+                          label(m),
+                          mass(m.grams),
+                          m.loaded?.length ? '已上机 ' + m.loaded.join('、') + ' 号' : '库存',
+                          !m.verified ? '待验收' : '',
+                          !fits(m) ? '线径不匹配' : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                        return (
+                          <Tooltip key={m.id}>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={title}
+                                  aria-pressed={ids.includes(m.id)}
+                                  disabled={disabled(m)}
+                                  onClick={() => toggle(m.id)}
+                                />
+                              }
+                            >
+                              <i className="ps-dot" style={{ backgroundColor: m.hex }} />
+                              {ids.includes(m.id) && <b>{ids.indexOf(m.id) + 1}</b>}
+                              {!!m.loaded?.length && <em />}
+                            </TooltipTrigger>
+                            <TooltipPopup>{title}</TooltipPopup>
+                          </Tooltip>
+                        )
+                      })}
+                  </div>
+                </div>
+              ))}
+              <div className="ps-head">
+                <span className="ps-caption">
+                  {list.some((m) => m.loaded?.length)
+                    ? '可多选 · 绿点表示实机已上盘'
+                    : '可多选 · 暂无实机上盘记录'}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded((v) => !v)}
+                >
+                  {expanded ? '收起明细' : '按名称选择'}
+                  <ChevronDown />
+                </Button>
               </div>
-            </div>
-          ))}
-          <div className="ps-head">
-            <span className="ps-caption">
-              {list.some((m) => m.loaded?.length)
-                ? '可多选 · 绿点表示实机已上盘'
-                : '可多选 · 暂无实机上盘记录'}
-            </span>
-            <Button
-              variant="ghost"
-              size="sm"
-              type="button"
-              aria-expanded={expanded}
-              onClick={() => setExpanded((v) => !v)}
-            >
-              {expanded ? '收起明细' : '按名称选择'}
-              <ChevronDown />
-            </Button>
-          </div>
-          {(expanded || ids.length > 0) && (
+            </>
+          )}
+          {(showNames || ids.length > 0) && (
             <div className="ps-options">
-              {(expanded ? [...ordered, ...selected.filter((x) => !x)] : selected).map((m, i) => {
+              {(showNames ? [...ordered, ...selected.filter((x) => !x)] : selected).map((m, i) => {
                 if (!m) {
-                  const key = expanded ? ids.filter((id, j) => !selected[j])[i - ordered.length] : ids[i]
+                  const key = showNames ? ids.filter((id, j) => !selected[j])[i - ordered.length] : ids[i]
                   return (
                     <Button variant="ghost" key={key} type="button" onClick={() => toggle(key)}>
                       移除已失效材料
@@ -866,10 +880,11 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
                             : '库存'}{' '}
                         · {m.diameter} mm{!fits(m) && ' · 线径不匹配'}
                         {m.verified ? '' : ' · 待验收'}
+                        {!m.available || !m.grams ? ' · 暂不可用' : ''}
                       </small>
                     </span>
                     <span>{mass(m.grams)}</span>
-                    {ids.includes(m.id) ? expanded ? <Check /> : <X /> : <Plus />}
+                    {ids.includes(m.id) ? showNames ? <Check /> : <X /> : <Plus />}
                   </Button>
                 )
               })}
@@ -1245,13 +1260,24 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     next?.status === 'paused' ||
     (device === 'printing' && !Number.isFinite(data.printer.remainingMin) && !next)
   const wait = uncertain ? null : data.waitMin
+  // /api/state includes a turnaround for each preceding job. Offline work
+  // remains a workload, not a promise about when the printer can start.
+  const queuedWork =
+    Number.isFinite(data.waitMin) && data.waitMin > 0
+      ? '前方工作量约 ' + formatTime(data.waitMin).replace(/ 分$/, ' 分钟') + '（含清台）'
+      : data.waitMin === 0
+        ? '前方暂无任务'
+        : '前方工作量待估算'
   const queueLabel =
-    wait === 0
-      ? device === 'offline'
-        ? '设备离线 · 开打待确认'
-        : '预计等待 0 分钟 · 开打待确认'
-      : (device === 'offline' ? '设备离线 · ' : '') +
-        (Number.isFinite(wait) ? '预计等待 ' + formatTime(wait) : '开打时间待确认')
+    device === 'offline'
+      ? '设备离线 · ' + queuedWork + '，开打时间未定'
+      : uncertain
+        ? '设备状态待确认 · ' + queuedWork + '，开打时间未定'
+        : wait === 0
+          ? '前方暂无任务 · 开打待确认'
+          : Number.isFinite(wait)
+            ? '预计等待 ' + formatTime(wait) + '（含清台）'
+            : '开打时间待确认'
   const duration =
     draft.durationMin ||
     (model &&

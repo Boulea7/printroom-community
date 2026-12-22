@@ -1,5 +1,5 @@
 import { lazy, Suspense, useRef, useState } from 'react'
-import { Eye, EyeOff, LoaderCircle, Plus, RefreshCw, X, TriangleAlert } from 'lucide-react'
+import { Eye, LoaderCircle, Plus, RefreshCw, X, TriangleAlert } from 'lucide-react'
 import { Button } from '../upstream/coss/ui/button'
 import {
   Dialog,
@@ -11,14 +11,7 @@ import {
 } from '../upstream/coss/ui/dialog'
 import { Progress } from '../upstream/coss/ui/progress'
 import { Radio, RadioGroup } from '../upstream/coss/ui/radio-group'
-import {
-  FileTypeIcon,
-  ActionIcon,
-  ActionIconGroup,
-  UploadInput,
-  matchesAccept,
-  modelAccept,
-} from './AttachmentPromptBar'
+import { FileTypeIcon, ActionIconGroup, UploadInput, matchesAccept, modelAccept } from './AttachmentPromptBar'
 import './Uploads.css'
 const ModelViewer = lazy(() => import('../ModelViewer'))
 
@@ -82,6 +75,7 @@ export function useUploads({
         id: String(++counter.current),
         name: value.name,
         size: value.size,
+        modified: value.lastModified,
         file: error ? null : value,
         status: error ? 'invalid' : 'queued',
         error,
@@ -188,23 +182,27 @@ const labels = {
   failed: '上传失败',
   cancelled: '已暂停',
 }
-function FileRow({ item, batch, duplicate, togglePreview, opened }) {
-  const { id, name, status, size, model, error } = item
+const modifiedAt = new Intl.DateTimeFormat('zh-CN', {
+  month: 'numeric',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+})
+function geometryOf(model) {
+  const values = model?.dimensions
+  return values?.length === 3 && values.every((n) => Number.isFinite(n) && n >= 0)
+    ? values.join(' × ') + ' mm'
+    : ''
+}
+
+function FileRow({ item, batch, duplicate, reused, togglePreview, opened }) {
+  const { id, name, status, size, model, error, selected } = item
   const ready = status === 'ready'
   const label = duplicate ? name + ' · 文件 ' + id : name
-  const geometry = model?.dimensions?.map((n) => Number(n.toFixed(2))).join(' × ')
+  const geometry = geometryOf(model)
   const Row = ready ? 'label' : 'div'
   const actions = []
-  if (ready)
-    actions.push({
-      key: 'preview',
-      icon: opened ? EyeOff : Eye,
-      label: opened ? '收起预览' : '预览模型',
-      'aria-label': (opened ? '收起预览 ' : '预览 ') + label,
-      'aria-expanded': opened,
-      active: opened,
-      onClick: togglePreview,
-    })
   if (error && item.file)
     actions.push({
       key: 'retry',
@@ -223,15 +221,22 @@ function FileRow({ item, batch, duplicate, togglePreview, opened }) {
     onClick: () => batch.remove(id),
   })
   return (
-    <div className="upl-row" data-state={status}>
+    <div className="upl-row" data-state={status} data-selected={selected || undefined}>
       <Row className="upl-choice">
-        {ready && <Radio value={id} disabled={batch.running} aria-label={'选择 ' + label} />}
-        <FileTypeIcon name={name} size={34} />
-        <div className="upl-meta">
+        {ready && (
+          <Radio
+            value={id}
+            disabled={batch.running}
+            aria-label={'选择 ' + label + (geometry ? ' · ' + geometry : '')}
+          />
+        )}
+        <FileTypeIcon name={name} size={36} />
+        <span className="upl-meta">
           <strong title={label}>
-            {duplicate && <span className="upl-duplicate">#{id} </span>}
+            {duplicate && <span className="upl-duplicate">#{id}</span>}
             {name}
           </strong>
+          {geometry && <span className="upl-geometry">{geometry}</span>}
           <small className="upl-status">
             <span>
               {status === 'uploading' ? (
@@ -239,7 +244,7 @@ function FileRow({ item, batch, duplicate, togglePreview, opened }) {
               ) : error ? (
                 <TriangleAlert aria-hidden="true" />
               ) : null}
-              {labels[status]}
+              {selected ? '已选中' : reused ? '复用 #' + reused : labels[status]}
             </span>
             {size < 1024
               ? size + ' B'
@@ -247,19 +252,37 @@ function FileRow({ item, batch, duplicate, togglePreview, opened }) {
                 ? Math.ceil(size / 1024) + ' KiB'
                 : (size / 1048576).toFixed(2) + ' MiB'}
           </small>
+          {duplicate && !ready && item.modified > 0 && Number.isFinite(new Date(item.modified).getTime()) && (
+            <small>修改于 {modifiedAt.format(item.modified)}</small>
+          )}
           {error && <small className="upl-error">{error}</small>}
-          {geometry && <small>{geometry} mm</small>}
           {model && model.name !== name && <small>库中名称 {model.name}</small>}
-          {duplicate && model && <small>编号 {model.id.slice(0, 8)}</small>}
-        </div>
+          {duplicate && model && (
+            <small>{reused ? '与 #' + reused + ' 相同' : '编号 ' + model.id.slice(0, 8)}</small>
+          )}
+        </span>
       </Row>
-      <ActionIconGroup
-        items={actions}
-        size="middle"
-        variant="borderless"
-        role="group"
-        aria-label={label + ' 的操作'}
-      />
+      <div className="upl-tools">
+        {ready && (
+          <Button
+            variant="ghost"
+            className="upl-inspect"
+            aria-expanded={opened}
+            aria-label={'预览 ' + label}
+            onClick={togglePreview}
+          >
+            <Eye />
+            预览
+          </Button>
+        )}
+        <ActionIconGroup
+          items={actions}
+          size="middle"
+          variant="borderless"
+          role="group"
+          aria-label={label + ' 的操作'}
+        />
+      </div>
     </div>
   )
 }
@@ -268,7 +291,13 @@ export function Uploads({ batch, previous, clearPreview }) {
   const [previewId, setPreviewId] = useState(null)
   const preview = batch.items.find((i) => i.id === previewId)?.model
   const counts = new Map()
-  for (const item of batch.items) counts.set(item.name, (counts.get(item.name) || 0) + 1)
+  // Equal names/sizes never imply equal content. Only link server-confirmed IDs.
+  const firstByModel = new Map()
+  for (const item of batch.items) {
+    counts.set(item.name, (counts.get(item.name) || 0) + 1)
+    if (item.model?.id && !firstByModel.has(item.model.id)) firstByModel.set(item.model.id, item.id)
+  }
+  const sameName = [...counts.values()].some((n) => n > 1)
   const selected = batch.items.find((i) => i.selected)?.id
   const select = batch.select
   const [confirm, setConfirm] = useState(null)
@@ -301,7 +330,9 @@ export function Uploads({ batch, previous, clearPreview }) {
           <DialogDescription>
             {confirm
               ? '将从本次列表移除 ' + (items.length - saved.length) + ' 个未入库文件。已入库的模型不会删除。'
-              : '模型将逐个上传到个人模型库。选择一个用于本次对话，不会自动加入打印队列。'}
+              : sameName
+                ? '有同名文件，已按添加顺序编号。入库后请核对尺寸或预览，选一个用于本次对话。'
+                : '模型将逐个上传到个人模型库。选一个用于本次对话，不会自动加入打印队列。'}
           </DialogDescription>
         </DialogHeader>
         {confirm ? (
@@ -351,6 +382,11 @@ export function Uploads({ batch, previous, clearPreview }) {
                     item={item}
                     batch={batch}
                     duplicate={counts.get(item.name) > 1}
+                    reused={
+                      item.model && firstByModel.get(item.model.id) !== item.id
+                        ? firstByModel.get(item.model.id)
+                        : null
+                    }
                     opened={previewId === item.id}
                     togglePreview={() => {
                       clearPreview()
@@ -360,17 +396,43 @@ export function Uploads({ batch, previous, clearPreview }) {
                 ))}
               </RadioGroup>
               {preview && (
-                <section className="upl-preview" aria-label="附件预览">
-                  <div>
-                    <span>
-                      预览 #{previewId} · {preview.name}
-                    </span>
-                    <ActionIcon icon={X} title="关闭附件预览" size="middle" onClick={() => setPreviewId(null)} />
-                  </div>
-                  <Suspense fallback={<span role="status">载入模型…</span>}>
-                    <ModelViewer model={preview} />
-                  </Suspense>
-                </section>
+                <Dialog open onOpenChange={(open) => !open && setPreviewId(null)}>
+                  <DialogPopup className="upl-preview" bottomStickOnMobile={false}>
+                    <DialogHeader>
+                      <DialogTitle>
+                        预览 #{previewId} · {preview.name}
+                      </DialogTitle>
+                      <DialogDescription>
+                        {[
+                          geometryOf(preview),
+                          preview.triangles && preview.triangles.toLocaleString() + ' 面',
+                          '编号 ' + preview.id.slice(0, 8),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </DialogDescription>
+                    </DialogHeader>
+                    <div className="upl-viewer">
+                      <Suspense fallback={<span role="status">载入模型…</span>}>
+                        <ModelViewer model={preview} />
+                      </Suspense>
+                    </div>
+                    <DialogFooter>
+                      <Button variant="outline" onClick={() => setPreviewId(null)}>
+                        返回列表
+                      </Button>
+                      <Button
+                        disabled={running || selected === previewId}
+                        onClick={() => {
+                          select(previewId)
+                          setPreviewId(null)
+                        }}
+                      >
+                        {selected === previewId ? '已选中' : '选择'} #{previewId}
+                      </Button>
+                    </DialogFooter>
+                  </DialogPopup>
+                </Dialog>
               )}
               <p className="upl-hint">
                 {running
@@ -402,7 +464,7 @@ export function Uploads({ batch, previous, clearPreview }) {
                   )}
                   {!!saved.length && (
                     <Button disabled={!picked} onClick={() => finish(picked)}>
-                      使用所选模型
+                      使用所选模型{picked && sameName ? ' #' + selected : ''}
                     </Button>
                   )}
                 </>

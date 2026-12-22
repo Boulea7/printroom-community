@@ -1,10 +1,11 @@
 // Local macOS adapter. Do not invoke a login shell, consult a project or expose a browser session.
 import { createServer } from 'node:http'
 import { connect } from 'node:net'
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { mkdtemp, writeFile, rm, realpath } from 'node:fs/promises'
 import { existsSync, statSync, lstatSync, realpathSync, readdirSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 
 // Refuse user instructions, hooks, MCP config or custom skill trees in a service home.
@@ -22,7 +23,9 @@ const runtimeDirs = new Set([
 ])
 function isolated(home) {
   return readdirSync(home, { withFileTypes: true }).every((entry) =>
-    entry.isDirectory() ? runtimeDirs.has(entry.name) : entry.isFile() && runtimeFiles.test(entry.name),
+    entry.isDirectory()
+      ? runtimeDirs.has(entry.name)
+      : entry.isFile() && runtimeFiles.test(entry.name),
   )
 }
 
@@ -48,6 +51,29 @@ export const disabledFeatures = [
 ]
 function config(env) {
   const bin = realpathSync(env.PRINTROOM_CODEX_BIN)
+  if (env.PRINTROOM_CODEX_USE_OWNER_LOGIN === '1') {
+    if (
+      process.platform !== 'darwin' ||
+      env.PRINTROOM_CODEX_HOME ||
+      env.PRINTROOM_CODEX_BIN !== '/opt/homebrew/bin/codex' ||
+      !/^[1-9][0-9]*$/.test(env.PRINTROOM_CODEX_OWNER_ID ?? '') ||
+      !existsSync('/usr/bin/sandbox-exec')
+    )
+      throw Error('Owner CLI unavailable')
+    const home = join(userInfo().homedir, '.codex')
+    if (realpathSync(home) !== home || statSync(home).uid !== process.getuid())
+      throw Error('Owner home unavailable')
+    const id = lstatSync(join(home, 'installation_id'))
+    if (
+      !id.isFile() ||
+      id.nlink !== 1 ||
+      id.uid !== process.getuid() ||
+      id.mode & 0o022 ||
+      !id.size
+    )
+      throw Error('Owner runtime unavailable')
+    return { bin, home, owner: true }
+  }
   const home = realpathSync(env.PRINTROOM_CODEX_HOME)
   const current = process.env.HOME
   if (
@@ -71,17 +97,72 @@ function config(env) {
     throw Error('Dedicated login is unavailable')
   return { bin, home }
 }
+const verifyArgs = (bin) => [
+  '--verify',
+  '--strict',
+  '-R',
+  '=anchor apple generic and identifier "codex" and certificate leaf[subject.OU] = "2DC432GLL2"',
+  bin,
+]
+const verifyOptions = { timeout: 15_000, killSignal: 'SIGKILL', env: { PATH: '/usr/bin:/bin' } }
+const run = promisify(execFile)
+const verifySignature = (bin) => run('/usr/bin/codesign', verifyArgs(bin), verifyOptions)
+
+// Retain the synchronous API only for standalone installers, never a request handler.
 export function cliAvailable(env) {
   try {
-    config(env)
+    const { bin, owner } = config(env)
+    if (owner)
+      execFileSync('/usr/bin/codesign', verifyArgs(bin), { ...verifyOptions, stdio: 'ignore' })
     return true
   } catch {
     return false
   }
 }
 
+// Only the provider listing uses this cache. Each invocation still requires fresh verification.
+export function createSignatureProbe(verify, clock = Date.now) {
+  let cached
+  return async (key, bin) => {
+    if (cached?.key === key && (cached.pending || cached.until > clock())) return cached.result
+    const entry = { key, pending: true }
+    entry.result = Promise.resolve()
+      .then(() => verify(bin))
+      .then(
+        () => {
+          entry.pending = false
+          entry.until = clock() + 300_000
+          return true
+        },
+        () => {
+          if (cached === entry) cached = undefined
+          return false
+        },
+      )
+    cached = entry
+    return entry.result
+  }
+}
+const signatureProbe = createSignatureProbe(verifySignature)
+export async function cliReady(env) {
+  try {
+    const { bin, owner } = config(env)
+    if (!owner) return true
+    const stat = statSync(bin, { bigint: true })
+    const key = [bin, stat.dev, stat.ino, stat.ctimeNs, stat.size].join(':')
+    return await signatureProbe(key, bin)
+  } catch {
+    return false
+  }
+}
+
 // TLS stays end-to-end. Only the official provider endpoints can be reached.
-async function tunnel() {
+async function tunnel(proxyPort) {
+  if (
+    proxyPort !== undefined &&
+    (!/^[1-9][0-9]{0,4}$/.test(proxyPort) || Number(proxyPort) > 65535)
+  )
+    throw Error('Invalid proxy port')
   const proxy = createServer((req, res) => {
     res.writeHead(403)
     res.end()
@@ -98,16 +179,23 @@ async function tunnel() {
   proxy.on('connect', (req, client, head) => {
     if (!['chatgpt.com:443', 'api.openai.com:443', 'auth.openai.com:443'].includes(req.url))
       return client.destroy()
-    const provider = watch(connect(443, req.url.split(':')[0]))
+    const provider = watch(
+      proxyPort ? connect(Number(proxyPort), '127.0.0.1') : connect(443, req.url.split(':')[0]),
+    )
     provider.once('connect', () => {
-      client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
+      if (proxyPort) {
+        // Recreate the CONNECT line for the approved destination. Never forward headers.
+        provider.write('CONNECT ' + req.url + ' HTTP/1.1\r\nHost: ' + req.url + '\r\n\r\n')
+      } else client.write('HTTP/1.1 200 Connection Established\r\n\r\n')
       if (head.length) provider.write(head)
       provider.pipe(client).pipe(provider)
     })
     client.on('close', () => provider.destroy())
     provider.on('close', () => client.destroy())
   })
-  await new Promise((resolve, reject) => proxy.once('error', reject).listen(0, '127.0.0.1', resolve))
+  await new Promise((resolve, reject) =>
+    proxy.once('error', reject).listen(0, '127.0.0.1', resolve),
+  )
   return {
     port: proxy.address().port,
     close: () => {
@@ -117,7 +205,7 @@ async function tunnel() {
   }
 }
 
-const profile = (port) =>
+const profile = (port, owner) =>
   [
     '(version 1)',
     '(allow default)',
@@ -125,17 +213,25 @@ const profile = (port) =>
     '(deny file-read* (subpath "/Users") (subpath "/Volumes") (subpath "/private/var/folders") (subpath "/private/var/root") (subpath "/private/tmp") (subpath "/private/var/tmp") (subpath "/opt") (subpath "/Library"))',
     '(deny mach-lookup (global-name "com.apple.authd") (global-name "com.apple.securityd") (global-name "com.apple.coreservices.launchservicesd"))',
     '(allow process-exec (literal (param "BIN")))',
-    '(allow file-read* (literal (param "BIN")) (subpath (param "SESSION")) (subpath (param "WORK")))',
-    '(allow file-write* (subpath (param "WORK")) (subpath (param "SESSION")) (literal "/dev/null"))',
+    '(allow file-read* (literal (param "BIN")) (subpath (param "WORK")))',
+    '(allow file-write* (subpath (param "WORK")) (literal "/dev/null"))',
+    ...(owner
+      ? [
+          '(deny file-read* (subpath (param "SESSION")) (with errno ENOENT))',
+          '(allow file-read-metadata (literal "/Users") (literal (param "PARENT")) (literal (param "SESSION")))',
+          '(allow file-read-data file-read-metadata file-write-data (literal (string-append (param "SESSION") "/installation_id")))',
+          '(allow file-read-data file-read-metadata (literal (string-append (param "SESSION") "/auth.json")))',
+        ]
+      : ['(allow file-read* file-write* (subpath (param "SESSION")))']),
     '(allow network-outbound (remote ip "localhost:' + port + '"))',
   ].join('\n')
 
 export async function codexExec(env, prompt, schema) {
-  const { bin, home } = config(env)
+  const { bin, home, owner } = config(env)
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'printroom-ask-')))
   let proxy
   try {
-    proxy = await tunnel()
+    proxy = await tunnel(env.PRINTROOM_CODEX_HTTPS_PROXY_PORT)
     const proxyUrl = 'http://127.0.0.1:' + proxy.port
     await writeFile(join(cwd, 'schema.json'), JSON.stringify(schema), { mode: 0o600 })
     const args = [
@@ -144,9 +240,11 @@ export async function codexExec(env, prompt, schema) {
       '-D',
       'SESSION=' + home,
       '-D',
+      'PARENT=' + userInfo().homedir,
+      '-D',
       'WORK=' + cwd,
       '-p',
-      profile(proxy.port),
+      profile(proxy.port, owner),
       bin,
       'exec',
       '--ephemeral',
@@ -164,6 +262,16 @@ export async function codexExec(env, prompt, schema) {
       'analytics.enabled=false',
       '-c',
       'feedback.enabled=false',
+      '-c',
+      'history.persistence="none"',
+      '-c',
+      'mcp_servers={}',
+      '-c',
+      'project_doc_max_bytes=0',
+      '-c',
+      'sqlite_home=' + JSON.stringify(cwd),
+      '-c',
+      'log_dir=' + JSON.stringify(cwd),
       ...disabledFeatures.flatMap((name) => ['--disable', name]),
       '--output-schema',
       join(cwd, 'schema.json'),
@@ -171,6 +279,13 @@ export async function codexExec(env, prompt, schema) {
       'never',
       '-',
     ]
+    if (owner) {
+      try {
+        await verifySignature(bin)
+      } catch {
+        throw Object.assign(Error('Codex signature check failed'), { code: 'INIT' })
+      }
+    }
     const stdout = await new Promise((resolve, reject) => {
       const child = execFile(
         '/usr/bin/sandbox-exec',
@@ -182,6 +297,9 @@ export async function codexExec(env, prompt, schema) {
           maxBuffer: 256 * 1024,
           env: {
             HOME: cwd,
+            // Use macOS public CA roots, without consulting the personal keychain.
+            SSL_CERT_FILE: '/etc/ssl/cert.pem',
+            CODEX_CA_CERTIFICATE: '/etc/ssl/cert.pem',
             TMPDIR: cwd,
             CODEX_HOME: home,
             PATH: '/usr/bin:/bin',
@@ -192,7 +310,19 @@ export async function codexExec(env, prompt, schema) {
             http_proxy: proxyUrl,
           },
         },
-        (err, out) => (err ? reject(Error('Codex unavailable')) : resolve(out)),
+        (err, out, diagnostic) => {
+          if (!err) return resolve(out)
+          const code = err.killed
+            ? 'TIMEOUT'
+            : /initialize in-process|Operation not permitted|Permission denied/i.test(diagnostic)
+              ? 'INIT'
+              : /not logged in|unauthorized|authentication failed|HTTP 401/i.test(diagnostic)
+                ? 'AUTH'
+                : /reconnecting|failed to connect|network|timed out/i.test(diagnostic)
+                  ? 'NETWORK'
+                  : 'UNAVAILABLE'
+          reject(Object.assign(Error('Codex unavailable'), { code }))
+        },
       )
       child.stdin.on('error', () => {})
       child.stdin.end(prompt)

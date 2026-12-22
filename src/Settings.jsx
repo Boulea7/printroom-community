@@ -2,6 +2,10 @@ import { useState, useEffect, useRef, useMemo } from 'react'
 import { useCopyFeedback } from './upstream/arc/use-copy-feedback'
 import {
   Bell,
+  MessagesSquare,
+  ChevronRight,
+  Cloud,
+  Cpu,
   MonitorSmartphone,
   Globe,
   SearchX,
@@ -33,6 +37,7 @@ import { Input } from './upstream/coss/ui/input'
 import { Spinner } from './upstream/coss/ui/spinner'
 import { Form } from './upstream/coss/ui/form'
 import { Field, FieldLabel, FieldDescription, FieldError } from './upstream/coss/ui/field'
+import { Alert, AlertDescription, AlertTitle } from './upstream/coss/ui/alert'
 import { Avatar, AvatarFallback } from './upstream/coss/ui/avatar'
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './upstream/coss/ui/select'
 import { Tabs, TabsList, TabsTab, TabsPanel } from './upstream/coss/ui/tabs'
@@ -670,6 +675,12 @@ function deliveryStatus({ data, email, changed, enabled, dirty }) {
   if (!data.emailVerified) return '请先验证邮箱。验证前仅接收站内通知。'
   return prefix + '排队、打印和取件等进度也会通过邮件提醒。短时间内多次更新时，邮件可能只包含最新进度。'
 }
+// Lobe UI src/Avatar/utils.ts: name-seeded fallback, using RoomShell's local hue mapping.
+function avatarHue(name) {
+  let hue = 0
+  for (let i = 0; i < name.length; i++) hue = (hue * 31 + name.charCodeAt(i)) % 360
+  return hue
+}
 // Lobe UI src/ProfileCard/ProfileCard.tsx (MIT), upstream adapted from CopilotKit renderers/domain.tsx.
 // Use only the signed-in user's actual name and role. No external avatar or contact request.
 function ProfileCard({ name, role, action }) {
@@ -683,14 +694,19 @@ function ProfileCard({ name, role, action }) {
       <div className="st-profile-banner" aria-hidden />
       <div className="st-profile-body">
         <div className="st-profile-head">
-          <Avatar aria-hidden="true">
+          <Avatar aria-hidden="true" className="room-initials" style={{ '--room-hue': avatarHue(name) }}>
             <AvatarFallback>{initials}</AvatarFallback>
           </Avatar>
           {action}
         </div>
         <div className="st-name-block">
           <h2>{name}</h2>
-          {role && <span className="st-profile-role">{role}</span>}
+          {role && (
+            <span className="st-profile-role">
+              {role === '管理员' && <ShieldCheck size={14} aria-hidden />}
+              {role}
+            </span>
+          )}
         </div>
       </div>
     </section>
@@ -911,7 +927,126 @@ function Notifications({ api, notify, data, refresh, manageEmail }) {
     </Card>
   )
 }
-function Connections({ data, notify, refresh }) {
+// Lobe UI src/Alert/Alert.tsx (MIT), integrated extra details over coss Alert.
+function AssistantPrivacy() {
+  const [extraExpanded, setExtraExpanded] = useState(false)
+  return (
+    <Alert role="note" className="st-disclosure">
+      <ShieldCheck aria-hidden size={17} />
+      <AlertTitle>在线助手会收到哪些数据？</AlertTitle>
+      <AlertDescription>
+        <p>在线助手会处理你的问题、相关对话和打印摘要。如需在本站处理，请选「本地规则」。</p>
+        <details open={extraExpanded} onToggle={(event) => setExtraExpanded(event.currentTarget.open)}>
+          <summary>
+            <ChevronRight aria-hidden size={14} />
+            <span>查看数据范围</span>
+          </summary>
+          <div className="st-boundary">
+            <p>
+              上下文包括设备状态、排队概况、耗材和工具。附加模型时，系统仅提取格式、尺寸和三角面数，不向模型服务上传原文件。
+            </p>
+            <p>
+              请勿把密码、邀请码或个人联系方式写入对话。助手生成的方案需由你确认提交，打开对话不会自动排队。
+            </p>
+          </div>
+        </details>
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+// Treat /api/chat as an account-scoped capability list, not as a model health check.
+function assistantOptions(result, role) {
+  if (!Array.isArray(result?.providers)) return []
+  const cli = result.codexMode === 'cli' && role === 'admin'
+  const known = {
+    local: { name: '本地规则', icon: Cpu, description: '在本站查询排队、设备和耗材，生成基础打印方案。' },
+    codex: cli
+      ? {
+          name: '本机 Codex',
+          icon: Terminal,
+          description:
+            result.defaultProvider === 'codex'
+              ? '机主专用 · 通过本机 CLI 调用 OpenAI 在线模型。'
+              : '管理员专用 · 通过本机 CLI 调用 OpenAI 在线模型。',
+        }
+      : result.codexMode === 'api'
+        ? { name: 'Codex API', icon: Cloud, description: '由 OpenAI 处理，可生成打印建议。' }
+        : null,
+    claude: { name: 'Claude API', icon: Cloud, description: '由 Anthropic 处理，可生成打印建议。' },
+  }
+  return Object.keys(known)
+    .filter((id) => result.providers.includes(id) && known[id])
+    .map((id) => ({ id, ...known[id], isDefault: result.defaultProvider === id }))
+    .sort((a, b) => Number(b.isDefault) - Number(a.isDefault))
+}
+
+function AssistantStatus({ api, user, revision }) {
+  const [attempt, retry] = useState(0)
+  const [options, setOptions] = useState(null)
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    setOptions(null)
+    async function load() {
+      try {
+        const result = await api('/api/chat', { signal })
+        const available = assistantOptions(result, user.role)
+        if (!signal.aborted) setOptions(available)
+      } catch {
+        if (!signal.aborted) setOptions(false)
+      }
+    }
+    load()
+    return () => controller.abort()
+  }, [api, user.id, user.role, revision, attempt])
+  return (
+    <Card
+      title="对话助手"
+      description={
+        options?.length > 1 ? '新对话使用站点默认助手或你的选择。继续旧对话时，请核对当前助手。' : null
+      }
+      action={
+        <Button variant="outline" size="sm" render={<a href="#chat" />}>
+          <MessagesSquare aria-hidden />
+          打开对话
+        </Button>
+      }
+    >
+      {options === null ? (
+        <div className="row" role="status">
+          <Spinner aria-hidden />
+          正在读取账号权限…
+        </div>
+      ) : !options?.length ? (
+        <div className="st-between">
+          <p role="status">{options === false ? '暂时无法读取助手列表。' : '此账号暂无可用助手。'}</p>
+          <Button variant="outline" size="sm" onClick={() => retry((n) => n + 1)}>
+            重试
+          </Button>
+        </div>
+      ) : (
+        <>
+          <ul className="st-list" aria-label="当前账号可选择的助手">
+            {options.map(({ id, name, icon, description, isDefault }) => (
+              <ListRow
+                key={id}
+                marker={icon}
+                label={name}
+                description={description}
+                extra={isDefault ? <ValuePill>站点默认</ValuePill> : null}
+              />
+            ))}
+          </ul>
+          {options.some((item) => item.id !== 'local') && <AssistantPrivacy />}
+        </>
+      )}
+    </Card>
+  )
+}
+function Connections({ data, notify, refresh, api, user }) {
+  const [revision, checkAgain] = useState(0)
+
   const { run, busy, error } = useAction(notify)
   const p = data.printer || {}
   const active = data.catalog?.active
@@ -940,7 +1075,7 @@ function Connections({ data, notify, refresh }) {
     [
       Printer,
       active?.model || p.model || '打印机',
-      telemetry && p.connected,
+      telemetry && p.connected && !['error', 'offline'].includes(p.state),
       support === 'manual'
         ? '手动交接'
         : support === 'display'
@@ -962,38 +1097,50 @@ function Connections({ data, notify, refresh }) {
       '邮件服务',
       data.emailEnabled,
       data.emailEnabled ? '已配置' : '未配置',
-      data.emailEnabled ? '通过验证后，可在我的账号中开启进度邮件。' : '站内通知仍然可用。',
+      data.emailEnabled
+        ? data.emailVerified
+          ? user.notify
+            ? '已开启打印进度邮件。'
+            : '邮箱已验证，目前仅接收站内通知。'
+          : '在「我的账号」填写并验证邮箱后，可开启邮件提醒。'
+        : '站内通知仍然可用。',
     ],
   ]
   return (
-    <Card
-      title="连接状态"
-      description={[details, nozzles].filter(Boolean).join(' · ')}
-      action={
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!!busy}
-          onClick={() => run('refresh', refresh, '已刷新')}
-        >
-          <RefreshCw className={busy ? 'st-spin' : ''} />
-          刷新
-        </Button>
-      }
-    >
-      <ErrorText>{error}</ErrorText>
-      <ul className="st-list" aria-label="连接详情">
-        {items.map(([Icon, name, ok, state, hint]) => (
-          <ListRow
-            key={name}
-            marker={Icon}
-            label={name}
-            description={hint}
-            extra={<ValuePill tone={ok ? 'green' : 'neutral'}>{state}</ValuePill>}
-          />
-        ))}
-      </ul>
-    </Card>
+    <>
+      <Card
+        title="连接状态"
+        description={[details, nozzles].filter(Boolean).join(' · ')}
+        action={
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!!busy}
+            onClick={() => {
+              checkAgain((n) => n + 1)
+              run('refresh', refresh)
+            }}
+          >
+            <RefreshCw className={busy ? 'st-spin' : ''} />
+            刷新
+          </Button>
+        }
+      >
+        <ErrorText>{error}</ErrorText>
+        <ul className="st-list" aria-label="连接详情">
+          {items.map(([Icon, name, ok, state, hint]) => (
+            <ListRow
+              key={name}
+              marker={Icon}
+              label={name}
+              description={hint}
+              extra={<ValuePill tone={ok ? 'green' : 'neutral'}>{state}</ValuePill>}
+            />
+          ))}
+        </ul>
+      </Card>
+      <AssistantStatus key={user.id + ':' + user.role} api={api} user={user} revision={revision} />
+    </>
   )
 }
 function Tools({ user, notify }) {
@@ -1171,7 +1318,7 @@ function CreateInvite({ api, notify, add, loading, editor }) {
   const [code, setCode] = useState('')
   const [unlimited, setUnlimited] = useState(false)
   return (
-    <Card title="创建邀请码" description="每次成功注册占用一次名额。请只分享给你信任的人。">
+    <Card title="创建邀请码" description="每次注册占用一个名额。持码人只能注册为成员，不会获得管理权限。">
       {code ? (
         <div className="flex flex-col gap-4" ref={editor}>
           <p role="status">邀请码仅显示一次，离开本页后无法找回。请先复制保存。</p>
@@ -1391,7 +1538,13 @@ function Admin({ tab, api, notify }) {
       )}
       <Card
         title={invites ? '邀请记录' : '成员管理'}
-        description={rows ? rows.length + ' ' + (invites ? '条记录' : '名成员') : null}
+        description={
+          rows
+            ? invites
+              ? rows.length + ' 条记录'
+              : rows.length + ' 人 · 禁用成员会立即结束其登录会话，打印任务不会自动取消。'
+            : null
+        }
         action={
           <Button variant="outline" size="sm" disabled={loading} onClick={() => reload((v) => v + 1)}>
             <RefreshCw className={loading ? 'st-spin' : ''} />

@@ -95,19 +95,6 @@
   line-height: 1.75;
   animation: guide-arrive 0.23s ease-out;
 }
-.guide-label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 12px;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.guide-label span {
-  width: 26px;
-  height: 2px;
-  background: var(--accent);
-}
 .guide-layout h2 {
   font-size: clamp(23px, 2.2vw, 32px);
   margin: 8px 0;
@@ -265,8 +252,7 @@
   .pr-guide .guide-search {
     width: 100%;
   }
-  .guide-layout nav,
-  .guide-label {
+  .guide-layout nav {
     display: none;
   }
   .guide-picker {
@@ -492,17 +478,6 @@
   font-size: 16px;
   font-weight: 600;
 }
-.guide-card-title .guide-label {
-  font-weight: 450;
-  font-size: 12px;
-  color: var(--muted);
-  gap: 8px;
-}
-.guide-card-title .guide-label span {
-  width: 16px;
-  height: 1px;
-  background: var(--muted);
-}
 .guide-card-title h2 {
   font-size: clamp(21px, 2vw, 26px);
   margin: 4px 0 0;
@@ -550,9 +525,55 @@
 .guide-steps .guide-progress {
   margin: 10px 0 8px;
 }
-.guide-steps small {
-  padding-top: 12px;
+.guide-check-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   border-top: 1px solid var(--line);
+  margin-top: 10px;
+  padding-top: 14px;
+}
+.guide-check-footer small {
+  margin: 0;
+  flex: 1;
+  min-width: 130px;
+}
+.guide-check-footer .btn {
+  white-space: nowrap;
+}
+.guide-card[data-variant='filled'] .guide-card-content {
+  padding-top: 1px;
+}
+@media (max-width: 640px) {
+  .guide-steps label {
+    padding-block: 7px;
+    line-height: 1.55;
+    gap: 10px;
+  }
+  .guide-steps [data-slot='checkbox'] {
+    margin-top: 2px;
+  }
+  .guide-check-footer {
+    margin-top: 8px;
+    padding-top: 10px;
+  }
+  .guide-check-footer small {
+    line-height: 1.5;
+  }
+  .guide-check-footer .btn {
+    min-height: 42px;
+  }
+  .guide-steps .guide-progress {
+    margin: 7px 0;
+  }
+  .guide-layout .guide-card {
+    margin-bottom: 14px;
+  }
+  .guide-layout .guide-picker {
+    margin-bottom: 14px;
+  }
 }
 .guide-layout article .guide-recommendation {
   box-shadow: none;

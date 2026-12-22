@@ -65,7 +65,7 @@ export function AttachmentTrigger({ disabled, uploading }) {
         <Spinner />
       ) : (
         <Icon size={16} strokeWidth={2}>
-          <path d="M12 5v14M5 12h14" />
+          <path d="M6 9l6 6 6-6" />
         </Icon>
       )}
     </Menu.Trigger>
@@ -99,21 +99,31 @@ function dimensionsOf(model) {
 // A user message carries the attached input in model, whereas an assistant
 // message uses model for a generated result. A follow-up with only a source
 // leaves its provenance unchanged. Persisted turns may only have IDs.
-function attachmentKind(messages = [], id) {
-  if (!id) return '模型'
+function attachmentHistory(messages = [], id) {
+  if (!id) return { kind: '模型' }
   let kind = '模型'
   for (let i = messages.length - 1; i >= 0; i--) {
     const turn = messages[i]
     if (turn.role !== 'assistant') continue
     const output = turn.model?.id || turn.modelId
     const input = turn.sourceModel?.id || turn.sourceModelId
-    if (output === id && input !== id) return '结果'
+    if (output === id && input !== id) return { kind: '结果', before: dimensionsOf(turn.sourceModel) }
     if (input === id) {
-      if (output && output !== id) return '原件'
+      if (output && output !== id) return { kind: '原件' }
       kind = '原件'
     }
   }
-  return kind
+  return { kind }
+}
+
+// A geometry comparison is meaningful only if both models have measured bounds.
+function geometryLabel(dimensions, before) {
+  if (!dimensions) return ''
+  if (before) {
+    const axis = dimensions.findIndex((n, i) => n !== before[i])
+    if (axis !== -1) return ['宽', '深', '高'][axis] + ' ' + before[axis] + ' → ' + dimensions[axis] + ' mm'
+  }
+  return dimensions.join(' × ') + ' mm'
 }
 
 export function summary(item) {
@@ -134,78 +144,59 @@ export function AttachmentChip({ chat, disabled, preview }) {
   if (pending || (!selected && !unresolved)) return null
   const uploading = chat.busy === 'upload'
   const name = unresolved ? '找不到原模型，请重新选择' : selected.name
-  const kind = file ? '原件' : attachmentKind(chat.messages, model?.id)
+  const { kind, before } = file ? { kind: '原件' } : attachmentHistory(chat.messages, model?.id)
   const dimensions = dimensionsOf(selected)
-  const width = dimensions?.[0]
   const sizeLabel = dimensions ? ' · ' + dimensions.join(' × ') + ' mm' : ''
   const description = (inlineModel ? '沿用的' : '') + kind + ' ' + name + sizeLabel
   const previewLabel = file ? '入库预览' : '预览'
+  const geometry = geometryLabel(dimensions, before)
+  const caption = file ? (uploading ? '正在上传' : '发送时上传') : (inlineModel ? '沿用' : '') + kind
+  const detail = geometry || (selected?.size ? formatFileSize(selected.size) : '')
   return (
     <div
       key={model?.id || name}
       className={
-        'pc2-file flex items-center gap-1.5 bg-field py-1 pr-1 pl-1.5 text-ink-2 shadow-hairline ' +
-        (inlineModel ? 'pc2-follow rounded-full' : 'rounded-chip')
+        'pc2-file flex items-center gap-1.5 bg-field py-1 pr-1 pl-1.5 text-ink-2 shadow-hairline rounded-chip' +
+        (inlineModel ? ' pc2-follow' : '')
       }
     >
-      {inlineModel ? (
+      {unresolved ? (
+        <strong className="pc2-missing">{name}</strong>
+      ) : (
         <Button
           variant="ghost"
-          className="pc2-follow-preview"
+          className={'pc2-file-preview ' + (inlineModel ? 'pc2-follow-preview' : 'pc2-setting')}
           disabled={disabled}
-          aria-label={'预览' + description}
-          title={'预览' + description}
+          aria-label={previewLabel + description}
+          title={previewLabel + description}
           onClick={preview}
         >
-          {width > 0 && String(width).length <= 5 && (
-            <span className="pc2-follow-measure">
-              {kind} · {width} mm 宽<Eye aria-hidden="true" />
+          <FileTypeIcon name={name} size={34} />
+          <span className="pc2-file-info">
+            <span className="pc2-file-primary">
+              <strong>{caption}</strong>
+              {detail && <span className="pc2-follow-measure">{detail}</span>}
+            </span>
+            <span className="pc2-follow-name">{name}</span>
+          </span>
+          {!uploading && (
+            <span className="pc2-follow-action">
+              <Eye aria-hidden="true" />
+              {previewLabel}
             </span>
           )}
-          <span className="pc2-follow-label">沿用{kind}</span>
-          <span className="pc2-follow-name truncate">{name}</span>
-          <span className="pc2-follow-action">
-            预览<span>{kind}</span>
-          </span>
         </Button>
-      ) : (
-        <>
-          <FileTypeIcon name={selected?.name} />
-          <div>
-            <strong title={name + sizeLabel}>
-              {!unresolved && !file && kind !== '模型' && kind + ' · '}
-              {name}
-            </strong>
-            {!unresolved && (
-              <small>
-                {summary(selected)}
-                {file && !uploading && ' · 发送时上传'}
-                {!/\.stl$/i.test(name) && ' · 调整后输出 STL，不保留颜色或装配'}
-              </small>
-            )}
-          </div>
-          {!unresolved &&
-            (uploading ? (
-              <small role="status">正在上传</small>
-            ) : (
-              <Button
-                variant="ghost"
-                className="pc2-setting"
-                aria-label={previewLabel + description}
-                title={previewLabel + description}
-                onClick={preview}
-                disabled={disabled}
-              >
-                {previewLabel}
-              </Button>
-            ))}
-          {!unresolved && !file && (
-            <Button variant="ghost" className="pc2-setting" onClick={() => apply({ model })} disabled={disabled}>
-              去设置
-              <ChevronRight />
-            </Button>
-          )}
-        </>
+      )}
+      {!unresolved && !inlineModel && model && !file && (
+        <Button
+          variant="ghost"
+          className="pc2-setting pc2-go"
+          onClick={() => apply({ model })}
+          disabled={disabled}
+        >
+          去设置
+          <ChevronRight />
+        </Button>
       )}
       {!uploading && (
         <TooltipIconButton
@@ -218,6 +209,9 @@ export function AttachmentChip({ chat, disabled, preview }) {
             <path d="M18 6L6 18M6 6l12 12" />
           </Icon>
         </TooltipIconButton>
+      )}
+      {!inlineModel && !unresolved && !/\.stl$/i.test(name) && (
+        <small className="pc2-conversion">修改后输出 STL，不保留颜色或装配。</small>
       )}
     </div>
   )

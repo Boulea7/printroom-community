@@ -146,7 +146,7 @@ function when(j, online) {
   if (j.status === 'printing')
     return Number.isFinite(j.remainingMin) ? '预计还需 ' + duration(j.remainingMin) : '正在执行'
   if (!online && Number.isFinite(j.waitMin))
-    return j.waitMin === 0 ? '队首 · 待机主确认' : '前方工作量约 ' + duration(j.waitMin)
+    return j.waitMin === 0 ? '队首 · 待机主确认' : '本单前方约 ' + duration(j.waitMin)
   return j.waitMin === 0
     ? '队首 · 待机主确认'
     : Number.isFinite(j.waitMin)
@@ -214,7 +214,22 @@ function QueueBadge({ status = 'default', text, count, overflowCount = 99 }) {
   )
 }
 
-function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) {
+// Only decompose the published queue total if all components reconcile with it.
+// jobs[].waitMin excludes that job; waitMin includes every active job plus each bed reset.
+function workload(line, waitMin, turnaroundMin) {
+  if (!Number.isFinite(waitMin) || waitMin < 0) return ''
+  if (waitMin === 0) return ''
+  const external = line[0]?.waitMin ?? (line.length ? 0 : waitMin)
+  if (external > 0) return '含队列外的设备占用和清台。'
+  if (!Number.isFinite(turnaroundMin) || turnaroundMin < 0) return '含预计打印和清台用时。'
+  const cleanup = line.length * turnaroundMin
+  const printing = line.reduce((sum, j) => sum + (j.remainingMin ?? (!occupied(j) ? j.durationMin : NaN)), 0)
+  if (!Number.isFinite(printing) || printing < 0 || printing + cleanup !== waitMin)
+    return '每单预留 ' + duration(turnaroundMin) + ' 清台。'
+  if (printing === 0) return '清台预留 ' + duration(cleanup) + '。'
+  return '打印 ' + duration(printing) + (cleanup ? ' ＋ 清台 ' + duration(cleanup) : '')
+}
+function Overview({ printer = {}, deviceInfo, active, waiting, line = [], waitMin, turnaroundMin, user }) {
   const online = isOnline(printer)
   const linked = online && printer.state === 'printing' && active?.status === 'printing'
   const progress =
@@ -227,14 +242,20 @@ function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) 
         : online
           ? Printer
           : CloudOff
-  const warning =
+  const warning = !online
+    ? pendingNote || '设备离线，可以先排队。'
+    : printer.state === 'error'
+      ? '设备异常，等待机主检查。'
+      : ''
+  const timing =
     active?.status === 'awaiting_clear'
-      ? '机主取下模型并确认清台后才能继续'
-      : active?.status === 'paused'
-        ? '暂停期间的等待时间可能延长'
-        : !online
-          ? pendingNote || '设备离线，可以先排队'
-          : '估算包含换台时间，实际进度以机主确认和设备反馈为准'
+      ? '机主确认清台后才能开打下一单。'
+      : active?.status === 'paused' || printer.state === 'paused'
+        ? '暂停时间另计，等待机主恢复。'
+        : warning.includes('开打时间待机主确认')
+          ? ''
+          : '开打时间待机主确认。'
+  const breakdown = workload(line, waitMin, turnaroundMin)
   return (
     <section className="pq-summary" aria-label="当前排队情况">
       <div className="pq-focus">
@@ -284,17 +305,21 @@ function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) 
         title={
           <>
             <Timer aria-hidden />
-            排队中
+            队列任务
           </>
         }
-        value={waiting}
+        value={line.length}
         suffix="项"
       />
       <Statistic
         title={
           <>
             <Clock3 aria-hidden />
-            {online ? '新任务预计等待' : '前方工作量'}
+            {line[0]?.waitMin > 0 || (!line.length && waitMin > 0)
+              ? '设备预计占用'
+              : active
+                ? '队列剩余工时'
+                : '队列预计工时'}
           </>
         }
         value={waitMin}
@@ -303,14 +328,14 @@ function Overview({ printer = {}, deviceInfo, active, waiting, waitMin, user }) 
       <div className="pq-footnote">
         {deviceInfo.support === 'display' ? (
           '当前设备仅供展示，暂不接受新任务。'
-        ) : !online ? (
-          <>
-            {warning.replace(/[。.]$/u, '')}。
-            {!warning.includes('开打时间待机主确认') && '开打时间待机主确认。'}
-            {waitMin === 0 ? '0 分钟仅表示前方没有任务。' : '工作量按任务与清台用时估算。'}
-          </>
         ) : (
-          warning + '。提交后不会自动开打。'
+          <>
+            {breakdown && <span className="pq-workload">{breakdown}</span>}
+            <span>
+              {warning && warning.replace(/[。.]?$/u, '。')}
+              {timing}
+            </span>
+          </>
         )}
       </div>
     </section>
@@ -774,8 +799,8 @@ function TaskRows({ job, online, turnaroundMin }) {
         : queued
           ? [
               when(job, online) + '。',
-              Number.isFinite(turnaroundMin) ? '每单预留 ' + duration(turnaroundMin) + ' 换台。' : '',
-              online ? '实际进度以机主确认和打印板状态为准。' : '设备离线，开打时间待机主确认。',
+              Number.isFinite(turnaroundMin) ? '每单另预留 ' + duration(turnaroundMin) + ' 清台。' : '',
+              online ? '实际进度以机主确认和打印板状态为准。' : '设备离线，排队工时仅供参考。',
             ].join('')
           : '任务已通过审核，开打和清台由机主登记。',
     },
@@ -1287,7 +1312,7 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
     <div className="pq bui-theme">
       <div className="page-heading">
         <h1>打印队列</h1>
-        {!displayOnly && (
+        {!displayOnly && (page !== 'queue' || line.length > 0) && (
           <Button className="rounded-full" size="lg" onClick={() => navigate('submit')}>
             <Plus />
             提交模型
@@ -1296,6 +1321,8 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
       </div>
       <div className="pq-layout">
         <Overview
+          line={line}
+          turnaroundMin={data.turnaroundMin}
           printer={printer}
           deviceInfo={deviceInfo}
           active={active}
@@ -1326,28 +1353,32 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                 </SegmentedControlItem>
               ))}
             </SegmentedControl>
-            <InputGroup className="pq-search">
-              <InputGroupAddon>
-                <Search aria-hidden="true" />
-              </InputGroupAddon>
-              <InputGroupInput
-                nativeInput
-                type="search"
-                aria-label="搜索任务"
-                placeholder="搜索任务、编号、用户或状态"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
+            {pool.length > 0 && (
+              <InputGroup className="pq-search">
+                <InputGroupAddon>
+                  <Search aria-hidden="true" />
+                </InputGroupAddon>
+                <InputGroupInput
+                  nativeInput
+                  type="search"
+                  aria-label="搜索任务"
+                  placeholder="搜索任务、编号、用户或状态"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </InputGroup>
+            )}
+          </div>
+          {pool.length > 0 && (
+            <div className="pq-filterline">
+              <FilterTable
+                filters={tabs.map(([key, label, rows]) => ({ key, label, count: rows.length }))}
+                filter={scope}
+                setFilter={setScope}
               />
-            </InputGroup>
-          </div>
-          <div className="pq-filterline">
-            <FilterTable
-              filters={tabs.map(([key, label, rows]) => ({ key, label, count: rows.length }))}
-              filter={scope}
-              setFilter={setScope}
-            />
-            {page !== 'queue' && user.role !== 'admin' && <small>仅显示自己的任务</small>}
-          </div>
+              {page !== 'queue' && user.role !== 'admin' && <small>仅显示自己的任务</small>}
+            </div>
+          )}
           {page === 'archive' && pool.length >= 100 && (
             <p className="pq-sub">这里只列出最近 100 项，较早的任务可到统计页查找。</p>
           )}
@@ -1395,10 +1426,15 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                 ) : (
                   !displayOnly && (
                     <div className="pq-buttons">
-                      <Button size="sm" onClick={() => navigate('submit')}>
-                        上传模型
+                      <Button size="lg" className="rounded-full" onClick={() => navigate('submit')}>
+                        <Plus aria-hidden /> 上传模型
                       </Button>
-                      <Button size="sm" variant="outline" onClick={() => navigate('chat')}>
+                      <Button
+                        size="lg"
+                        variant="outline"
+                        className="rounded-full"
+                        onClick={() => navigate('chat')}
+                      >
                         <MessagesSquare aria-hidden="true" /> 对话建模
                       </Button>
                     </div>
@@ -1461,7 +1497,7 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                     <div className="pq-date">
                       <strong>{when(j, isOnline(printer))}</strong>
                       <span>
-                        {j.estimated ? '估计' : '计划'}用时 {duration(j.durationMin)}
+                        {j.estimated ? '预计打印' : '计划打印'} {duration(j.durationMin)}
                       </span>
                     </div>
                     <QueueBadge

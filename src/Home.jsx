@@ -5,7 +5,6 @@ import { Accordion as BaseUIAccordion } from '@base-ui/react/accordion'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
-  ArrowUp,
   ArrowUpRight,
   Box,
   Check,
@@ -20,7 +19,6 @@ import {
   ListOrdered,
   Spool,
   Paperclip,
-  Plus,
   Tag,
   Upload,
   X,
@@ -32,13 +30,23 @@ import { SegmentedControl } from './upstream/affect/segmented-control'
 import { StatusDot } from './upstream/arc/status-dot'
 import { AnimatedCounter } from './upstream/arc/animated-counter'
 import { Button } from './upstream/coss/ui/button'
+import {
+  Menu,
+  MenuTrigger,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuItem,
+} from './upstream/coss/ui/menu'
 import { Badge } from './upstream/coss/ui/badge'
 import { Card } from './upstream/coss/ui/card'
 import { Progress } from './upstream/coss/ui/progress'
+import { Tooltip, TooltipProvider, TooltipTrigger, TooltipPopup } from './upstream/coss/ui/tooltip'
 import { Textarea } from './upstream/coss/ui/textarea'
 import { Empty, EmptyMedia, EmptyDescription } from './upstream/coss/ui/empty'
 import Printer3D from './Printer3D'
 import { h3c, presets } from './catalog.mjs'
+import './chat/Composer.css'
 import './Home.css'
 
 const pendingLabel = import.meta.env?.VITE_PRINTROOM_PENDING?.trim()
@@ -121,7 +129,118 @@ function fileIssue(file) {
     : ''
 }
 
-function QuickChat({ open, navigate, api, setInitial }) {
+const sources = { local: '本地规则', codex: 'Codex', claude: 'Claude' }
+function useAssistant(api, user) {
+  const preferenceKey = user?.historyId ? 'printroom:local-only:' + user.historyId : null
+  const [access, setAccess] = useState(null)
+  const [choice, setChoice] = useState(null)
+  const [attempt, retry] = useState(0)
+  const apiRef = useRef(api)
+  apiRef.current = api
+  useEffect(() => {
+    const controller = new AbortController()
+    async function load() {
+      try {
+        const result = await apiRef.current('/api/chat', { signal: controller.signal })
+        if (controller.signal.aborted) return
+        const providers = result.providers.filter((id) => Object.hasOwn(sources, id))
+        if (!providers.length) throw Error('暂无可用助手')
+        let preferred = result.defaultProvider
+        try {
+          if (preferenceKey && sessionStorage.getItem(preferenceKey) === '1') preferred = 'local'
+        } catch {}
+        setAccess({
+          providers,
+          codexMode: result.codexMode,
+          preferred: providers.includes(preferred) ? preferred : 'local',
+        })
+      } catch {
+        if (!controller.signal.aborted) setAccess({ providers: [], error: true })
+      }
+    }
+    load()
+    return () => controller.abort()
+  }, [attempt, preferenceKey])
+  function choose(id) {
+    if (!access?.providers.includes(id)) return
+    setChoice(id)
+    if (preferenceKey) {
+      try {
+        if (id === 'local') sessionStorage.setItem(preferenceKey, '1')
+        else sessionStorage.removeItem(preferenceKey)
+      } catch {}
+    }
+  }
+  return {
+    provider: choice ?? access?.preferred ?? 'default',
+    access,
+    choose,
+    reconnect() {
+      setAccess(null)
+      retry((n) => n + 1)
+    },
+  }
+}
+
+function ProviderMenu({ assistant }) {
+  const { access, provider, choose, reconnect } = assistant
+  const label =
+    provider === 'codex' && access?.codexMode === 'cli'
+      ? '本机 Codex'
+      : (sources[provider] ?? (access?.error ? '重新连接' : '打印助手'))
+  const [shown, setShown] = useState(false)
+  return (
+    <Menu open={shown} onOpenChange={setShown}>
+      <MenuTrigger
+        render={<Button variant="ghost" className="ph-assistant" aria-label={'选择助手 · ' + label} />}
+      >
+        <AssistantAvatar provider={provider} size={30} />
+        <span>{label}</span>
+        <ChevronDown size={14} />
+      </MenuTrigger>
+      <MenuPopup align="start" className="bui-theme ph-provider-menu">
+        {access?.error ? (
+          <MenuItem onClick={reconnect}>重新连接助手</MenuItem>
+        ) : !access ? (
+          <p role="status">正在读取助手…</p>
+        ) : (
+          <MenuRadioGroup
+            value={provider}
+            aria-label="可用助手"
+            onValueChange={(id) => {
+              choose(id)
+              setShown(false)
+            }}
+          >
+            {access.providers.map((id) => (
+              <MenuRadioItem key={id} value={id} label={sources[id]}>
+                <span className="ph-provider-choice">
+                  <AssistantAvatar provider={id} size={24} />
+                  {sources[id]}
+                  {id === 'codex' && <small>{access.codexMode === 'cli' ? '本机 CLI' : 'OpenAI API'}</small>}
+                </span>
+              </MenuRadioItem>
+            ))}
+          </MenuRadioGroup>
+        )}
+        <p>在对话页确认后发送</p>
+      </MenuPopup>
+    </Menu>
+  )
+}
+
+// Lobe UI src/chat/ChatInputArea/components/ChatInputActionBar.tsx
+function ChatInputActionBar({ leftAddons, rightAddons }) {
+  return (
+    <div className="lobe-chat-input-action-bar">
+      <div className="lobe-chat-input-action-bar-left">{leftAddons}</div>
+      <div className="lobe-chat-input-action-bar-right">{rightAddons}</div>
+    </div>
+  )
+}
+
+function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
+  const hasDraft = Boolean(initial?.model || initial?.draft || initial?.settings)
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
   const uploadControl = useRef(null)
@@ -165,7 +284,7 @@ function QuickChat({ open, navigate, api, setInitial }) {
     input.current?.focus()
   }
   function proceed() {
-    open({ text: text.trim(), file })
+    if (!uploadControl.current) open({ text, file })
   }
   return (
     <section className="ph-start" aria-labelledby="ph-question">
@@ -178,68 +297,91 @@ function QuickChat({ open, navigate, api, setInitial }) {
         aria-label="选择模型文件"
         onChange={attach}
       />
-      <ChatComposer
-        allowEmpty={Boolean(file)}
-        className="ph-entry"
-        value={text}
-        onChange={setText}
-        inputRef={input}
-        Input={Textarea}
-        Send={Button}
-        inputProps={{ unstyled: true, name: 'prompt', autoComplete: 'off', 'aria-label': '描述想打印的物件' }}
-        placeholder="描述想法，或添加模型询问打印建议…"
-        maxLength={2000}
-        onSubmit={proceed}
-        sendProps={{ 'aria-label': '在对话中继续', title: '在对话中继续', size: 'icon-lg', variant: 'ghost' }}
-        attachment={
-          <>
-            {file && (
-              <div className="ph-attach">
-                <FileBox />
-                <span className="truncate">{file.name}</span>
-                <Button variant="ghost" size="icon-xs" aria-label="移除附件" onClick={() => setFile(null)}>
-                  <X />
-                </Button>
-              </div>
-            )}
-            {error && (
-              <p role="alert">
-                {error}
-                <Button variant="ghost" size="icon-xs" onClick={() => setError('')} aria-label="清除提示">
-                  <X />
-                </Button>
-              </p>
-            )}
-          </>
-        }
-        actions={
-          <>
-            <Button
-              variant="outline"
-              size="icon-lg"
-              className="rounded-full"
-              title="添加 STL、OBJ 或 3MF 模型"
-              aria-label="添加对话附件"
-              onClick={() => picker.current?.click()}
-            >
-              {file ? <Paperclip /> : <Plus />}
-            </Button>
-            <Button
-              variant="ghost"
-              className="ph-assistant rounded-full text-sm"
-              onClick={proceed}
-              aria-label="打开打印助手对话"
-            >
-              <span aria-hidden="true">
-                <AssistantAvatar provider="local" size={36} />
-              </span>
-              打印助手
-            </Button>
-          </>
-        }
-      >
-        <ArrowUp />
-      </ChatComposer>
+      <div className="pc2">
+        <ChatComposer
+          allowEmpty
+          disabled={uploading}
+          className="ph-entry pc2-composer"
+          value={text}
+          onChange={setText}
+          inputRef={input}
+          Input={Textarea}
+          Send={Button}
+          inputProps={{
+            unstyled: true,
+            'aria-describedby': 'ph-guidance',
+            name: 'prompt',
+            autoComplete: 'off',
+            'aria-label': '描述想打印的物件',
+          }}
+          placeholder="描述想法，或附上模型询问打印建议…"
+          maxLength={2000}
+          onSubmit={proceed}
+          sendProps={{
+            'aria-label': text.trim() || file ? '在对话中继续' : '打开打印助手对话',
+            title: '在对话中继续，确认后发送',
+            size: 'icon-lg',
+            variant: 'ghost',
+            style: {},
+          }}
+          attachment={
+            <>
+              {file && (
+                <div className="ph-attach">
+                  <FileBox />
+                  <span className="truncate">{file.name}</span>
+                  <Button variant="ghost" size="icon-xs" aria-label="移除附件" onClick={() => setFile(null)}>
+                    <X />
+                  </Button>
+                </div>
+              )}
+              {error && (
+                <p role="alert">
+                  {error}
+                  <Button variant="ghost" size="icon-xs" onClick={() => setError('')} aria-label="清除提示">
+                    <X />
+                  </Button>
+                </p>
+              )}
+            </>
+          }
+          actions={
+            <ChatInputActionBar
+              leftAddons={
+                <>
+                  <Button
+                    variant="ghost"
+                    className="pc2-upload"
+                    title="仅加入对话草稿，可选 STL、OBJ 或 3MF"
+                    aria-label={file ? '更换对话附件' : '添加对话附件'}
+                    disabled={uploading}
+                    onClick={() => picker.current?.click()}
+                  >
+                    <Paperclip />
+                    <span>{file ? '更换附件' : '对话附件'}</span>
+                  </Button>
+                  <ProviderMenu assistant={assistant} />
+                </>
+              }
+              rightAddons={text.length > 1800 && <small className="pc2-length">{text.length}/2000</small>}
+            />
+          }
+        >
+          <span className="ph-confirm">进入对话</span>
+          <ArrowRight />
+        </ChatComposer>
+      </div>
+      <p id="ph-guidance" className="ph-guidance" aria-live="polite">
+        {assistant.provider === 'codex' || assistant.provider === 'claude'
+          ? '确认发送后，' +
+            (assistant.provider === 'claude'
+              ? 'Anthropic API'
+              : assistant.access?.codexMode === 'cli'
+                ? '官方 Codex'
+                : 'OpenAI API') +
+            ' 将处理文字和打印摘要，不传模型文件。'
+          : '进入对话后，你可以修改草稿再发送。'}
+      </p>
       <input
         type="file"
         hidden
@@ -258,20 +400,23 @@ function QuickChat({ open, navigate, api, setInitial }) {
           size="lg"
           disabled={uploading}
           onClick={() => (file ? uploadModel(file) : modelPicker.current?.click())}
-          title="上传后进入参数确认页，不会自动排队"
+          title={
+            file ? '上传当前附件并设置打印参数，确认后才排队' : '从本机上传模型并设置打印参数，确认后才排队'
+          }
         >
           <Upload />
-          {uploading ? '正在上传…' : file ? '用附件新建任务' : '上传模型'}
+          {uploading ? '正在上传…' : file ? '用附件设置打印' : '上传并设置打印'}
         </Button>
         <Button
           className="rounded-full px-4 text-sm"
           size="lg"
           variant="outline"
           disabled={uploading}
+          title={hasDraft ? '继续填写上次的打印任务' : '先打开任务表单，再选择或上传模型'}
           onClick={() => navigate('submit')}
         >
           <ListPlus />
-          新建任务
+          {hasDraft ? '继续配置任务' : '新建空白任务'}
         </Button>
         <Button
           className="rounded-full px-4 text-sm"
@@ -292,7 +437,7 @@ function QuickChat({ open, navigate, api, setInitial }) {
     </section>
   )
 }
-function Device({ profile, printer, materials, active, waitMin, navigate }) {
+function Device({ profile, printer, materials, active, waitMin, turnaroundMin, navigate }) {
   const { brand, model, volume } = profile
   const isH3C = profile.id === h3c.id
   const hasVolume = volume?.length === 3 && volume.every((n) => Number.isFinite(n) && n > 0)
@@ -306,7 +451,10 @@ function Device({ profile, printer, materials, active, waitMin, navigate }) {
     printing && Number.isFinite(printer.progress) ? Math.max(0, Math.min(100, printer.progress)) : null
   let note = '提交任务后，机主会核对材料和切片。'
   if (blocked) note = '上一件等待取件，清台后才能开始下一单。'
-  else if (offline) note = pendingNote || '可先提交模型，实际开打时间由机主确认。'
+  else if (offline)
+    note =
+      pendingNote ||
+      (active.length ? '可提前提交模型，机主会核对材料和切片。' : '可先提交模型，实际开打时间由机主确认。')
   else if (state === 'paused') note = '打印已暂停，恢复后重新估算等待时间。'
   else if (state === 'error') note = '设备需要机主处理，开打时间待确认。'
   else if (printing)
@@ -315,13 +463,23 @@ function Device({ profile, printer, materials, active, waitMin, navigate }) {
       (Number.isFinite(printer.remainingMin)
         ? '预计还需 ' + formatTime(printer.remainingMin)
         : '剩余时间待更新')
+  // Mirror the manual print surcharge in server/jobs.mjs queue().
+  const external = printing && !['printing', 'paused', 'awaiting_clear'].includes(active[0]?.status)
   const unknown =
     waitingForDevice ||
     state === 'paused' ||
     state === 'error' ||
     active[0]?.status === 'paused' ||
-    (printing && !Number.isFinite(printer.remainingMin) && !active.length)
+    (external && !Number.isFinite(printer.remainingMin))
 
+  const clearance = (active.length + Number(external)) * turnaroundMin
+  const split =
+    !unknown &&
+    (active.length || printing) &&
+    Number.isFinite(clearance) &&
+    clearance > 0 &&
+    Number.isFinite(waitMin) &&
+    waitMin >= clearance
   const signal =
     { printing: 'online', idle: 'online', offline: 'offline', paused: 'away', error: 'degraded' }[state] ||
     'offline'
@@ -347,6 +505,7 @@ function Device({ profile, printer, materials, active, waitMin, navigate }) {
         </div>
         <div className="ph-model">
           <Printer3D printer={printer} materials={materials} profile={profile} />
+          {offline && isH3C && <span className="ph-illustration">料卷配色仅为示意</span>}
         </div>
       </div>
       <dl className="ph-figures">
@@ -358,11 +517,13 @@ function Device({ profile, printer, materials, active, waitMin, navigate }) {
         </div>
         <div>
           <dt>
-            {waitingForDevice
-              ? '预计开打'
-              : active.length || printing
-                ? '队列剩余估时（含清台）'
-                : '新任务预计等待'}
+            {split
+              ? '队列工作量'
+              : waitingForDevice
+                ? '预计开打'
+                : active.length || printing
+                  ? '队列剩余估时（含清台）'
+                  : '新任务预计等待'}
           </dt>
           <dd>{unknown ? '待确认' : formatTime(waitMin)}</dd>
         </div>
@@ -370,6 +531,12 @@ function Device({ profile, printer, materials, active, waitMin, navigate }) {
           <ArrowUpRight />
         </Button>
       </dl>
+      {split ? (
+        <p className="ph-split">
+          打印 {formatTime(waitMin - clearance)} · 清台 {formatTime(clearance)}
+          {offline ? ' · 开打时间待确认' : ''}
+        </p>
+      ) : null}
     </Card>
   )
 }
@@ -657,53 +824,60 @@ function EntityCard({ image, subtitle, badge, title, description, actions, onAct
 }
 
 // InsightCards.tsx → AllocationCard. Keep the selected segment, segmented
-// bar, legend and detail area. Use mass rather than price. A minimum hit
-// area keeps nearly empty spools operable. Slot mode has equal-width cells.
+// bar, legend and detail area. Keep a fixed target per color and report
+// mass in the preview, so wrapping the final row never suggests more stock.
 function AllocationCard({ segments, select, bySlot }) {
   const [selected, setSelected] = useState()
   const active = segments.find((s) => s.name === selected && s.id) ?? segments.find((s) => s.id)
   return (
     <>
       {(segments.length > 1 || bySlot) && (
-        <div className="ph-segments mt-4 flex gap-1" role="group" aria-label="选择耗材颜色">
-          {segments.map((s) => (
-            <Button
-              key={s.name}
-              variant="ghost"
-              size="icon"
-              disabled={!s.id}
-              aria-pressed={active === s}
-              aria-label={s.label + (s.notice ? ' · ' + s.notice : '')}
-              title={s.label + (s.id ? ' · ' + s.amount + (s.notice ? ' · ' + s.notice : '') : '')}
-              onClick={() => setSelected(s.name)}
-              className="relative h-full overflow-hidden rounded-full transition-[opacity,transform,box-shadow] duration-300 active:scale-[0.98]"
-              style={{
-                flexGrow: bySlot ? 1 : s.grams,
-                background: s.hex,
-                opacity: active && active !== s ? 0.86 : 1,
-                transitionTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
-              }}
-            >
-              <span
-                className="absolute inset-y-1 left-1 rounded-full bg-white/25 transition-[width,opacity] duration-500"
-                style={{ width: active === s ? 'calc(100% - 8px)' : '0%', opacity: active === s ? 1 : 0 }}
-              />
-              {active === s &&
-                (s.verified && s.available ? (
-                  <Check className="relative rounded-full bg-white p-0.5 text-black" />
-                ) : (
-                  <Clock3 className="relative rounded-full bg-white text-black" />
-                ))}
-            </Button>
-          ))}
-        </div>
+        <TooltipProvider delay={180}>
+          <div className="ph-segments mt-4" role="group" aria-label="选择耗材颜色">
+            {segments.map((s) => (
+              <Tooltip key={s.name}>
+                <TooltipTrigger
+                  render={<Button variant="ghost" size="icon" disabled={!s.id} />}
+                  disabled={!s.id}
+                  aria-pressed={active === s}
+                  aria-label={[s.label, s.notice, s.brand, s.code].filter(Boolean).join(' · ')}
+                  onClick={() => setSelected(s.name)}
+                  className="relative h-full overflow-hidden rounded-full transition-[opacity,transform,box-shadow] duration-300 active:scale-[0.98]"
+                  style={{
+                    background: s.hex,
+                    transitionTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
+                  }}
+                >
+                  <span
+                    className="absolute inset-y-1 left-1 rounded-full bg-white/25 transition-[width,opacity] duration-500"
+                    style={{ width: active === s ? 'calc(100% - 8px)' : '0%', opacity: active === s ? 1 : 0 }}
+                  />
+                  {active === s &&
+                    (s.verified && s.available ? (
+                      <Check className="relative rounded-full bg-white p-0.5 text-black" />
+                    ) : (
+                      <Clock3 className="relative rounded-full bg-white text-black" />
+                    ))}
+                </TooltipTrigger>
+                <TooltipPopup sideOffset={8}>
+                  <strong className="block font-medium">
+                    {[s.brand, s.label, s.code].filter(Boolean).join(' · ')}
+                  </strong>
+                  {s.id && (
+                    <span>{[s.amount, s.diameter + ' mm', s.notice].filter(Boolean).join(' · ')}</span>
+                  )}
+                </TooltipPopup>
+              </Tooltip>
+            ))}
+          </div>
+        </TooltipProvider>
       )}
       {active ? (
         <EntityCard
           image={<span className="ph-reel" aria-hidden style={{ '--spool': active.hex }} />}
           badge={active.notice ? { label: active.notice, color: 'warning' } : null}
-          title={active.label}
-          subtitle={active.amount + ' · ' + active.diameter + ' mm'}
+          title={[active.label, active.code].filter(Boolean).join(' · ')}
+          subtitle={[active.brand, active.amount, active.diameter + ' mm'].filter(Boolean).join(' · ')}
           description={
             active.available && !active.verified ? '数量为预估，需机主验收并装料后才能打印。' : null
           }
@@ -800,8 +974,9 @@ export default function Home({ data, navigate, initial, setInitial, api, user })
   const { printer = {}, materials = [], jobs = [], waitMin } = data
   const profile = deviceProfile(data.catalog, printer)
   const active = jobs.filter((j) => j.position != null && Object.hasOwn(jobLabels, j.status))
+  const assistant = useAssistant(api, user)
   function openChat(chatDraft) {
-    setInitial({ chatDraft })
+    setInitial({ chatDraft: { ...chatDraft, provider: assistant.provider } })
     navigate('chat')
   }
   function open(id) {
@@ -817,9 +992,19 @@ export default function Home({ data, navigate, initial, setInitial, api, user })
   }
   return (
     <div className="ph bui-theme">
-      <QuickChat open={openChat} navigate={navigate} api={api} setInitial={setInitial} />
+      <QuickChat
+        assistant={assistant}
+        initial={initial}
+        open={openChat}
+        navigate={navigate}
+        api={api}
+        setInitial={setInitial}
+      />
       <div className="ph-summary">
-        <Device {...{ profile, printer, materials, active, waitMin, navigate }} />
+        <Device
+          {...{ profile, printer, materials, active, waitMin, navigate }}
+          turnaroundMin={data.turnaroundMin}
+        />
         <Shelf {...{ data, select }} admin={user?.role === 'admin'} go={() => navigate('materials')} />
       </div>
       <Jobs {...{ active, open, openChat }} turnaroundMin={data.turnaroundMin} go={() => navigate('queue')} />

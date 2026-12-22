@@ -12,6 +12,8 @@ import {
   Check,
   ChevronRight,
   AtSign,
+  ArrowBigUp,
+  CornerDownLeft,
   Mic,
   Paperclip,
   Files,
@@ -173,50 +175,52 @@ function AttachMenu({ chat, disabled, chooseModel }) {
         aria-label="选择模型文件"
         onFiles={chat.stageFiles}
       />
-      <Menu.Root>
-        <AttachmentTrigger disabled={disabled} uploading={chat.busy === 'upload'} />
-        <Menu.Portal>
-          <Menu.Positioner className="pc2-layer" side="top" align="start" sideOffset={10} collisionPadding={12}>
-            <Menu.Popup className="pc2-menu" finalFocus={false}>
-              <Menu.Item className="pc2-item" onClick={() => upload.current?.click()}>
-                <Paperclip />
-                从本机选择<small>STL · OBJ · 3MF</small>
-              </Menu.Item>
-              <Menu.Item
-                className="pc2-item"
-                onClick={() => {
-                  setQuery('')
-                  setLibrary(true)
-                }}
-              >
-                <Box />
-                我的模型<small>@ · {chat.models.length}</small>
-                <ChevronRight />
-              </Menu.Item>
-              {chat.uploadCount > 0 && (
-                <Menu.Item className="pc2-item" onClick={chat.openUploads}>
-                  <Files />
-                  继续处理上传<small>{chat.uploadCount} 个文件</small>
+      <div className="pc2-upload-split" role="group" aria-label="模型附件">
+        <UploadButton disabled={disabled} onClick={() => upload.current?.click()} />
+        <Menu.Root>
+          <AttachmentTrigger disabled={disabled} uploading={chat.busy === 'upload'} />
+          <Menu.Portal>
+            <Menu.Positioner className="pc2-layer" side="top" align="start" sideOffset={10} collisionPadding={12}>
+              <Menu.Popup className="pc2-menu" finalFocus={false}>
+                <Menu.Item className="pc2-item" onClick={() => upload.current?.click()}>
+                  <Paperclip />
+                  从本机选择<small>STL · OBJ · 3MF</small>
                 </Menu.Item>
-              )}
-              <Menu.Separator className="pc2-rule" />
-              <Menu.Item
-                className="pc2-item"
-                onClick={() => {
-                  chat.pick('/')
-                  requestAnimationFrame(() => chat.composer.current?.focus())
-                }}
-                disabled={!!chat.text}
-              >
-                <Slash />
-                快捷提示<small> / </small>
-              </Menu.Item>
-              <p>可多选、拖放或粘贴，每个文件最多 80 MiB。每次对话只使用一个模型。</p>
-            </Menu.Popup>
-          </Menu.Positioner>
-        </Menu.Portal>
-      </Menu.Root>
-      <UploadButton disabled={disabled} onClick={() => upload.current?.click()} />
+                <Menu.Item
+                  className="pc2-item"
+                  onClick={() => {
+                    setQuery('')
+                    setLibrary(true)
+                  }}
+                >
+                  <Box />
+                  我的模型<small>@ · {chat.models.length}</small>
+                  <ChevronRight />
+                </Menu.Item>
+                {chat.uploadCount > 0 && (
+                  <Menu.Item className="pc2-item" onClick={chat.openUploads}>
+                    <Files />
+                    继续处理上传<small>{chat.uploadCount} 个文件</small>
+                  </Menu.Item>
+                )}
+                <Menu.Separator className="pc2-rule" />
+                <Menu.Item
+                  className="pc2-item"
+                  onClick={() => {
+                    chat.pick('/')
+                    requestAnimationFrame(() => chat.composer.current?.focus())
+                  }}
+                  disabled={!!chat.text}
+                >
+                  <Slash />
+                  快捷提示<small> / </small>
+                </Menu.Item>
+                <p>可多选、拖放或粘贴，每个文件最多 80 MiB。每次对话只使用一个模型。</p>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      </div>
       <ActionIconGroup
         disabled={disabled}
         variant="borderless"
@@ -243,11 +247,6 @@ function AttachMenu({ chat, disabled, chooseModel }) {
           },
         ]}
       />
-      {chat.uploadCount > 0 && (
-        <Button variant="ghost" className="pc2-resume" disabled={disabled} onClick={chat.openUploads}>
-          文件 ({chat.uploadCount})
-        </Button>
-      )}
       <Popover.Root open={library} onOpenChange={setLibrary}>
         <Popover.Trigger
           type="button"
@@ -281,12 +280,13 @@ function AttachMenu({ chat, disabled, chooseModel }) {
                     onClick={() => choose(item)}
                   >
                     <FileTypeIcon name={item.name} size={28} />
-                    <span>{item.name}</span>
-                    {item.id === chat.model?.id ? (
-                      <Check />
-                    ) : (
-                      <small>{summary(item).split(' · ').slice(0, 2).join(' · ')}</small>
-                    )}
+                    <span className="pc2-model-row">
+                      <span>{item.name}</span>
+                      <small>
+                        {summary(item)} · #{item.id.slice(0, 8)}
+                      </small>
+                    </span>
+                    {item.id === chat.model?.id && <Check />}
                   </Button>
                 ))}
                 {!models.length && <p>{query ? '没有匹配的文件' : '暂无模型。上传的模型会保存在这里。'}</p>}
@@ -483,7 +483,9 @@ export default function Composer({ chat }) {
   const [listening, setListening] = useState(false)
   const [interim, setInterim] = useState('')
   const { preview, dialog, chooseModel } = useAttachmentPreview(chat)
-  const chip = <AttachmentChip chat={chat} disabled={!!busy || listening} preview={preview} />
+  // Lobe UI src/chat/ChatInputArea/ChatInputArea.tsx · MIT © 2023 LobeHub.
+  // A separate topAddons row for the file keeps the left and right actions reachable.
+  const topAddons = <AttachmentChip chat={chat} disabled={!!busy || listening} preview={preview} />
   const fileOnly = Boolean((file || (model && !chat.inlineModel)) && !text.trim())
   const disabled =
     !!busy ||
@@ -513,20 +515,29 @@ export default function Composer({ chat }) {
   const actions = (
     <ChatInputActionBar
       mobile={chat.mobile}
-      leftAddons={
-        <>
-          <AttachMenu chat={chat} chooseModel={chooseModel} disabled={!!busy || listening} />
-          {chat.inlineModel && chip}
-        </>
-      }
+      leftAddons={<AttachMenu chat={chat} chooseModel={chooseModel} disabled={!!busy || listening} />}
       rightAddons={
-        <Voice
-          chat={chat}
-          setInterim={setInterim}
-          onListening={setListening}
-          listening={listening}
-          disabled={!!busy || text.length >= MAX_LENGTH}
-        />
+        <>
+          {!chat.mobile && !busy && !listening && (
+            // Lobe UI src/chat/ChatInputArea/components/ChatSendButton.tsx · MIT © 2023 LobeHub.
+            <span className="pc2-send-hint" aria-hidden="true">
+              <CornerDownLeft />
+              发送<span>/</span>
+              <span>
+                <ArrowBigUp />
+                <CornerDownLeft />
+              </span>
+              换行
+            </span>
+          )}
+          <Voice
+            chat={chat}
+            setInterim={setInterim}
+            onListening={setListening}
+            listening={listening}
+            disabled={!!busy || text.length >= MAX_LENGTH}
+          />
+        </>
       }
     />
   )
@@ -563,7 +574,7 @@ export default function Composer({ chat }) {
             }
             attachment={
               <>
-                {!chat.inlineModel && chip}
+                {topAddons}
                 {text.length > 1800 && !listening && (
                   <small className="pc2-length">
                     {text.length}/{MAX_LENGTH}

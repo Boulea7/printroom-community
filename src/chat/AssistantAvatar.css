@@ -64,3 +64,11 @@
     transform: translate(0, -0.8px) scale(1);
   }
 }
+
+.lobe-agent-orb {
+  position: absolute;
+  inset-block-start: -3px;
+  inset-inline-end: -3px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px var(--surface, #fff);
+}

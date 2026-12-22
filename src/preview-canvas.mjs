@@ -16,6 +16,7 @@ export function canvasPreview(canvas) {
     const { position, normal: normals } = mesh.geometry.attributes
     const halfWidth = canvas.width / 2,
       halfHeight = canvas.height / 2
+    const centerY = halfHeight * (1 + camera.projectionMatrix.elements[9])
     const scale = (halfHeight * camera.projectionMatrix.elements[5]) / camera.position.length()
     camera.updateMatrixWorld()
     mesh.updateMatrixWorld()
@@ -27,7 +28,7 @@ export function canvasPreview(canvas) {
       for (let j = i; j < i + 3; j++) {
         vertex.fromBufferAttribute(position, j).applyMatrix4(matrix)
         coords[j * 2] = halfWidth + vertex.x * scale
-        coords[j * 2 + 1] = halfHeight - vertex.y * scale
+        coords[j * 2 + 1] = centerY - vertex.y * scale
         depth += vertex.z
       }
       faces.push({ index: i, depth })

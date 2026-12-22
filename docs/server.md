@@ -22,6 +22,20 @@
 
 反向代理须保留原始 Host 和 Origin，覆盖客户端送来的转发头。预留至少 81 MiB 上传体积与足够的上传超时。不要缓存 API、会话、下载和私密文件，不要将认证请求头写入日志。默认不开放跨域请求。浏览器写操作需要同源 Origin 和 JSON，上传用 multipart。CLI 通过专用登录获取 Bearer 会话，写操作还须带 `X-Printroom-CLI: 1`。登录接口没有共享默认密码。
 
+## 助手运行环境
+
+在服务管理器中选择[一种 Codex CLI 模式](agent.md#提供方)，更新环境后重启服务。不要通过前端构建变量、浏览器表单或上传模型传递以下运行设置。
+
+| 配置 | 作用 |
+| --- | --- |
+| `PRINTROOM_CODEX_USE_OWNER_LOGIN=1` | 启用 macOS 机主登录。须同一系统用户已通过官方 CLI 登录 |
+| `PRINTROOM_CODEX_OWNER_ID` | 绑定当前站点已启用的管理员数字 ID。以本人登录后的 `GET /api/me` 为准 |
+| `PRINTROOM_CODEX_BIN` | 机主模式固定为 `/opt/homebrew/bin/codex`。专用模式使用原生可执行文件绝对路径 |
+| `PRINTROOM_CODEX_HOME` | 专用模式的独立运行目录。机主模式必须省略 |
+| `PRINTROOM_CODEX_HTTPS_PROXY_PORT` | 可选，服务内 Codex CLI 的本机 HTTP CONNECT 代理端口 |
+
+共享 API 由[提供方配置](agent.md#提供方)单独控制。只打算让机主使用在线模型时，保持共享 API 关闭。部署完成后[验证实际回复与成员权限](operations.md#检查和停用在线助手)。
+
 ## 运维
 
 - `GET /api/health` 返回 200 只说明 HTTP 服务已启动。打印机、库存、SMTP 和模型推理分开核验，参见[打印机](printer.md)、[邮件](mail.md)和[打印助手](agent.md)。

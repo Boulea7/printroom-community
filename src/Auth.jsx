@@ -261,18 +261,24 @@ function InputPassword({ visible, setVisible, ...props }) {
 
 // Primer's FormControl, simplified to explicit slots for the coss native input and password group.
 // A single control owns the label, validation and optional caption IDs across both flows.
-function FormControl({ name, label, action, validation, caption, children, after }) {
+function FormControl({ name, label, action, validation, caption, hint, children, after }) {
   const id = 'pr-auth-' + name
   const validationMessageId = validation ? id + '-validationMessage' : undefined
   const captionId = caption ? id + '-caption' : undefined
   const labelId = id + '-label'
-  const describedBy = [validationMessageId, captionId].filter(Boolean).join(' ') || undefined
+  const hintId = hint ? id + '-hint' : undefined
+  const describedBy = [validationMessageId, captionId, hintId].filter(Boolean).join(' ') || undefined
   return (
     <Field data-component="FormControl" data-has-label="" className="pr-auth-field" invalid={!!validation}>
       <div className="pr-auth-row flex items-center">
         <FieldLabel htmlFor={id} id={labelId}>
           {label}
         </FieldLabel>
+        {hint && (
+          <small className="pr-auth-rule" id={hintId}>
+            {hint}
+          </small>
+        )}
         {action}
       </div>
       {children({
@@ -303,6 +309,55 @@ function FormControl({ name, label, action, validation, caption, children, after
   )
 }
 
+// Lobe UI src/internal/MobileSheet/useKeyboardArea.ts
+// The login form scrolls in the document. Only collapse the preview when the
+// visual viewport loses keyboard-sized space, never on pinch zoom or focus alone.
+function useKeyboardArea(formNode, invalid) {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    const viewport = window.visualViewport
+    if (!viewport) return
+    const update = () => {
+      const hidden = document.documentElement.clientHeight - viewport.height
+      setOpen(viewport.scale <= 1 && hidden >= 120)
+    }
+    update()
+    viewport.addEventListener('resize', update)
+    return () => viewport.removeEventListener('resize', update)
+  }, [])
+  useEffect(() => {
+    if (!open) return
+    const form = formNode.current
+    let frame
+    const reveal = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() => {
+        const active = document.activeElement
+        if (!form?.contains(active) || !active.matches('input:not([type="checkbox"])')) return
+        const viewport = window.visualViewport
+        const field = active.closest('.pr-auth-field, .pr-auth-create-password') || active
+        const bounds = field.getBoundingClientRect()
+        if (
+          bounds.top < viewport.offsetTop + 10 ||
+          bounds.bottom > viewport.offsetTop + viewport.height - 10
+        ) {
+          const target = bounds.height < viewport.height - 24 ? field : active
+          target.scrollIntoView({ block: 'center', behavior: 'instant' })
+        }
+      })
+    }
+    reveal()
+    form?.addEventListener('focusin', reveal)
+    window.visualViewport.addEventListener('resize', reveal)
+    return () => {
+      cancelAnimationFrame(frame)
+      form?.removeEventListener('focusin', reveal)
+      window.visualViewport.removeEventListener('resize', reveal)
+    }
+  }, [formNode, open, invalid])
+  return open
+}
+
 export default function Auth({ api, onLogin, toggleTheme, catalog, destination }) {
   const toChat = destination === 'chat'
   const [callback] = useState(() => new URLSearchParams(window.location.search).get('googleError'))
@@ -312,6 +367,8 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
   const [invalid, setInvalid] = useState('')
 
   const formNode = useRef(null)
+  const keyboardOpen = useKeyboardArea(formNode, invalid)
+  const titleNode = useRef(null)
   const lock = useRef(false)
   useEffect(() => {
     if (callback) {
@@ -358,8 +415,14 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
   const errorNode = useRef(null)
 
   useEffect(() => {
-    if (changingMode.current)
+    if (!changingMode.current) return
+    changingMode.current = false
+    if (window.matchMedia('(pointer: coarse), (max-width: 820px)').matches) {
+      titleNode.current?.focus({ preventScroll: true })
+      titleNode.current?.scrollIntoView({ block: 'nearest' })
+    } else {
       formNode.current?.elements.namedItem(registering ? 'invite' : 'username')?.focus()
+    }
   }, [registering])
   useEffect(() => {
     if (error && !invalid) errorNode.current?.focus()
@@ -478,7 +541,10 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
 
   const UsernameInput = registering ? Input : SignInInput
   return (
-    <main className={'pr-auth grid min-h-svh lg:grid-cols-2' + (registering ? ' pr-auth-join' : '')}>
+    <main
+      data-keyboard={keyboardOpen || undefined}
+      className={'pr-auth grid min-h-svh lg:grid-cols-2' + (registering ? ' pr-auth-join' : '')}
+    >
       <div className="pr-auth-column flex flex-col gap-4 p-6 md:p-10">
         <header className="pr-auth-header flex items-center gap-2 md:justify-start">
           <span className="pr-auth-brand">
@@ -489,6 +555,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
             className="pr-auth-destination"
             href={toChat ? '#home' : '#chat'}
             aria-label={toChat ? '登录后打开工作台' : '登录后进入对话'}
+            title={toChat ? '切换登录后的去向为工作台' : '切换登录后的去向为对话'}
           >
             {toChat ? <LayoutGrid aria-hidden="true" /> : <MessageCircle aria-hidden="true" />}
             {toChat ? '工作台' : '进入对话'}
@@ -510,7 +577,13 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
         <div className="pr-auth-main flex flex-1 items-center justify-center">
           <section className="pr-auth-box bui-theme w-full max-w-sm" aria-labelledby="pr-auth-title">
             <div className="pr-auth-heading flex flex-col items-start gap-1 text-left">
-              <h1 className="text-2xl font-bold" id="pr-auth-title" aria-live="polite">
+              <h1
+                className="text-2xl font-bold"
+                id="pr-auth-title"
+                ref={titleNode}
+                tabIndex={-1}
+                aria-live="polite"
+              >
                 {registering ? '加入 Printroom' : '登录 Printroom'}
               </h1>
               <p
@@ -519,7 +592,9 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                 aria-live="polite"
               >
                 {registering
-                  ? '使用管理员提供的邀请码创建账号。'
+                  ? google === 'on'
+                    ? '先填写邀请码，再用密码或 Google 注册。'
+                    : '使用管理员提供的邀请码创建账号。'
                   : toChat
                     ? '继续与打印助手对话，或上传模型。'
                     : '上传模型，选择耗材，跟进打印进度。'}
@@ -565,7 +640,12 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                     )}
                   </FormControl>
                 )}
-                <FormControl name="username" label="用户名" validation={validation('username')}>
+                <FormControl
+                  name="username"
+                  label="用户名"
+                  validation={validation('username')}
+                  hint={registering ? '2–32 位中英文、数字或 . _ -' : undefined}
+                >
                   {(control) => (
                     <UsernameInput
                       {...(registering ? { nativeInput: true } : { prefix: UserRound })}
@@ -576,7 +656,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                       autoCapitalize="none"
                       spellCheck={false}
                       maxLength={32}
-                      placeholder={registering ? '2–32 位中英文、数字或 . _ -' : '输入用户名'}
+                      placeholder={registering ? '设置用户名' : '输入用户名'}
                       enterKeyHint="next"
                       onKeyDown={nextInput}
                     />
@@ -589,7 +669,8 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                       label="密码"
                       id="pr-auth-password"
                       autoComplete="new-password"
-                      placeholder="12–128 个字符"
+                      placeholder="设置密码"
+                      aria-describedby="pr-auth-password-hint"
                       required
                       minLength={12}
                       maxLength={128}
@@ -604,6 +685,9 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                       onKeyUp={checkCaps}
                       onBlur={() => setCaps(false)}
                     />
+                    <small className="pr-auth-rule" id="pr-auth-password-hint">
+                      12–128 个字符，不能全部相同
+                    </small>
                     {caps && <small role="status">大写锁定已开启</small>}
                   </div>
                 ) : (
@@ -629,8 +713,9 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                         <div id="pr-auth-reset">
                           <Fold open={forgot}>
                             <FieldDescription role="status">
-                              请联系管理员重置密码。登录后，前往「设置 → 我的账号」修改密码。
-                              {google === 'on' && '已绑定 Google 的账号也可直接使用 Google 登录。'}
+                              <strong>请联系管理员重置密码</strong>
+                              <span>登录后，在「设置 → 我的账号」中修改密码。</span>
+                              {google === 'on' && <span>已绑定 Google 的账号也可直接使用 Google 登录。</span>}
                             </FieldDescription>
                           </Fold>
                         </div>
@@ -703,6 +788,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                   <Alert
                     id="pr-auth-error"
                     variant="error"
+                    role="alert"
                     className="pr-auth-error"
                     ref={errorNode}
                     tabIndex={-1}

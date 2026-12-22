@@ -1,12 +1,13 @@
 /*! Printroom data adapters. See src/upstream/{beautiful,coss,affect}/ for MIT component sources. */
-import { forwardRef, lazy, Suspense, useEffect, useState } from 'react'
-import { ArrowRight, Box, ChevronDown, Download, FileBox, Settings2, X } from 'lucide-react'
+import { forwardRef, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowRight, Box, ChevronDown, Download, FileBox, PanelRightOpen, Settings2, X } from 'lucide-react'
 import { ContextCards, EntityChip } from '../upstream/beautiful/Chat'
 import { AssistantAvatar } from '../chat/AssistantAvatar'
 import { Spinner } from '../upstream/affect/spinner'
 import { Button } from '../upstream/coss/ui/button'
 import { Card } from '../upstream/coss/ui/card'
 import { Checkbox } from '../upstream/coss/ui/checkbox'
+import { Select, SelectItem, SelectTrigger, SelectValue, SelectPopup } from '../upstream/coss/ui/select'
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '../upstream/coss/ui/table'
 import {
   Popover,
@@ -239,25 +240,36 @@ function ToolChip({ icon: Icon, label, chip, open, onClick, className, ...props 
   )
 }
 
-export function Attachment({ model, onRemove, onApply, disabled, download = false, previewToggle, opened }) {
+export function Attachment({
+  model,
+  onRemove,
+  onApply,
+  disabled,
+  download = false,
+  previewToggle,
+  opened,
+  comparison,
+  onDock,
+  docked,
+}) {
   if (!model) return null
   const dims = model.dimensions?.map((v) => Number(Number(v).toFixed(2))).join(' × ')
   const info = [dims && dims + ' mm', model.triangles != null && model.triangles.toLocaleString() + ' 面']
     .filter(Boolean)
     .join(' · ')
   return (
-    <div className="bcp-attach flex items-center gap-2">
+    <div className="bcp-attach flex items-center gap-2" data-comparison={!!comparison}>
       {previewToggle ? (
         <ToolChip
           icon={Box}
           label={model.name}
-          chip={info}
+          chip={comparison || info}
           open={opened}
           onClick={previewToggle}
           className="bcp-model"
           aria-label={opened ? '收起预览' : '预览模型'}
-          aria-description={[model.name, info].filter(Boolean).join(' · ')}
-          title={model.name}
+          aria-description={[model.name, comparison, info].filter(Boolean).join(' · ')}
+          title={[model.name, info].filter(Boolean).join(' · ')}
         />
       ) : (
         <>
@@ -271,6 +283,18 @@ export function Attachment({ model, onRemove, onApply, disabled, download = fals
             <div className="bcp-muted text-xs tabular-nums">{info}</div>
           </div>
         </>
+      )}
+      {onDock && docked && <span className="bcp-preview-label">右侧预览中</span>}
+      {onDock && model.id && (
+        <TooltipIconButton
+          tooltip={docked ? '返回内联预览' : '在右侧预览'}
+          aria-pressed={docked}
+          aria-description={model.name}
+          className="bcp-dock-button"
+          onClick={onDock}
+        >
+          <PanelRightOpen size={17} />
+        </TooltipIconButton>
       )}
       {download && model.id && (
         <TooltipIconButton
@@ -308,7 +332,41 @@ const fields = {
 }
 
 // The 3D preview and hand-off keep the exact parameters selected on this draft.
-export function DraftCard({ entry, materials = [], apply, preview, setPreview, busy, volume }) {
+function modelComparison(entry, inputLabel) {
+  const { sourceModel, model, modelOperation } = entry
+  if (!sourceModel?.id || !model?.id || sourceModel.id === model.id) return
+  if (modelOperation && modelOperation !== 'edit') return
+  const before = sourceModel.dimensions
+  const after = model.dimensions
+  if (
+    ![before, after].every(
+      (d) => Array.isArray(d) && d.length === 3 && d.every((n) => Number.isFinite(n) && n >= 0),
+    )
+  )
+    return
+  const fmt = (n) => Number(n.toFixed(2))
+  const equalSides = (d) => d.every((n) => fmt(n) === fmt(d[0]))
+  const size = (d) => d.map(fmt).join(' × ')
+  // Limit the compact notation to cubes. Aspect changes, rotations and nonuniform scaling need all three axes.
+  const pair =
+    equalSides(before) && equalSides(after)
+      ? '边长 ' + fmt(before[0]) + ' → ' + fmt(after[0]) + ' mm'
+      : size(before) + ' → ' + size(after) + ' mm'
+  return (inputLabel || '输入') + ' · ' + pair
+}
+
+export function DraftCard({
+  entry,
+  materials = [],
+  apply,
+  preview,
+  setPreview,
+  busy,
+  volume,
+  inputLabel,
+  dockId,
+  dockModel,
+}) {
   const { settings, warning, missingModel, missingSourceModel } = entry
   const model = entry.model || (!missingModel && entry.sourceModel)
   const [edits, setEdits] = useState({})
@@ -348,6 +406,10 @@ export function DraftCard({ entry, materials = [], apply, preview, setPreview, b
   }
   const included = rows.filter((row) => !edits[row.key] && !row.unavailable)
   const missing = missingModel || missingSourceModel
+  const note =
+    warning === '参数仅供切片预览，确认尺寸、材料和支撑后再提交。'
+      ? '提交前请核对尺寸、材料和支撑。'
+      : warning
   const opened = !!model && preview != null && entry.key === preview
   const submit = () =>
     apply({
@@ -356,6 +418,13 @@ export function DraftCard({ entry, materials = [], apply, preview, setPreview, b
     })
   if (!model && !rows.length && !missing) return warning ? <p className="bcp-note">{warning}</p> : null
   const selectedKeys = new Set(included.map((row) => row.key))
+  // The dock identifies a file. The hand-off belongs to this turn and its checked settings.
+  const docked = !!dockId && model?.id === dockId
+  const scale = selectedKeys.has('scale') ? settings.scale : 100
+  const width = (model?.dimensions?.[0] * scale) / 100
+  const widthLabel = Number.isFinite(width) && width > 0 ? '宽 ' + Number(width.toFixed(2)) + ' mm' : ''
+  const confirmLabel = model ? ['确认打印参数', widthLabel].filter(Boolean).join(' · ') : '采纳参数'
+
   const summary = [
     selectedKeys.has('materialIds') && selected[0]?.material,
     selectedKeys.has('layerHeight') && settings.layerHeight + ' mm',
@@ -365,11 +434,17 @@ export function DraftCard({ entry, materials = [], apply, preview, setPreview, b
     .filter(Boolean)
     .join(' · ')
   return (
-    <Card className="bcp-draft bcp-panel relative overflow-hidden bui-theme">
+    <Card
+      className="bcp-draft bcp-panel relative overflow-hidden bui-theme"
+      data-previewed={docked || undefined}
+    >
       {model && (
         <div className="bcp-heading">
           <Attachment
             model={model}
+            comparison={modelComparison(entry, inputLabel)}
+            docked={docked}
+            onDock={dockModel ? (event) => dockModel(model.id, entry.key, event.currentTarget) : undefined}
             download
             opened={opened}
             previewToggle={() => setPreview(opened ? null : entry.key)}
@@ -382,7 +457,7 @@ export function DraftCard({ entry, materials = [], apply, preview, setPreview, b
             <ModelViewer
               model={model}
               volume={volume}
-              scale={selectedKeys.has('scale') ? settings.scale : 100}
+              scale={scale}
               color={selectedKeys.has('materialIds') ? selected[0]?.hex : undefined}
             />
           </Suspense>
@@ -428,29 +503,170 @@ export function DraftCard({ entry, materials = [], apply, preview, setPreview, b
         <p className="bcp-note">库存已变化，本次不带入耗材选择。请在打印设置中重新选料。</p>
       )}
       {(missing || warning) && (
-        <p className="bcp-note">{missing ? '原附件已不可用，请重新选择模型。' : warning}</p>
+        <p className="bcp-note">{missing ? '原附件已不可用，请重新选择模型。' : note}</p>
       )}
       <div className="bcp-footer">
         {!!rows.length && (
           <ToolChip
             icon={Settings2}
             className="bcp-summary"
-            label={'参数 ' + included.length + '/' + rows.length}
-            chip={summary}
+            label={details ? '收起参数' : '查看参数'}
+            chip={included.length === rows.length ? summary : '已选 ' + included.length + ' 项'}
             open={details}
             onClick={() => setDetails(!details)}
           />
         )}
         <Button
           className="bcp-confirm"
+          aria-label={confirmLabel}
+          aria-description={model?.id ? [model.name, '#' + model.id.slice(0, 8)].join(' · ') : model?.name}
           size="sm"
           disabled={busy || missing || (!model && !included.length)}
           onClick={submit}
         >
           {model ? '确认打印参数' : '采纳参数'}
+          {widthLabel && <span className="bcp-confirm-size">· {widthLabel}</span>}
           <ArrowRight size={16} />
         </Button>
       </div>
     </Card>
+  )
+}
+
+// Lobe UI src/Layout/components/LayoutToc.tsx · MIT © 2023 LobeHub. Use an aside for the preview slot.
+function LayoutToc({ tocWidth, style, children, ...rest }) {
+  return (
+    <aside className="bcp-side" style={tocWidth ? { width: tocWidth, ...style } : style} {...rest}>
+      {children}
+    </aside>
+  )
+}
+
+function previewVersions(messages) {
+  const versions = new Map()
+  let number = 0
+  for (const turn of messages) {
+    if (turn.role !== 'assistant') continue
+    const source = turn.sourceModel
+    if (source?.id && !versions.has(source.id)) versions.set(source.id, { model: source, label: '输入文件' })
+    const output = turn.model
+    if (output?.id && !versions.has(output.id))
+      versions.set(output.id, { model: output, label: '结果 ' + ++number })
+  }
+  return [...versions.values()]
+}
+
+const fileSizeText = ({ dimensions }) =>
+  Array.isArray(dimensions) && dimensions.length === 3 && dimensions.every(Number.isFinite)
+    ? dimensions.map((n) => Number(n.toFixed(2))).join(' × ') + ' mm'
+    : '尺寸待核对'
+
+// Portaled popups can outlive their closing animation. Only live overlays own Escape.
+function hasOpenOverlay() {
+  const overlays = document.querySelectorAll(
+    '[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"],dialog[open]',
+  )
+  return Array.from(overlays).some((element) => {
+    if (element.closest('[hidden],[inert],[aria-hidden="true"],[data-ending-style],[data-closed]'))
+      return false
+    return element.checkVisibility
+      ? element.checkVisibility({ visibilityProperty: true })
+      : element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible'
+  })
+}
+
+// Lobe UI src/Layout/Layout.tsx · MIT © 2023 LobeHub. Right slot uses the file, never a mutable print draft.
+export function PreviewPanel({ id, messages, volume, onChange, onClose, actions, paused }) {
+  const list = useMemo(() => previewVersions(messages), [messages])
+  const active = list.find((item) => item.model.id === id)
+  const pickerTrigger = useRef(null)
+  const options = useMemo(
+    () =>
+      list.map(({ model, label }) => ({
+        value: model.id,
+        label: label + ' · ' + fileSizeText(model) + ' · ' + model.name,
+      })),
+    [list],
+  )
+  const title = useRef(null)
+  useEffect(() => {
+    title.current?.focus({ preventScroll: true })
+  }, [])
+  useEffect(() => {
+    const close = (event) => {
+      if (
+        event.key !== 'Escape' ||
+        pickerTrigger.current?.getAttribute('aria-expanded') === 'true' ||
+        event.repeat ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.target?.closest?.('textarea, input, [contenteditable]') ||
+        hasOpenOverlay()
+      )
+        return
+      onClose()
+    }
+    // Inspect the open state before the Select consumes Escape and restores trigger focus.
+    document.addEventListener('keydown', close, true)
+    return () => document.removeEventListener('keydown', close, true)
+  }, [onClose])
+  if (!active) return null
+  const { model } = active
+  return (
+    <LayoutToc aria-label="模型版本预览" tocWidth="100%">
+      <div className="bcp-side-header">
+        <h2 tabIndex={-1} ref={title}>
+          模型预览
+        </h2>
+        <Select
+          items={options}
+          value={id}
+          onValueChange={(value) => {
+            if (value) onChange(value)
+          }}
+        >
+          <SelectTrigger ref={pickerTrigger} aria-label="切换预览版本">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectPopup alignItemWithTrigger={false} className="bcp-versions">
+            {options.map((option) => (
+              <SelectItem key={option.value} value={option.value} label={option.label}>
+                <bdi>{option.label}</bdi>
+                <small>#{option.value.slice(0, 8)}</small>
+              </SelectItem>
+            ))}
+          </SelectPopup>
+        </Select>
+        <TooltipIconButton
+          render={<a />}
+          href={'/api/models/' + encodeURIComponent(id) + '/download'}
+          download
+          tooltip="下载预览文件"
+        >
+          <Download size={17} />
+        </TooltipIconButton>
+        {actions}
+      </div>
+      <div className="bcp-side-view">
+        {!paused && (
+          <Suspense fallback={<Working label="正在加载预览" />}>
+            <ModelViewer key={id} model={model} volume={volume} />
+          </Suspense>
+        )}
+      </div>
+      <footer aria-live="polite">
+        <strong>
+          <bdi>{model.name}</bdi>
+        </strong>
+        <span>
+          {fileSizeText(model)}
+          {Number.isSafeInteger(model.triangles)
+            ? ' · ' + model.triangles.toLocaleString('zh-CN') + ' 面'
+            : ''}{' '}
+          · #{id.slice(0, 8)}
+        </span>
+        <small>按文件原尺寸预览，切换版本不改变对话附件。</small>
+      </footer>
+    </LayoutToc>
   )
 }

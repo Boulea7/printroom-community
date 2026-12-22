@@ -23,6 +23,7 @@ test('only named source files may cross the release boundary', () => {
     'src/upstream/login/personal.json',
     'src/upstream/lobe/unreviewed.tsx',
     'tests/chat-history.local.mjs',
+    'tests/codex-owner.local.mjs',
     'docs/family.md',
   ]) {
     assert.throws(() => checkFile(name, Buffer.from('text')))
@@ -44,6 +45,7 @@ test('only named source files may cross the release boundary', () => {
     'src/chat/draft.mjs',
     'tests/chat-draft.test.mjs',
     'tests/chat-history.test.mjs',
+    'tests/codex-owner.test.mjs',
     'src/ui/ChatParts.jsx',
     'src/ui/ChatParts.css',
     'src/ui/ModelLibrary.jsx',

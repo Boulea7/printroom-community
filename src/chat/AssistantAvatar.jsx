@@ -27,24 +27,24 @@ export const AssistantAvatar = memo(function AssistantAvatar({
 }) {
   const shape = SHAPES.get(provider) || 'robot'
   const thinking = state === 'thinking'
-  if (
+  // Only the single pending turn uses Beautiful UI's live AgentFace.
+  // Keep the Lobe provider silhouette stable while switching to its thinking pose.
+  const live =
     thinking &&
     typeof IntersectionObserver !== 'undefined' &&
     !globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-  ) {
-    return (
-      <span aria-hidden="true" className="bcp-avatar" style={{ width: size, height: size }}>
-        <AgentFace name={provider || 'Printroom'} size={size} state="Working" />
-      </span>
-    )
-  }
+  const stateLabel =
+    label ||
+    (thinking
+      ? ({ codex: 'Codex', claude: 'Claude', local: '本地规则' }[provider] || '助手') + ' 正在处理'
+      : undefined)
   const scene = scenes[shape]
   const still = thinking ? scene.thinking : scene.idle
-  return (
+  const avatar = (
     <svg
-      aria-hidden={label ? undefined : true}
-      aria-label={label}
-      role={label ? 'img' : undefined}
+      aria-hidden={live || !stateLabel ? true : undefined}
+      aria-label={live ? undefined : stateLabel}
+      role={!live && stateLabel ? 'img' : undefined}
       viewBox="0 0 100 100"
       data-shape={shape}
       data-state={state}
@@ -68,7 +68,7 @@ export const AssistantAvatar = memo(function AssistantAvatar({
           ))}
         </g>
       </g>
-      {thinking && (
+      {thinking && !live && (
         <g className="lobe-agent-avatar-thought">
           {THOUGHT_DOTS.map(([cx, cy, r], index) => (
             <circle cx={cx} cy={cy} key={r} r={r} style={{ animationDelay: index * 0.22 + 's' }} />
@@ -76,6 +76,20 @@ export const AssistantAvatar = memo(function AssistantAvatar({
         </g>
       )}
     </svg>
+  )
+  if (!live) return avatar
+  return (
+    <span
+      className="bcp-avatar lobe-agent-working"
+      style={{ width: size, height: size }}
+      role="img"
+      aria-label={stateLabel}
+    >
+      {avatar}
+      <span className="lobe-agent-orb" aria-hidden="true">
+        <AgentFace name={provider || 'Printroom'} size={Math.round(size * 0.4)} state="Working" />
+      </span>
+    </span>
   )
 })
 export default AssistantAvatar

@@ -19,6 +19,7 @@ import {
   Search,
   Terminal,
   Wrench,
+  Upload,
   X,
   MessageCircle,
 } from 'lucide-react'
@@ -77,7 +78,7 @@ function TopicPicker({ topics, topic, matches, term, checked, onSelect }) {
         }}
       >
         <SelectTrigger aria-label="全部指南主题">
-          <span className="guide-picker-count">全部主题 · {topics.length}</span>
+          <span className="guide-picker-count">全部主题</span>
           <SelectValue placeholder="选择主题" />
         </SelectTrigger>
         <SelectPopup alignItemWithTrigger={false} className="guide-picker-list">
@@ -145,7 +146,10 @@ function GuideCard({
     </section>
   )
 }
-function Steps({ topic, steps, onChange }) {
+// The workspace state setter is stable across routes. Keep only the first-upload checklist
+// in this app instance, never operator checks or anything in persistent browser storage.
+const uploadChecks = new WeakMap()
+function Steps({ topic, steps, onChange, onUpload }) {
   const { list, checks } = topic
   return (
     <section className="guide-steps">
@@ -178,9 +182,18 @@ function Steps({ topic, steps, onChange }) {
           <span>{line}</span>
         </label>
       ))}
-      <small>
-        {steps.length === checks.length ? '已完成自查。' : ''}勾选只在本页有效，不会操作设备或队列。
-      </small>
+      <div className="guide-check-footer">
+        <small>
+          {steps.length === checks.length ? '自查完成。' : ''}
+          {topic.id === 'start' ? '切换页面会保留勾选，刷新后重置。' : '勾选仅供自查，不会操作设备或队列。'}
+        </small>
+        {onUpload && (
+          <Button variant="primary" className="btn primary" onClick={onUpload}>
+            <Upload />
+            上传模型
+          </Button>
+        )}
+      </div>
     </section>
   )
 }
@@ -192,7 +205,13 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
   const panel = useRef(null)
   const [query, setQuery] = useState('')
   const [active, setActive] = useState(initial?.guideTopic || 'start')
-  const [checked, setChecked] = useState({})
+  const [checked, setChecked] = useState(() => uploadChecks.get(setInitial) ?? {})
+  function updateChecks(t, steps) {
+    const key = device.id + t.id
+    setChecked((prev) => ({ ...prev, [key]: steps }))
+    if (t.id === 'start' && setInitial)
+      uploadChecks.set(setInitial, { ...uploadChecks.get(setInitial), [key]: steps })
+  }
   const term = normalize(query)
   const matches = topics.filter(
     (topic, i) => index[i].includes(term) || (topic.id === 'filament' && findFilaments(term).length),
@@ -298,15 +317,9 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
             <GuideCard
               cover={<TopicIcon />}
               title={
-                <>
-                  <div className="guide-label">
-                    {topic.title} <span /> {String(topics.indexOf(topic) + 1).padStart(2, '0')} /{' '}
-                    {topics.length}
-                  </div>
-                  <h2 ref={heading} tabIndex={-1}>
-                    {topic.heading}
-                  </h2>
-                </>
+                <h2 ref={heading} tabIndex={-1}>
+                  {topic.heading}
+                </h2>
               }
               desc={topic.intro}
             />
@@ -315,21 +328,21 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
               <Steps
                 topic={topic}
                 steps={checked[device.id + topic.id] || []}
-                onChange={(v) => setChecked((c) => ({ ...c, [device.id + topic.id]: v }))}
+                onChange={(v) => updateChecks(topic, v)}
+                onUpload={topic.action?.[1] === 'submit' ? () => go(topic.action) : undefined}
               />
             )}
             {topic.id === 'start' && (
               <RecommendationCard
-                options={['filament', 'design', 'handoff'].map((key, i) => {
+                options={['filament', 'design', 'handoff'].map((key) => {
                   const t = topics.find((x) => x.id === key)
                   return {
                     key,
                     body: t.intro,
                     short: t.heading,
-                    signal: i + 1,
-                    tone: 'var(--text)',
-                    label: '步骤 ' + (i + 1),
-                    cta: t.title,
+                    Icon: symbols[key],
+                    label: t.title,
+                    cta: '查看指南',
                   }
                 })}
                 onAction={openTopic}
@@ -392,7 +405,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
               </div>
             )}
             <footer>
-              {topic.action && (
+              {topic.action && topic.action[1] !== 'submit' && (
                 <Button variant="primary" className="btn primary" onClick={() => go(topic.action)}>
                   {topic.action[0]}
                   <ArrowRight />

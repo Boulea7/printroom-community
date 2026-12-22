@@ -208,121 +208,155 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
       setSaving(false)
     }
   }
+  // coss Collapsible keeps the offline rail accessible without hiding real device or manual records.
+  const [expanded, setExpanded] = useState(false)
+  const compact = direct && !printer?.connected && !Object.keys(live).length && !manualSlots.length && !editor
+  const register = device.support !== 'display' && user?.role === 'admin' && !editor && (
+    <Button variant="quiet" className="btn sm" disabled={!data.connected} onClick={edit}>
+      <PencilLine />
+      登记料槽
+    </Button>
+  )
   return (
-    <section className="panel mat-slots">
-      <div className="mat-between">
-        <div>
-          <h2>
-            {direct ? 'AMS 3H' : device.model + ' · 料槽'}{' '}
-            <span className="muted">/ {slotLabel(numbers.length)}</span>
-          </h2>
-          <p className="muted">
-            {direct && (
-              <StatusDot
-                status={printer?.connected ? 'online' : 'offline'}
-                label={printer?.connected ? '已连接' : '设备离线'}
-                showLabel={false}
-                size="sm"
-              />
-            )}{' '}
-            {!direct
-              ? device.support === 'display'
-                ? '仅供展示'
-                : '手动模式，未同步实机槽位'
-              : printer?.connected
-                ? liveSlots.length
-                  ? '以设备上报为准'
-                  : '已连接，尚无槽位数据'
-                : '设备离线，实际装载未知'}
-            {manualUpdatedAt && ' · 手动登记于 ' + stamp(manualUpdatedAt)}
-          </p>
-        </div>
-        {device.support !== 'display' && user?.role === 'admin' && !editor && (
-          <Button variant="quiet" className="btn sm" disabled={!data.connected} onClick={edit}>
-            <PencilLine />
-            登记料槽
-          </Button>
-        )}
-      </div>
-      {!editor ? (
-        <div className="mat-rail" style={{ '--mat-slots': numbers.length }}>
-          {numbers.map((n) => {
-            const reported = Object.hasOwn(live, n)
-            const m = find(materials, reported ? live[n] : manual[n])
-            const other = find(materials, manual[n])
-            const conflict = reported && manual[n] && live[n] !== manual[n]
-            const title = m
-              ? itemLabel(m)
-              : reported
-                ? '设备未匹配到库存'
-                : manual[n]
-                  ? '手动记录已失效'
-                  : '无记录'
-            return (
-              <Button
-                variant="quiet"
-                className="mat-slot"
-                key={n}
-                disabled={!m?.available || m.grams <= 0 || m.rolls <= 0}
-                aria-pressed={!!m && selected.some((item) => item.id === m.id)}
-                title={title}
-                onClick={() => select(m.id)}
-                aria-label={n + ' 号 · ' + title + (reported ? ' · 设备上报' : m ? ' · 手动登记' : '')}
-              >
-                <span className="mat-slot-n">{slotLabel(n)}</span>
-                <span className={'mat-wire' + (m ? ' has-color' : '')} style={{ '--wire': m?.hex }} />
-                <strong>{m ? colorName(m) : reported ? '未匹配' : manual[n] ? '待更新' : '未知'}</strong>
-                <small>{m?.material || diameters[n - 1] + ' mm'}</small>
-                <span className="mat-source">{reported ? '设备上报' : m ? '手动登记' : '—'}</span>
-                {conflict && <small>登记为{other?.color ?? '已失效'}</small>}
-              </Button>
-            )
-          })}
+    <Collapsible
+      className={'panel mat-slots' + (compact ? ' mat-slots-compact' : '')}
+      open={!compact || expanded}
+      onOpenChange={setExpanded}
+    >
+      {compact ? (
+        <div className="mat-compact-row">
+          <CollapsibleTrigger
+            className="mat-summary"
+            aria-label={
+              'AMS 3H 设备离线，' + numbers.length + ' 槽未知，' + (expanded ? '收起' : '展开') + '料槽'
+            }
+          >
+            <StatusDot status="offline" label="设备离线" showLabel={false} size="sm" />
+            <strong>设备离线</strong> · {numbers.length} 槽未知
+            <span>
+              {expanded ? '收起' : '展开'}
+              <ChevronDown aria-hidden />
+            </span>
+          </CollapsibleTrigger>
+          {register}
         </div>
       ) : (
-        <div className="mat-editor">
-          <div className="mat-fields">
-            {numbers.map((n) => (
-              <label className="field" key={n}>
-                槽位 {slotLabel(n)} · {diameters[n - 1]} mm
-                <Choice
-                  label={'槽位 ' + slotLabel(n)}
-                  value={editor.slots[n] || ''}
-                  items={[
-                    { value: '', label: '未登记' },
-                    ...(editor.slots[n] &&
-                    !materials.some(
-                      (m) => m.id === editor.slots[n] && m.available && m.diameter === diameters[n - 1],
-                    )
-                      ? [{ value: editor.slots[n], label: '库存已变，请重选', disabled: true }]
-                      : []),
-                    ...materials
-                      .filter((m) => m.available && m.diameter === diameters[n - 1])
-                      .map((m) => ({
-                        value: m.id,
-                        label: itemLabel(m) + ' · ' + grams(m.grams) + (m.verified ? '' : '（待核）'),
-                      })),
-                  ]}
-                  onChange={(value) => setEditor({ ...editor, slots: { ...editor.slots, [n]: value } })}
+        <div className="mat-between">
+          <div>
+            <h2>
+              {direct ? 'AMS 3H' : device.model + ' · 料槽'}{' '}
+              <span className="muted">/ {slotLabel(numbers.length)}</span>
+            </h2>
+            <p className="muted">
+              {direct && (
+                <StatusDot
+                  status={printer?.connected ? 'online' : 'offline'}
+                  label={printer?.connected ? '已连接' : '设备离线'}
+                  showLabel={false}
+                  size="sm"
                 />
-              </label>
-            ))}
+              )}
+              {!direct
+                ? device.support === 'display'
+                  ? '仅供展示'
+                  : '手动模式，未同步实机槽位'
+                : printer?.connected
+                  ? liveSlots.length
+                    ? '以设备上报为准'
+                    : '已连接，尚无槽位数据'
+                  : '设备离线，实际装载未知'}
+              {manualUpdatedAt && ' · 手动登记于 ' + stamp(manualUpdatedAt)}
+            </p>
           </div>
-          {error && <p role="alert">{error}</p>}
-          <div className="mat-save">
-            <Button variant="quiet" className="btn sm" disabled={saving} onClick={() => setEditor(null)}>
-              取消
-            </Button>
-            <Button variant="primary" className="btn sm primary" disabled={saving} onClick={save}>
-              {saving ? '保存中…' : '保存登记'}
-            </Button>
-          </div>
+          {register}
         </div>
       )}
+      <CollapsiblePanel>
+        {!editor ? (
+          <div className="mat-rail" style={{ '--mat-slots': numbers.length }}>
+            {numbers.map((n) => {
+              const reported = Object.hasOwn(live, n)
+              const m = find(materials, reported ? live[n] : manual[n])
+              const other = find(materials, manual[n])
+              const conflict = reported && manual[n] && live[n] !== manual[n]
+              const title = m
+                ? itemLabel(m)
+                : reported
+                  ? '设备未匹配到库存'
+                  : manual[n]
+                    ? '手动记录已失效'
+                    : '无记录'
+              return (
+                <Button
+                  variant="quiet"
+                  className="mat-slot"
+                  key={n}
+                  disabled={!m?.available || m.grams <= 0 || m.rolls <= 0}
+                  aria-pressed={!!m && selected.some((item) => item.id === m.id)}
+                  title={title}
+                  onClick={() => select(m.id)}
+                  aria-label={n + ' 号 · ' + title + (reported ? ' · 设备上报' : m ? ' · 手动登记' : '')}
+                >
+                  <span className="mat-slot-n">{slotLabel(n)}</span>
+                  <span className={'mat-wire' + (m ? ' has-color' : '')} style={{ '--wire': m?.hex }} />
+                  <strong>{m ? colorName(m) : reported ? '未匹配' : manual[n] ? '待更新' : '未知'}</strong>
+                  <small>{m?.material || diameters[n - 1] + ' mm'}</small>
+                  <span className="mat-source">{reported ? '设备上报' : m ? '手动登记' : '—'}</span>
+                  {conflict && <small>登记为{other?.color ?? '已失效'}</small>}
+                </Button>
+              )
+            })}
+          </div>
+        ) : (
+          <div className="mat-editor">
+            <div className="mat-fields">
+              {numbers.map((n) => (
+                <label className="field" key={n}>
+                  槽位 {slotLabel(n)} · {diameters[n - 1]} mm
+                  <Choice
+                    label={'槽位 ' + slotLabel(n)}
+                    value={editor.slots[n] || ''}
+                    items={[
+                      { value: '', label: '未登记' },
+                      ...(editor.slots[n] &&
+                      !materials.some(
+                        (m) => m.id === editor.slots[n] && m.available && m.diameter === diameters[n - 1],
+                      )
+                        ? [{ value: editor.slots[n], label: '库存已变，请重选', disabled: true }]
+                        : []),
+                      ...materials
+                        .filter((m) => m.available && m.diameter === diameters[n - 1])
+                        .map((m) => ({
+                          value: m.id,
+                          label: itemLabel(m) + ' · ' + grams(m.grams) + (m.verified ? '' : '（待核）'),
+                        })),
+                    ]}
+                    onChange={(value) => setEditor({ ...editor, slots: { ...editor.slots, [n]: value } })}
+                  />
+                </label>
+              ))}
+            </div>
+            {error && <p role="alert">{error}</p>}
+            <div className="mat-save">
+              <Button variant="quiet" className="btn sm" disabled={saving} onClick={() => setEditor(null)}>
+                取消
+              </Button>
+              <Button variant="primary" className="btn sm primary" disabled={saving} onClick={save}>
+                {saving ? '保存中…' : '保存登记'}
+              </Button>
+            </div>
+          </div>
+        )}
+      </CollapsiblePanel>
       <p className="mat-foot muted">
-        {direct ? '8 号为 2.85 mm TPU 直入位。' : device.note} 手动登记仅供备料参考，不会改变机器设置。
+        {direct
+          ? compact
+            ? 'AMS 3H · 8 号为 2.85 mm TPU 直入位。'
+            : '8 号为 2.85 mm TPU 直入位。'
+          : device.note}
+        {(!compact || expanded) && ' 手动登记仅供备料参考，不会改变机器设置。'}
       </p>
-    </section>
+    </Collapsible>
   )
 }
 
@@ -1063,16 +1097,8 @@ export default function Materials(props) {
             setSource(next)
           }}
         />
-        <Button
-          variant="quiet"
-          className="btn sm"
-          onClick={() => ask('现在有哪些颜色可以打印？哪些已经上盘？')}
-        >
-          <MessageCircle />
-          对话选材
-        </Button>
       </div>
-      <div className="mat-filter">
+      <div className="mat-filter" data-single={types.length <= 1}>
         {types.length > 2 && (
           <div className="mat-type-picker">
             <Choice
@@ -1125,6 +1151,16 @@ export default function Materials(props) {
               </div>
             </PopoverPopup>
           </Popover>
+          <Button
+            variant="quiet"
+            className="btn sm mat-ask"
+            aria-label="对话选材"
+            title="对话选材"
+            onClick={() => ask('现在有哪些颜色可以打印？哪些已经上盘？')}
+          >
+            <MessageCircle />
+            <span>对话选材</span>
+          </Button>
         </div>
       </div>
       {(colors.length > 1 || colorFilter.length > 0) && (
@@ -1159,7 +1195,7 @@ export default function Materials(props) {
             {shown.length} 款 · {grams(shown.reduce((n, m) => n + m.grams, 0))}
           </ValuePill>
         </span>
-        <span>点选料卷组合配色。账面余量未扣排队用料，待核对的料卷仅供预排。</span>
+        <span>余量未扣排队用料，待核对的料卷仅供预排。</span>
       </p>
       <div className="mat-grid" ref={grid}>
         {shown.map((m) => {

@@ -424,3 +424,15 @@
     transition: box-shadow 150ms ease;
   }
 }
+.ctb-bar .ctb-provider svg:first-child {
+  color: var(--text);
+  transform: none;
+}
+@media (max-width: 430px) {
+  .ctb-bar .ctb-provider svg:first-child:not(:only-child) {
+    display: none;
+  }
+  .ctb-bar .ctb-provider {
+    font-size: 15px;
+  }
+}

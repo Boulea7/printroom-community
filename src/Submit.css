@@ -208,10 +208,59 @@
 .ps-uploader > p {
   margin-top: 12px;
 }
+.ps-library {
+  flex-wrap: wrap;
+  padding-block-start: 2px;
+}
 .ps-library [data-slot='select-trigger'] {
-  flex: 1;
+  flex: 1 1 100px;
   min-width: 0;
 }
+.ps-library .ps-chat:not(:has(.ps-chat-short)) {
+  flex: 1 0 100%;
+}
+.ps-chat-short {
+  display: none;
+}
+.ps-clock {
+  text-wrap: pretty;
+}
+.ps-clock svg {
+  flex-shrink: 0;
+}
+@container ps (max-width: 1040px) {
+  .ps-chat:has(.ps-chat-short) .ps-chat-long,
+  .ps-chat:has(.ps-chat-short) svg:last-child {
+    display: none;
+  }
+  .ps-chat:has(.ps-chat-short) .ps-chat-short {
+    display: inline;
+  }
+  .ps-library button {
+    padding-inline: 8px;
+  }
+  .ps-library {
+    gap: 5px;
+  }
+}
+@container ps (max-width: 790px) {
+  .ps-library button {
+    min-height: 40px;
+    font-size: 14px;
+  }
+  .ps-library [data-slot='select-trigger'] {
+    min-height: 42px;
+  }
+}
+@container ps (max-width: 345px) {
+  .ps-library button {
+    padding-inline: 5px;
+  }
+  .ps-library .ps-chat:has(.ps-chat-short) svg {
+    display: none;
+  }
+}
+
 .ps-model-option {
   display: block;
   overflow: hidden;
@@ -370,6 +419,7 @@
 }
 .ps-options {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   max-height: 270px;
   overflow: auto;
   gap: 4px;
@@ -377,6 +427,7 @@
 }
 .ps-options button {
   display: grid;
+  border: 1px solid var(--line);
   align-items: center;
   grid-template-columns: 20px minmax(0, 1fr) auto auto;
   gap: 8px;
@@ -451,9 +502,6 @@
   white-space: normal;
 }
 .ps-checkout {
-  position: sticky;
-  bottom: 0;
-  z-index: 2;
   background: var(--bg);
   padding: 16px 0 max(16px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
@@ -538,28 +586,27 @@
 @container ps (max-width: 790px) {
   .ps-columns {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
+    gap: 16px;
   }
   .ps-left {
     position: static;
   }
   .ps-right {
     border-inline-start: 0;
-    padding: 20px 0 0;
+    padding: 14px 0 0;
     border-top: 1px solid var(--line);
   }
   .ps-stage {
-    height: clamp(300px, 70cqw, 440px);
+    height: clamp(274px, 80cqw, 440px);
   }
   .ps-input > div > div:first-child,
   .ps-loading {
     min-height: 240px;
   }
   .ps-heading {
-    margin-bottom: 18px;
+    margin-bottom: 12px;
   }
   .ps-checkout {
-    position: static;
     padding-bottom: 0;
   }
 }

@@ -28,41 +28,72 @@
   font-weight: 600;
   letter-spacing: -0.025em;
 }
-.ph .ph-entry {
-  padding: 14px 15px 12px;
-  gap: 14px;
-  box-shadow:
-    0 3px 12px #00000009,
-    0 1px 3px #00000004;
-}
-.ph .ph-entry:focus-within {
-  box-shadow:
-    0 4px 18px #0000000d,
-    0 1px 4px #00000006;
-}
-.ph .ph-entry textarea,
-.ph .ph-entry textarea:focus-visible {
-  font: inherit;
-  font-size: 16px;
-  line-height: 1.55;
-  padding: 4px 5px;
-  width: 100%;
-  min-height: 32px;
-  max-height: 150px;
-  resize: none;
+/* Shared with the chat page via ./chat/Composer.css. */
+/* Lobe UI src/chat/ChatInputArea/style.ts */
+.ph .pc2 .ph-entry textarea[data-slot='composer-input'] {
   field-sizing: content;
-  background: transparent;
-  border: 0;
-  outline: 0;
-  box-shadow: none;
+  max-height: min(32dvh, 215px);
 }
-.ph-entry [data-slot='composer-toolbar'] > button:last-child {
-  border-radius: 50%;
+.ph-guidance,
+.ph-provider-menu p,
+.ph-provider-choice small,
+.ph-split,
+.ph-illustration {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.ph .pc2 .ph-entry [data-slot='textarea-control'] {
   padding: 0;
+  display: grid;
+  min-width: 0;
 }
-.ph-entry [data-slot='composer-toolbar'] > button:last-child svg {
-  width: 20px;
-  height: 20px;
+.ph .pc2 .ph-entry [data-slot='composer-send'] {
+  width: auto;
+  padding-inline: 12px;
+  gap: 6px;
+}
+.ph .pc2 .ph-entry [data-slot='composer-send'] svg {
+  width: 17px;
+  height: 17px;
+}
+.ph-confirm {
+  font-size: 13px;
+}
+.ph-guidance {
+  text-align: center;
+  margin: 9px 0 0;
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.ph-provider-menu p {
+  padding: 6px 10px;
+}
+.ph-provider-choice {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 0;
+}
+.ph .pc2 .ph-assistant {
+  gap: 6px;
+  border-radius: 10px;
+  padding: 0 7px;
+  height: 36px;
+  font-size: 14px;
+}
+.ph .pc2 .pc2-upload {
+  border-radius: 11px;
+  background: var(--pc2-soft);
+  padding-inline: 10px;
+}
+.ph .pc2 .pc2-upload svg {
+  width: 16px;
+  height: 16px;
+}
+.ph .pc2 .ph-assistant .bcp-avatar {
+  width: 30px;
+  height: 30px;
 }
 .ph-entry [role='alert'] {
   color: var(--danger);
@@ -79,21 +110,12 @@
   background: var(--soft);
   font-size: 13px;
 }
-.ph-entry .ph-assistant {
-  padding-inline: 2px 10px;
-  height: 40px;
-  gap: 5px;
-}
-.ph-assistant > span {
-  display: inline-flex;
-  align-items: center;
-}
 .ph-shortcuts {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-  margin-top: 17px;
+  margin-top: 14px;
 }
 .ph-summary {
   display: grid;
@@ -111,7 +133,7 @@
   grid-template-columns: minmax(0, 1fr) minmax(110px, 41%);
   align-items: center;
   gap: 7px;
-  min-height: 172px;
+  min-height: 158px;
   flex: 1;
 }
 .ph-machine h2 {
@@ -137,9 +159,27 @@
   color: var(--muted);
 }
 .ph-model {
-  height: 182px;
+  position: relative;
+  height: 172px;
   min-width: 0;
   margin-right: -8px;
+}
+.ph-illustration {
+  position: absolute;
+  bottom: -13px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 11px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ph-model:has(.ph-illustration) {
+  margin-bottom: 12px;
+}
+.ph-split {
+  margin-top: 6px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.5;
 }
 .ph-figures {
   display: flex;
@@ -193,16 +233,15 @@
   margin: 0 0 14px;
 }
 .ph-segments {
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 36px);
+  gap: 8px 5px;
   padding: 3px 0;
-  row-gap: 7px;
 }
 .ph-segments button {
-  flex-basis: 26px;
-  flex-shrink: 0;
-  min-width: 26px;
-  max-width: 70px;
-  height: 40px;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
   padding: 0;
   border: 1px solid #0001;
   box-shadow: inset 0 0 0 1px #fff1;
@@ -365,6 +404,7 @@
   align-items: center;
 }
 .ph-entity-head {
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .ph-entity-actions {
@@ -504,6 +544,41 @@
   }
 }
 @container (max-width:550px) {
+  .ph .pc2 .ph-entry [data-slot='composer-send'] {
+    width: 36px;
+    padding: 0;
+  }
+  .ph-confirm {
+    display: none;
+  }
+  .ph-start {
+    margin-top: 6px;
+    margin-bottom: 0;
+  }
+  .ph-start h1 {
+    margin-bottom: 14px;
+  }
+  .ph-summary {
+    gap: 12px;
+  }
+  .ph-machine {
+    min-height: 124px;
+  }
+  .ph-model {
+    height: 132px;
+  }
+  .ph-machine p {
+    margin: 8px 0 0;
+    text-wrap: pretty;
+  }
+  .ph-figures {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+  .ph-shelf > .ph-rowhead {
+    margin-bottom: 6px;
+  }
+
   .ph-job {
     flex-direction: column;
     gap: 2px;
@@ -540,12 +615,13 @@
     gap: 5px;
   }
   .ph-shortcuts button {
-    padding-inline: 8px;
+    padding-inline: 7px;
+    font-size: 13px;
     gap: 5px;
     min-height: 42px;
   }
-  .ph-entry .ph-assistant {
-    padding-inline: 0 5px;
+  .ph .pc2 .ph-assistant {
+    padding-inline: 2px;
   }
   .ph-entry [data-slot='composer-toolbar'] {
     gap: 4px;
@@ -554,8 +630,31 @@
   .ph-figures {
     gap: 12px;
   }
-  .ph-segments button {
-    height: 36px;
+}
+@container (max-width: 348px) {
+  .ph-shortcuts button svg {
+    display: none;
+  }
+  .ph .pc2 .pc2-upload {
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+@container (max-width:325px) {
+  .ph .pc2 .ph-assistant {
+    gap: 3px;
+    font-size: 13px;
+  }
+  .ph .pc2 .pc2-upload svg {
+    display: none;
+  }
+
+  .ph-machine {
+    grid-template-columns: minmax(0, 1fr) 100px;
+  }
+  .ph-machine h2 {
+    font-size: 18px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

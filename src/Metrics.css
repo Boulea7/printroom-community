@@ -12,7 +12,8 @@
   --ink-3: var(--muted);
   container-type: inline-size;
 }
-.mt-page .page-heading p,
+.mt-period p,
+.mt-record-heading p,
 .mt-page .mt-summary small,
 .mt-coverage p,
 .mt-expense p,
@@ -29,7 +30,8 @@
   line-height: 1.6;
   font-weight: 400;
 }
-.mt-page .page-heading p,
+.mt-period p,
+.mt-record-heading p,
 .mt-page .mt-summary small,
 .mt-page .records-cell small,
 .mt-meta {
@@ -46,9 +48,75 @@
 .mt-flex {
   justify-content: space-between;
 }
+/* Lobe UI src/Empty/style.ts */
 .mt-page .mt-blank {
-  --ui-est-frame: var(--bg);
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  justify-content: center;
+  padding: clamp(38px, 7cqw, 88px) 24px;
 }
+.mt-blank-cover {
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+}
+.mt-blank h2 {
+  font-size: 18px;
+  line-height: 1.45;
+  letter-spacing: -0.012em;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.mt-blank p {
+  max-width: 52ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+.mt-blank-actions,
+.mt-range-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.mt-blank-actions {
+  margin-block-start: 16px;
+}
+.mt-range-actions {
+  min-width: 0;
+}
+.mt-range-actions button {
+  font-variant-numeric: tabular-nums;
+}
+.mt-record-heading p,
+.mt-period p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.mt-page .mt-record-heading {
+  margin-top: 4px;
+}
+.mt-page .mt-period {
+  gap: 14px;
+}
+.mt-page .mt-record-heading + [role='group'] {
+  margin-block: -6px -4px;
+}
+.mt-page .mt-queue-info {
+  font-size: 13px;
+}
+.mt-failure {
+  max-width: 44rem;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.mt-failure [data-slot='alert-description'] {
+  color: var(--muted);
+}
+
 .mt-analysis,
 .mt-pair,
 .mt-fields {
@@ -480,6 +548,60 @@
   }
 }
 @container (max-width:490px) {
+  .mt-page .mt-blank {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    padding: 40px 18px;
+    gap: 16px;
+  }
+  .mt-blank p {
+    max-width: 22em;
+    text-wrap: balance;
+    font-size: 14px;
+  }
+  .mt-blank-actions {
+    justify-content: center;
+    margin-top: 20px;
+  }
+  .mt-blank-actions button {
+    min-height: 42px;
+    font-size: 14px;
+    padding-inline: 12px;
+  }
+  .mt-range-actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .mt-range-actions button {
+    min-height: 40px;
+    font-size: 14px;
+    gap: 6px;
+    padding-inline: 10px;
+  }
+  .mt-record-heading p,
+  .mt-period p {
+    font-size: 12px;
+  }
+  .mt-page .mt-record-heading {
+    gap: 10px;
+  }
+  .mt-page .mt-period {
+    gap: 10px;
+  }
+  .mt-page .page-heading {
+    margin-bottom: 18px;
+  }
+  .mt-page .mt-queue-info {
+    font-size: 12px;
+  }
+  .mt-page .mt-queue-info button {
+    min-height: 36px;
+  }
+  .mt-page .mt-record-heading + [role='group'] button {
+    min-height: 36px;
+    font-size: 13px;
+  }
   .mt-summary {
     padding: 16px 0;
     row-gap: 18px;
@@ -702,6 +824,23 @@
   }
   .mt-export [data-slot='alert-dialog-footer'] {
     flex-direction: row;
+    flex-wrap: wrap;
+  }
+}
+
+@container (max-width:340px) {
+  .mt-range-actions .mt-filetype {
+    display: none;
+  }
+  .mt-range-actions button {
+    font-size: 13px;
+    padding-inline: 8px;
+    gap: 5px;
+  }
+  .mt-blank-actions button {
+    padding-inline: 10px;
+  }
+  .mt-page .mt-queue-info {
     flex-wrap: wrap;
   }
 }

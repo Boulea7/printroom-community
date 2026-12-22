@@ -134,6 +134,14 @@
   flex: none;
 }
 /* Lobe UI src/Statistic/style.ts */
+.pq-footnote {
+  display: grid;
+  gap: 4px;
+}
+.pq-workload {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
 .pq-stat-value {
   display: flex;
   align-items: baseline;
@@ -196,7 +204,20 @@
 }
 .pq-empty .pq-buttons {
   justify-content: center;
+  gap: 10px;
+  margin-top: 4px;
 }
+.pq .pq-empty.ui-est {
+  margin-block-start: 14px;
+}
+.pq-empty .ui-est__title {
+  font-size: 16px;
+}
+.pq-empty .ui-est__text {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .pq-jobs {
   list-style: none;
   margin: 0;
@@ -279,6 +300,12 @@ button.pq-job:is(:hover, [aria-expanded='true']) {
   font-size: 13px;
   color: var(--text);
   font-weight: 500;
+}
+.pq-status[data-status='error'] {
+  color: var(--danger);
+}
+.pq-status[data-status='warning'] {
+  font-weight: 600;
 }
 .pq-status-dot {
   position: relative;
@@ -737,6 +764,14 @@ button.pq-job:is(:hover, [aria-expanded='true']) {
   overflow-x: auto;
   scrollbar-width: none;
 }
+/* coss ui/segmented-control.tsx keeps its moving indicator. Preserve contrast without relying on color. */
+.pq-modes button[aria-pressed='false'] {
+  color: var(--muted);
+}
+.pq-modes button[aria-pressed='true'] {
+  font-weight: 600;
+  color: var(--text);
+}
 .pq-modes button:focus-visible {
   outline-offset: -2px;
 }
@@ -810,12 +845,10 @@ button.pq-job:is(:hover, [aria-expanded='true']) {
 }
 @container jobs (max-width:580px) {
   .pq-actions {
-    position: sticky;
-    bottom: 0;
-    z-index: 2;
+    /* Keep actions in normal flow, including when browser chrome or the keyboard resizes. */
     gap: 6px;
-    background: var(--surface);
-    padding: 10px 0 max(10px, env(safe-area-inset-bottom));
+    margin-block-start: 6px;
+    padding: 15px 0 max(14px, env(safe-area-inset-bottom));
   }
   .pq-actions button {
     font-size: 13px;

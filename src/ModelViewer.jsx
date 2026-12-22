@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Box, Focus, Scan, LoaderCircle, Maximize2, Minimize2, Triangle, ZoomIn, ZoomOut } from 'lucide-react'
 import { SegmentedControl, SegmentedControlItem } from './upstream/coss/ui/segmented-control'
 import { Button } from './upstream/coss/ui/button'
@@ -67,6 +67,7 @@ export default function ModelViewer({ model, color = '#FF5428', volume, scale = 
   const host = useRef(null),
     controls = useRef(null)
   const [phase, setPhase] = useState('loading')
+  const [frameNode, setFrameNode] = useState(null)
   const [view, setView] = useState('立体')
   const [plate, setPlate] = useState(false)
   const [reason, setReason] = useState('')
@@ -86,22 +87,25 @@ export default function ModelViewer({ model, color = '#FF5428', volume, scale = 
     if (!element) return
     if (!host.current) host.current = document.createElement('div')
     element.append(host.current)
+    setFrameNode(element.closest('.pv-frame'))
   }, [])
-  useEffect(() => {
-    const node = host.current
-    if (!node || phase !== 'ready' || !controls.current) return
-    // Match the scene's portrait fit without resetting the user's orbit.
-    const aspect = () => Math.max(0.35, Math.min(1, node.clientWidth / (node.clientHeight || 1)))
-    let last = aspect()
-    const observer = new ResizeObserver(() => {
-      if (!node.clientWidth || !node.clientHeight) return
-      const next = aspect()
-      if (last !== next) controls.current?.zoom(last / next)
-      last = next
-    })
-    observer.observe(node)
+  useLayoutEffect(() => {
+    const frame = frameNode
+    const scene = controls.current
+    if (!frame || !ready || !scene) return
+    const top = frame.querySelector('.pv-view')
+    const actions = frame.querySelector('.pv-actions')
+    const fit = () => {
+      if (!frame.clientWidth || !frame.clientHeight) return
+      const start = top ? top.offsetTop + top.offsetHeight : 0
+      const end = actions ? frame.clientHeight - actions.offsetTop : 0
+      scene.fit(start + 3, end + 3)
+    }
+    fit()
+    const observer = new ResizeObserver(fit)
+    for (const item of [frame, top, actions]) if (item) observer.observe(item)
     return () => observer.disconnect()
-  }, [phase, paused, large, id])
+  }, [ready, expanded, volume, id, frameNode])
   useEffect(() => {
     if (phase === 'ready') controls.current?.plate(plate && previewScale ? volume : null, previewScale)
   }, [phase, plate, volume, previewScale, id])
@@ -196,6 +200,7 @@ export default function ModelViewer({ model, color = '#FF5428', volume, scale = 
                   <SegmentedControlItem
                     key={angle}
                     title={angle + ' · ' + (index + 1)}
+                    aria-keyshortcuts={String(index + 1)}
                     data-pressed={view === angle ? '' : undefined}
                     aria-pressed={view === angle}
                     onClick={() => orient(angle)}

@@ -12,10 +12,11 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
 import {
   ArrowUp,
-  ArrowLeft,
+  ChevronLeft,
   LayoutGrid,
   List,
   LockKeyhole,
@@ -61,6 +62,31 @@ const names = new Intl.Collator('zh-CN', { numeric: true })
 const colors = { stl: 'oklch(0.58 0.13 245)', obj: 'oklch(0.56 0.12 162)', '3mf': 'oklch(0.56 0.17 293)' }
 const columns = { name: '名称', size: '大小', createdAt: '导入时间' }
 const filters = ['全部', '未引用', '已引用']
+
+// Lobe UI src/hooks/useIsXs.ts · align the query with the workspace's single-column breakpoint.
+const compactQuery = '(max-width: 980px)'
+const canMatchMedia = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+const subscribe = (onChange) => {
+  if (!canMatchMedia()) return () => {}
+  const query = window.matchMedia(compactQuery)
+  query.addEventListener?.('change', onChange)
+  return () => query.removeEventListener?.('change', onChange)
+}
+const getSnapshot = () => canMatchMedia() && window.matchMedia(compactQuery).matches
+const getServerSnapshot = () => false
+
+// Lobe UI src/mobile/ChatHeader/ChatHeader.tsx
+function PreviewHeader({ onBackClick, center, right }) {
+  return (
+    <header className="ml-preview-header">
+      <Button size="icon-lg" variant="ghost" aria-label="返回文件列表" onClick={onBackClick}>
+        <ChevronLeft />
+      </Button>
+      <h2 className="truncate">{center}</h2>
+      <div className="ml-preview-end">{right}</div>
+    </header>
+  )
+}
 
 function Tag({ name }) {
   return (
@@ -117,7 +143,21 @@ function Grid({ gap = 8, rows = 2, maxItemWidth = 136, children, className = '' 
 }
 
 // Lobe UI src/ScrollArea/ScrollArea.tsx
-function ScrollArea({ children, viewportProps, disableContentFit = true, contentProps, scrollFade = true }) {
+function ScrollArea({
+  children,
+  viewportProps,
+  disableContentFit = true,
+  contentProps,
+  scrollFade = true,
+  compact,
+}) {
+  // Let the page own both scrolling and focus on phones.
+  if (compact)
+    return (
+      <div className="ml-list" role="group" {...viewportProps}>
+        {children}
+      </div>
+    )
   const mergedContentProps = disableContentFit
     ? { ...contentProps, style: { minWidth: 0, ...contentProps?.style } }
     : contentProps
@@ -149,6 +189,7 @@ const SearchBar = memo(function SearchBar({ value, onInputChange, onSearch, onSt
         e.metaKey ||
         e.ctrlKey ||
         e.defaultPrevented ||
+        inputReference.current?.closest('[hidden]') ||
         e.target?.closest?.('input, textarea, select, [contenteditable], [role="textbox"]') ||
         document.querySelector('dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"]')
       )
@@ -232,6 +273,7 @@ const ListRow = memo(function ListRow({ item, active, grid, onSelect }) {
     <li>
       <Button
         data-menu-row
+        data-model-id={id}
         data-active={active || undefined}
         variant="ghost"
         className="ml-row"
@@ -249,8 +291,12 @@ const ListRow = memo(function ListRow({ item, active, grid, onSelect }) {
           {leading}
         </span>
         <span className="ml-body">
-          {labelNode}
-          <span className="ml-dims">{dimensions.join(' × ')} mm</span>
+          <span className="ml-head">
+            {labelNode}
+            <span className="ml-dims" data-wide={dimensions.join(' × ').length > 16 || undefined}>
+              {dimensions.join(' × ')} mm
+            </span>
+          </span>
           {description}
         </span>
         {extraNode}
@@ -294,7 +340,7 @@ function searchModels(items, query, sort) {
   })
 }
 
-function SearchList({ items, selected, onSelect, query, setQuery, filter, setFilter }) {
+function SearchList({ items, selected, onSelect, query, setQuery, filter, setFilter, compact }) {
   const input = useRef(null)
   const viewport = useRef(null)
   const [layout, setLayout] = useState('list')
@@ -342,7 +388,7 @@ function SearchList({ items, selected, onSelect, query, setQuery, filter, setFil
   }
   useLayoutEffect(() => {
     const node = viewport.current
-    if (!node) return
+    if (!node || compact) return
     const active = node.querySelector('[data-active]')
     if (!active) {
       node.scrollTop = 0
@@ -351,7 +397,7 @@ function SearchList({ items, selected, onSelect, query, setQuery, filter, setFil
     const bounds = node.getBoundingClientRect(),
       item = active.getBoundingClientRect()
     if (item.top < bounds.top || item.bottom > bounds.bottom) node.scrollTop += item.top - bounds.top - 8
-  }, [layout, sort, query, filter, selected])
+  }, [layout, sort, query, filter, selected, compact])
   return (
     <section className="ml-library" aria-label="我的文件">
       <SearchBar
@@ -433,9 +479,14 @@ function SearchList({ items, selected, onSelect, query, setQuery, filter, setFil
           }
         />
       ) : (
-        <ScrollArea viewportProps={{ ref: viewport, onKeyDown: step, 'aria-label': '模型文件列表' }}>
+        <ScrollArea
+          compact={compact}
+          viewportProps={{ ref: viewport, onKeyDown: step, 'aria-label': '模型文件列表' }}
+        >
           {layout === 'grid' ? (
             <Grid>{rows}</Grid>
+          ) : compact ? (
+            <ul className="ml-rows">{rows}</ul>
           ) : (
             <GlideMenu className="flex flex-col gap-px" highlightClassName="inset-x-0 rounded-xl bg-hover">
               <ul>{rows}</ul>
@@ -684,7 +735,10 @@ function ImportReport({ entries, busy, retry, dismiss, preview }) {
 }
 
 export default function ModelLibrary({ data, notify, api, refresh, navigate, setInitial }) {
+  const compact = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
   const [id, select] = useState(null)
+  const returnPosition = useRef(null)
+  const restoreFocus = useRef(null)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState('全部')
   const [entries, setEntries] = useState([])
@@ -708,10 +762,34 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
   )
   const model = visible.find((m) => m.id === id)
   const onSelect = useCallback((next) => {
+    if (getSnapshot()) returnPosition.current = window.scrollY
     select(next)
-    if (window.matchMedia('(max-width: 980px)').matches)
-      requestAnimationFrame(() => preview.current?.scrollIntoView({ block: 'start' }))
   }, [])
+  function closePreview() {
+    restoreFocus.current = id
+    select(null)
+  }
+  useLayoutEffect(() => {
+    if (compact && model) {
+      preview.current?.querySelector('.ml-preview-header button')?.focus({ preventScroll: true })
+      window.scrollTo({ top: 0, behavior: 'instant' })
+    } else if (!model && restoreFocus.current) {
+      const index = restoreFocus.current
+      restoreFocus.current = null
+      const target = Array.from(library.current?.querySelectorAll('[data-menu-row]') ?? []).find(
+        (node) => node.dataset.modelId === index,
+      )
+      if (compact && returnPosition.current != null)
+        window.scrollTo({ top: returnPosition.current, behavior: 'instant' })
+      target?.focus({ preventScroll: true })
+      if (target && compact) {
+        const { top, bottom } = target.getBoundingClientRect()
+        if (top < 58 || bottom > window.innerHeight)
+          target.scrollIntoView({ block: 'center', behavior: 'instant' })
+      }
+      returnPosition.current = null
+    }
+  }, [compact, model?.id])
   function ask(m) {
     setInitial({
       model: m,
@@ -726,7 +804,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
     setQuery('')
     setFilter('全部')
     if (scroll) onSelect(modelId)
-    else select(modelId)
+    else select(getSnapshot() ? null : modelId)
   }
 
   async function upload(files, retry) {
@@ -833,6 +911,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
   return (
     <section
       className="ml-page bui-theme"
+      data-preview={compact && model ? '' : undefined}
       data-dragging={dragging || undefined}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes('Files')) return
@@ -851,12 +930,12 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
         if (!pasted && !asking) upload(event.dataTransfer.files)
       }}
     >
-      <header className="ml-intro">
+      <header className="ml-intro" hidden={compact && !!model}>
         <div>
           <h1>我的模型</h1>
           <p className="ml-private">
             <LockKeyhole size={14} />
-            原件仅你和管理员可查看。公开排队也不会公开文件。
+            仅你和管理员可查看原件，公开排队也不会公开文件。
           </p>
         </div>
         <div className="ml-actions">
@@ -923,8 +1002,9 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
         </div>
       ) : (
         <div className="ml-content">
-          <div ref={library} className="min-w-0">
+          <div ref={library} className="min-w-0" hidden={compact && !!model}>
             <SearchList
+              compact={compact}
               items={visible}
               filter={filter}
               setFilter={(v) => {
@@ -941,41 +1021,63 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
             />
             {usage && <Usage usage={usage} />}
           </div>
-          <div ref={preview} className="ml-preview">
+          <div
+            ref={preview}
+            className="ml-preview"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && !e.defaultPrevented && model && !asking && !pasted) {
+                e.preventDefault()
+                closePreview()
+              }
+            }}
+          >
             {model ? (
               <>
-                <div className="ml-preview-tools">
-                  <p className="ml-import-note">可拖入多个文件 · 每份最多 80 MiB</p>
-                  <Button
-                    className="ml-back"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      library.current?.querySelector('[data-active]')?.focus({ preventScroll: true })
-                      select(null)
-                      if (window.matchMedia('(max-width: 980px)').matches)
-                        library.current?.scrollIntoView({ block: 'start' })
-                    }}
-                  >
-                    <ArrowLeft className="ml-mobile" />
-                    <span className="ml-mobile">返回文件列表</span>
-                    <X className="ml-desktop" />
-                    <span className="ml-desktop">关闭预览</span>
-                  </Button>
-                </div>
+                {compact ? (
+                  <PreviewHeader
+                    onBackClick={closePreview}
+                    center={model.name}
+                    right={
+                      <Button
+                        variant="ghost"
+                        size="icon-lg"
+                        disabled={!!busy}
+                        aria-label="导入模型"
+                        onClick={() => input.current?.click()}
+                      >
+                        <Upload />
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <div className="ml-preview-tools">
+                    <p className="ml-import-note">可拖入多个文件 · 每份最多 80 MiB</p>
+                    <Button className="ml-back" variant="ghost" size="sm" onClick={closePreview}>
+                      <X />
+                      关闭预览
+                    </Button>
+                  </div>
+                )}
                 <div className="ml-viewer">
                   <ModelViewer key={model.id} model={model} volume={data.catalog?.active?.volume} />
                 </div>
                 <div className="ml-title">
-                  <h2>{model.name}</h2>
+                  {!compact && <h2>{model.name}</h2>}
                   <Tag name={model.format} />
+                  {compact && (
+                    <span className="ml-detail">
+                      #{model.id.slice(0, 8)} · {time.format(new Date(model.createdAt))}
+                    </span>
+                  )}
                   <ValuePill tone={model.referenced ? 'green' : 'neutral'}>
                     {model.referenced ? '已引用' : '未引用'}
                   </ValuePill>
                 </div>
-                <p className="ml-detail">
-                  #{model.id.slice(0, 8)} · {time.format(new Date(model.createdAt))}
-                </p>
+                {!compact && (
+                  <p className="ml-detail">
+                    #{model.id.slice(0, 8)} · {time.format(new Date(model.createdAt))}
+                  </p>
+                )}
                 <dl className="ml-specs">
                   <div>
                     <dt>外形尺寸</dt>
@@ -1031,6 +1133,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                   )}
                 </div>
                 <p className="ml-note">
+                  {compact && '原件仅你和管理员可见。'}
                   {model.referenced && '任务已引用，原件需保留。'}设置打印后仍需确认提交。
                 </p>
               </>
@@ -1040,36 +1143,44 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                   <h2>选择模型以预览</h2>
                   <p>选中文件即可查看尺寸、设置打印或带入新对话。</p>
                 </div>
-                {dropzone}
-                <Grid rows={3} maxItemWidth={84} className="ml-formats">
-                  {Object.keys(colors).map((format) => {
-                    const count = models.filter((item) => item.format === format).length
-                    const active = query === 'type:' + format
-                    return (
-                      <li key={format}>
-                        <Button
-                          variant="ghost"
-                          className="ml-format"
-                          aria-label={'筛选 ' + format.toUpperCase() + '，' + count + ' 份'}
-                          aria-pressed={active}
-                          disabled={!count}
-                          onClick={() => {
-                            setFilter('全部')
-                            setQuery(active ? '' : 'type:' + format)
-                            if (window.matchMedia('(max-width: 980px)').matches)
-                              library.current?.scrollIntoView({ block: 'start' })
-                          }}
-                        >
-                          <FileTypeIcon filetype={format} size={34} />
-                          <span>
-                            {format.toUpperCase()}
-                            <small>{count} 份</small>
-                          </span>
-                        </Button>
-                      </li>
-                    )
-                  })}
-                </Grid>
+                {compact ? (
+                  <details className="ml-mobile-drop">
+                    <summary>拖放或粘贴导入</summary>
+                    {dropzone}
+                  </details>
+                ) : (
+                  dropzone
+                )}
+                {(!compact || new Set(models.map((m) => m.format)).size > 1) && (
+                  <Grid rows={3} maxItemWidth={84} className="ml-formats">
+                    {Object.keys(colors).map((format) => {
+                      const count = models.filter((item) => item.format === format).length
+                      const active = query === 'type:' + format
+                      return (
+                        <li key={format}>
+                          <Button
+                            variant="ghost"
+                            className="ml-format"
+                            aria-label={'筛选 ' + format.toUpperCase() + '，' + count + ' 份'}
+                            aria-pressed={active}
+                            disabled={!count}
+                            onClick={() => {
+                              setFilter('全部')
+                              setQuery(active ? '' : 'type:' + format)
+                              if (compact) library.current?.scrollIntoView({ block: 'start' })
+                            }}
+                          >
+                            <FileTypeIcon filetype={format} size={34} />
+                            <span>
+                              {format.toUpperCase()}
+                              <small>{count} 份</small>
+                            </span>
+                          </Button>
+                        </li>
+                      )
+                    })}
+                  </Grid>
+                )}
               </div>
             )}
           </div>

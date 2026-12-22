@@ -1,6 +1,7 @@
 // Beautiful UI RecommendationCard · real navigation instead of demo acceptance · https://www.beautifului.dev/r/recommendation-card.json · MIT, see ../ui/LICENSE.beautiful-ui
 'use client'
 
+import type { LucideIcon } from 'lucide-react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../upstream/beautiful/raw/components/atoms/Button'
 /* ─────────────────────────────────────────────────────────
@@ -10,21 +11,7 @@ import { Button } from '../upstream/beautiful/raw/components/atoms/Button'
  * it to the recommendation. The primary action confirms.
  * ───────────────────────────────────────────────────────── */
 
-const t = { title: '想从哪里开始？', alternatives: '换个主题', otherOptions: '其他常见问题' }
-function Meter({ signal, tone }: { signal: number; tone: string }) {
-  return (
-    <span className="flex items-end gap-0.5">
-      {[0, 1, 2].map((bar) => (
-        <span
-          key={bar}
-          className="w-1 rounded-full transition-colors duration-300"
-          style={{ height: 10, background: bar < signal ? tone : 'var(--line-strong)' }}
-        />
-      ))}
-    </span>
-  )
-}
-
+const t = { title: '下一步可以了解', alternatives: '换个主题', otherOptions: '其他常见问题' }
 /* A label that eases to its new width, so a button that becomes its own
  * result (Accept → Accepted) doesn't knock its neighbour sideways. */
 function SwapLabel({ children }: { children: string }) {
@@ -55,8 +42,7 @@ type Option = {
   key: string
   body: string
   short: string
-  signal: number
-  tone: string
+  Icon: LucideIcon
   label: string
   cta: string
 }
@@ -112,7 +98,7 @@ export default function RecommendationCard({
                 className="flex w-full items-center gap-2.5 rounded-control px-1.5 py-1.5
                   text-left transition-colors duration-100 hover:bg-hover"
               >
-                <Meter signal={o.signal} tone={o.tone} />
+                <o.Icon size={15} aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{o.short}</span>
                 <span className="shrink-0 text-[11px] text-ink-3">{o.label}</span>
               </button>
@@ -123,7 +109,7 @@ export default function RecommendationCard({
 
       <div className="primitive-card-footer flex items-center justify-between flex-wrap gap-3 bg-surface">
         <span className="flex items-center gap-2">
-          <Meter signal={active.signal} tone={active.tone} />
+          <active.Icon size={15} aria-hidden />
           <span className="text-[12.5px] font-medium text-ink-2">{active.label}</span>
         </span>
 

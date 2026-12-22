@@ -15,6 +15,9 @@ import {
   Timer,
   Activity,
   SearchX,
+  Upload,
+  MessageSquare,
+  ChartNoAxesColumn,
   Search,
   X,
   Copy,
@@ -33,7 +36,7 @@ import {
   AlertDialogFooter,
   AlertDialogClose,
 } from './upstream/coss/ui/alert-dialog'
-import { Alert, AlertDescription, AlertTitle } from './upstream/coss/ui/alert'
+import { Alert, AlertDescription, AlertTitle, AlertAction } from './upstream/coss/ui/alert'
 import { InputGroup, InputGroupAddon, InputGroupInput } from './upstream/coss/ui/input-group'
 import { useCopyFeedback } from './upstream/arc/use-copy-feedback'
 import { Button } from './upstream/coss/ui/button'
@@ -154,17 +157,26 @@ const feeValue = (entry, key) => entry?.cost?.[key] ?? entry?.[key]
 function ExportDialog({ usage, rows, filtered, admin, period }) {
   const csv = !usage
   const allMonths = period === 'all'
-  const label = csv ? '导出' + (allMonths ? '全部' : '当月') + ' CSV' : '导出用料 JSON'
+  if (csv && !rows.length) return null
+  const scopeLabel = allMonths ? '所有月份' : '当月全部'
+  const label = csv ? '导出' + scopeLabel + ' CSV' : '导出用料 JSON'
   const scope = allMonths ? '全部月份' : period?.replace('-', ' 年 ') + ' 月'
   const allowSubset = csv && filtered.length > 0 && filtered.length < rows.length
   return (
     <AlertDialog>
       <AlertDialogTrigger
-        disabled={csv && !rows.length}
+        aria-label={label}
         render={<Button variant="outline" size={csv ? 'default' : 'sm'} />}
       >
         <Download />
-        {label}
+        {csv ? (
+          <span>
+            导出{scopeLabel}
+            <span className="mt-filetype"> CSV</span>
+          </span>
+        ) : (
+          label
+        )}
       </AlertDialogTrigger>
       <AlertDialogPopup className="mt-export max-w-md">
         <AlertDialogHeader>
@@ -178,7 +190,11 @@ function ExportDialog({ usage, rows, filtered, admin, period }) {
                 (admin
                   ? '文件含所有成员的任务标题、成本、费率与机主备注，请妥善保管。'
                   : '仅包含你的任务、耗时及机主已共享的预估金额。') +
-                (allowSubset ? '你也可以只导出筛选结果。' : '')
+                (allowSubset
+                  ? '也可以只导出下方筛选结果。'
+                  : !filtered.length
+                    ? '当前筛选没有匹配项，继续将导出本期全部任务。'
+                    : '')
               : status[usage.status] +
                 ' · 耗材 ' +
                 grams(usage.actual.grams) +
@@ -200,7 +216,7 @@ function ExportDialog({ usage, rows, filtered, admin, period }) {
             render={<Button />}
             onClick={() => (csv ? download(rows, admin, period) : downloadUsage(usage))}
           >
-            {csv ? '导出 ' + rows.length + ' 项' : '导出 JSON'}
+            {csv ? '导出全部 ' + rows.length + ' 项' : '导出 JSON'}
           </AlertDialogClose>
         </AlertDialogFooter>
       </AlertDialogPopup>
@@ -609,7 +625,7 @@ function Comparison({ rows, failed }) {
   )
 }
 
-function Overview({ rows, admin, navigate }) {
+function Overview({ rows, admin, navigate, setInitial }) {
   const records = admin ? rows.filter((j) => hasMeasurement(j.actual)) : []
   const finalized = rows.filter(ended)
   const outstanding = finalized.filter(needsReview).length
@@ -626,6 +642,26 @@ function Overview({ rows, admin, navigate }) {
   const projected = sum(rows, (j) => j.durationMin)
   const estimates = rows.filter((j) => j.estimate?.cost.total != null)
   const planOnly = notStarted && !records.length
+  const waiting = {
+    icon: notStarted ? Hourglass : Clock3,
+    title: rows.length === 1 ? '已等待' : '累计已等待',
+    value: wait,
+    formatter: time,
+    hint: rows.length === 1 ? '开打前累计，含暂缓' : '各任务等待时间之和，含暂缓',
+  }
+  const preflight =
+    rows.length === 1
+      ? {
+          queued: '尚未开打，开始时间由机主确认。',
+          ready: '审核已通过，等待机主开打。',
+          held: '任务已暂缓，开始时间待确认。',
+        }[rows[0].status]
+      : '这些任务均未开打。'
+  const openQueue = () => {
+    if (rows.length === 1) setInitial?.((prev) => ({ ...prev, jobId: rows[0].id }))
+    navigate('queue')
+  }
+
   const totals = [
     {
       icon: Layers3,
@@ -642,8 +678,14 @@ function Overview({ rows, admin, navigate }) {
     },
     ...(planOnly
       ? [
-          { icon: Timer, title: '预计打印', value: projected, formatter: time, hint: '按任务预计时长合计' },
-          { icon: Hourglass, title: '累计等待', value: wait, formatter: time, hint: '含暂缓时间' },
+          {
+            icon: Timer,
+            title: rows.length === 1 ? '预计打印' : '预计打印合计',
+            value: projected,
+            formatter: time,
+            hint: '不含等待和清台',
+          },
+          waiting,
           {
             icon: ReceiptText,
             title: '预估成本',
@@ -692,7 +734,7 @@ function Overview({ rows, admin, navigate }) {
                 },
               ]
             : [
-                { icon: Clock3, title: '累计等待', value: wait, formatter: time, hint: '含暂缓时间' },
+                waiting,
                 {
                   icon: Activity,
                   title: '待清台',
@@ -715,10 +757,13 @@ function Overview({ rows, admin, navigate }) {
           <div className="mt-queue-info">
             <div>
               <ListChecks size={17} />
-              <span>尚未开打。{admin ? '清台后再核对实际用料与费用。' : '预计打印时间不含排队等待。'}</span>
+              <span>
+                {preflight}
+                {admin ? '清台后再核对实耗。' : ''}
+              </span>
             </div>
             {navigate && (
-              <Button variant="ghost" size="sm" onClick={() => navigate('queue')}>
+              <Button variant="ghost" size="sm" onClick={openQueue}>
                 查看队列
                 <ArrowRight />
               </Button>
@@ -767,7 +812,7 @@ function Overview({ rows, admin, navigate }) {
                 pages={[
                   {
                     title: '时间分布',
-                    prose: '净打印不含暂停，等待包含暂缓时间。',
+                    prose: '等待为各任务已等待时间之和，含暂缓。净打印不含暂停。',
                     pill: '查看成本构成 →',
                     content: (
                       <Breakdown
@@ -1141,9 +1186,14 @@ function JobRow({ job: j, admin, open, onClick, edit }) {
     <Badge
       dot
       tone={
-        { failed: 'danger', completed: 'success', printing: 'info', held: 'warning', paused: 'warning' }[
-          j.status
-        ]
+        {
+          queued: 'warning',
+          failed: 'danger',
+          completed: 'success',
+          printing: 'info',
+          held: 'warning',
+          paused: 'warning',
+        }[j.status]
       }
     >
       {queueLabels[j.status] || j.status}
@@ -1188,7 +1238,9 @@ function JobRow({ job: j, admin, open, onClick, edit }) {
               ? (record === j.actual ? '实记' : '预估') + (record.cost.missing.length ? ' · 不全' : '')
               : admin && needsReview(j)
                 ? '待补记'
-                : ''}
+                : admin && beforeStart(j)
+                  ? '未填预估'
+                  : ''}
           </small>
         </td>
       </tr>
@@ -1414,6 +1466,60 @@ function Editor({ job, kind, rates, api, close, saved, studio }) {
   )
 }
 
+// Lobe UI src/Empty/Empty.tsx
+// Page variant uses the existing coss actions. First-use and empty-month paths are kept separate.
+function EmptyReport({ history, period, onShowAll, navigate, allowUpload }) {
+  const Icon = history ? CalendarDays : ChartNoAxesColumn
+  const title = history
+    ? period === month(Date.now())
+      ? '本月暂无记录'
+      : '这个月暂无记录'
+    : '还没有打印记录'
+  const description = history
+    ? '已提交的任务保留在其他月份。'
+    : allowUpload
+      ? '上传模型并提交任务后，这里会按月显示已等待时间和打印时长。'
+      : '当前机型仅供展示。可以先通过对话准备模型。'
+  const coverNode = (
+    <div className="mt-blank-cover">
+      <Icon size={36} strokeWidth={1.25} aria-hidden="true" />
+    </div>
+  )
+  const actionNode = history ? (
+    <Button variant="outline" onClick={onShowAll}>
+      查看全部月份
+      <ArrowRight />
+    </Button>
+  ) : (
+    navigate && (
+      <>
+        {allowUpload && (
+          <Button onClick={() => navigate('submit')}>
+            <Upload />
+            上传模型
+          </Button>
+        )}
+        <Button variant={allowUpload ? 'outline' : 'default'} onClick={() => navigate('chat')}>
+          <MessageSquare />
+          对话建模
+        </Button>
+      </>
+    )
+  )
+  return (
+    <Card>
+      <CardPanel className="mt-blank" data-type="page">
+        {coverNode}
+        <div>
+          <h2>{title}</h2>
+          <p>{description}</p>
+          {actionNode && <div className="mt-blank-actions">{actionNode}</div>}
+        </div>
+      </CardPanel>
+    </Card>
+  )
+}
+
 export default function Metrics(props) {
   return <Report key={props.user.id + '-' + props.user.role} {...props} />
 }
@@ -1491,20 +1597,21 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
     setInitial((prev) => ({ ...prev, metricJobId: undefined, studioEstimate: undefined }))
   }, [report, target, setInitial])
   if (!report)
-    return (
+    return error ? (
+      <Alert variant="error" className="mt-failure">
+        <CircleAlert />
+        <AlertTitle>未能读取打印统计</AlertTitle>
+        <AlertDescription>{error}</AlertDescription>
+        <AlertAction>
+          <Button variant="outline" onClick={reload}>
+            <RefreshCw />
+            重新加载
+          </Button>
+        </AlertAction>
+      </Alert>
+    ) : (
       <div className="bui-theme flex items-center gap-3 py-8">
-        {error ? (
-          <>
-            {error}
-            <Button variant="outline" onClick={reload}>
-              重试
-            </Button>
-          </>
-        ) : (
-          <>
-            <LoadingState label="正在读取统计" variant="Drive" />
-          </>
-        )}
+        <LoadingState label="正在读取统计" variant="Drive" />
       </div>
     )
   const { admin, jobs, rates } = report
@@ -1532,7 +1639,6 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
       <div className="page-heading">
         <div>
           <h1>{admin ? '打印统计' : '我的打印统计'}</h1>
-          <p>按北京时间的提交月份汇总，缺失项不计入合计。</p>
         </div>
         <div className="row">
           <Button variant="ghost" size="icon" aria-label="刷新统计" title="刷新统计" onClick={reload}>
@@ -1544,52 +1650,85 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
               费率
             </Button>
           )}
-          <ExportDialog rows={rows} filtered={filtered} admin={admin} period={period} />
         </div>
       </div>
       <div className="stack">
-        <div className="mt-flex">
-          <h2>{period === 'all' ? '全部月份' : '月度概览'}</h2>
-          <Select
-            items={Object.fromEntries(
-              ['all', ...periods].map((k) => [k, k === 'all' ? '全部月份' : k.replace('-', ' 年 ') + ' 月']),
-            )}
-            value={period}
-            onValueChange={(next) => {
-              if (next) {
-                setPeriod(next)
-                reset()
-                setExpanded(null)
-              }
-            }}
-          >
-            <SelectTrigger className="w-auto" aria-label="统计月份">
-              <CalendarDays />
-              <SelectValue />
-            </SelectTrigger>
-            <SelectPopup>
-              <SelectItem value="all">全部月份</SelectItem>
-              {periods.map((k) => (
-                <SelectItem key={k} value={k}>
-                  {k.replace('-', ' 年 ')} 月
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </div>
+        {jobs.length > 0 && (
+          <div className="mt-flex mt-period">
+            <div>
+              <h2>{period === 'all' ? '全部月份' : '月度概览'}</h2>
+              <p>按提交月份汇总（北京时间），缺失值不计入合计。</p>
+            </div>
+            <div className="mt-range-actions">
+              <Select
+                items={Object.fromEntries(
+                  ['all', ...periods].map((k) => [
+                    k,
+                    k === 'all' ? '全部月份' : k.replace('-', ' 年 ') + ' 月',
+                  ]),
+                )}
+                value={period}
+                onValueChange={(next) => {
+                  if (next) {
+                    setPeriod(next)
+                    reset()
+                    setExpanded(null)
+                  }
+                }}
+              >
+                <SelectTrigger
+                  className="w-auto min-w-0"
+                  aria-label="统计月份"
+                  aria-describedby="metrics-period-label"
+                >
+                  <CalendarDays />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectPopup>
+                  <SelectItem value="all">全部月份</SelectItem>
+                  {periods.map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {k.replace('-', ' 年 ')} 月
+                    </SelectItem>
+                  ))}
+                </SelectPopup>
+              </Select>
+              <span className="sr-only" id="metrics-period-label">
+                {period === 'all' ? '已选全部月份' : '已选' + period.replace('-', ' 年 ') + ' 月'}
+              </span>
+              <ExportDialog rows={rows} filtered={filtered} admin={admin} period={period} />
+            </div>
+          </div>
+        )}
         {rows.length ? (
           <>
-            <Overview rows={rows} admin={admin} navigate={navigate} />
-            <div className="mt-flex">
-              <h2>
-                任务明细 <ValuePill>{filtered.length}</ValuePill>
-              </h2>
+            <Overview rows={rows} admin={admin} navigate={navigate} setInitial={setInitial} />
+            <div className="mt-flex mt-record-heading">
+              <div>
+                <h2>
+                  任务明细 <ValuePill>{filtered.length}</ValuePill>
+                </h2>
+                <p role="status" id="metrics-range-hint">
+                  {search || filter !== 'all'
+                    ? filtered.length > 0 && filtered.length < rows.length
+                      ? '筛选只影响明细。导出时可选全部 ' +
+                        rows.length +
+                        ' 项或筛选的 ' +
+                        filtered.length +
+                        ' 项。'
+                      : !filtered.length
+                        ? '没有匹配项。导出仍包含本期全部 ' + rows.length + ' 项。'
+                        : '筛选结果覆盖本期全部任务。'
+                    : '搜索仅筛选明细，导出时可选范围。'}
+                </p>
+              </div>
               <InputGroup className="mt-search">
                 <InputGroupAddon>
                   <Search aria-hidden="true" />
                 </InputGroupAddon>
                 <InputGroupInput
                   ref={searchInput}
+                  aria-describedby="metrics-range-hint"
                   type="search"
                   placeholder="搜索标题、编号或日期"
                   aria-label="搜索标题、编号或日期"
@@ -1653,33 +1792,16 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
             )}
           </>
         ) : (
-          <EmptyState
-            className="mt-blank"
-            icon={<ReceiptText />}
-            title={jobs.length ? '这个月没有提交任务' : '还没有打印记录'}
-            text={
-              jobs.length
-                ? '切换到全部月份，查看历史任务。'
-                : '提交第一个模型后，这里会按月汇总等待和打印时间。'
-            }
-            action={
-              jobs.length ? (
-                <Button variant="outline" onClick={() => setPeriod('all')}>
-                  查看全部月份
-                </Button>
-              ) : (
-                navigate && (
-                  <>
-                    {data?.catalog?.active?.support !== 'display' && (
-                      <Button onClick={() => navigate('submit')}>上传模型</Button>
-                    )}
-                    <Button variant="outline" onClick={() => navigate('chat')}>
-                      对话建模
-                    </Button>
-                  </>
-                )
-              )
-            }
+          <EmptyReport
+            history={jobs.length > 0}
+            period={period}
+            navigate={navigate}
+            allowUpload={data?.catalog?.active?.support !== 'display'}
+            onShowAll={() => {
+              setPeriod('all')
+              reset()
+              setExpanded(null)
+            }}
           />
         )}
       </div>

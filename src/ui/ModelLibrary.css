@@ -178,6 +178,12 @@
 .ml-format .ml-file {
   height: 34px;
 }
+.ml-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .ml-body {
   gap: 2px;
   display: flex;
@@ -295,8 +301,132 @@
   .ml-content {
     grid-template-columns: minmax(0, 1fr);
   }
-  .ml-viewport {
-    max-height: min(42svh, 320px);
+  .ml-search kbd {
+    display: none;
+  }
+  .ml-page[data-preview] {
+    display: flex;
+    flex-direction: column;
+  }
+  .ml-page[data-preview] .ml-report {
+    order: 1;
+    margin-top: 20px;
+  }
+  .ml-content {
+    gap: 12px;
+  }
+  .ml-page [hidden] {
+    display: none !important;
+  }
+  .ml-library .ml-row {
+    scroll-margin-block: 12px;
+  }
+  .ml-list .ml-rows .ml-row {
+    padding: 11px 6px;
+    min-height: 64px;
+    gap: 8px;
+  }
+  .ml-list .ml-rows .ml-row:active {
+    background: var(--soft);
+  }
+  .ml-list .ml-rows .ml-marker .ml-file {
+    height: 36px;
+  }
+  .ml-list .ml-rows .ml-head {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .ml-list .ml-rows .ml-label {
+    min-width: 0;
+  }
+  .ml-list .ml-rows .ml-dims {
+    white-space: nowrap;
+    flex: none;
+    font-variant-numeric: tabular-nums;
+  }
+  .ml-list .ml-rows .ml-detail {
+    margin-top: 2px;
+  }
+  .ml-list .ml-rows .ml-row .ml-extra {
+    opacity: 0.7;
+  }
+  .ml-list .ml-rows .ml-row:focus-visible {
+    outline-offset: -2px;
+  }
+  .ml-list .ml-rows .ml-body {
+    container-type: inline-size;
+  }
+  @container (max-width:240px) {
+    .ml-list .ml-rows .ml-head {
+      flex-direction: column;
+      gap: 1px;
+      align-items: stretch;
+    }
+    .ml-list .ml-rows .ml-dims {
+      white-space: normal;
+    }
+  }
+  .ml-list .ml-rows .ml-head:has(.ml-dims[data-wide]) {
+    flex-direction: column;
+    gap: 1px;
+    align-items: stretch;
+  }
+  .ml-list .ml-rows .ml-head .ml-dims[data-wide] {
+    white-space: normal;
+  }
+  .ml-preview .ml-title {
+    margin-top: 12px;
+  }
+  .ml-preview .ml-title .ml-detail {
+    margin-top: 0;
+  }
+  .ml-preview .ml-specs {
+    justify-content: space-between;
+    gap: 10px 12px;
+    margin: 14px 0;
+  }
+  .ml-preview .ml-specs dd {
+    font-size: 13px;
+  }
+  .ml-mobile-drop {
+    order: 2;
+    width: 100%;
+  }
+  .ml-mobile-drop summary {
+    font-size: 13px;
+    line-height: 44px;
+    color: var(--muted);
+  }
+  .ml-preview .ml-idle {
+    gap: 6px;
+  }
+  .ml-preview .ml-formats .ml-format {
+    min-height: 44px;
+  }
+  .ml-preview .ml-formats .ml-file {
+    height: 28px;
+  }
+  .ml-filter [data-slot='toggle'] {
+    min-height: 42px;
+    min-width: 42px;
+  }
+  .ml-library .ml-sort button {
+    min-height: 40px;
+  }
+  .ml-library .ml-filter {
+    margin-block: 10px 4px;
+  }
+  .ml-library .ml-sort {
+    margin: 0;
+  }
+  .ml-actions button {
+    min-height: 42px;
+  }
+  .ml-usage {
+    margin-top: 12px;
+    padding-top: 12px;
   }
   .ml-preview {
     padding: 0;
@@ -310,9 +440,6 @@
   }
   .ml-viewer {
     height: clamp(300px, 44svh, 470px);
-  }
-  .ml-sort button {
-    min-height: 34px;
   }
 }
 @media (max-width: 600px) {
@@ -525,19 +652,34 @@
   margin-bottom: 10px;
   gap: 8px;
 }
-.ml-back .ml-mobile {
-  display: none;
+/* Lobe UI src/mobile/ChatHeader/style.ts */
+.ml-preview-header {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  align-items: center;
+  position: relative;
+  min-height: 44px;
+  max-height: 44px;
+  overflow: hidden;
+  background: var(--bg);
+  margin-bottom: 10px;
+}
+.ml-preview-header h2 {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.3;
+  text-align: center;
+}
+.ml-preview-header button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.ml-preview-end {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
 }
 @media (max-width: 980px) {
-  .ml-back .ml-desktop {
-    display: none;
-  }
-  .ml-back .ml-mobile {
-    display: inline;
-  }
-  .ml-preview-tools .ml-import-note {
-    display: none;
-  }
   .ml-intro {
     margin-bottom: 20px;
   }

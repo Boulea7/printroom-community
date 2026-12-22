@@ -321,3 +321,77 @@ test('ordinary threads do not store a privacy field or inherit one from another 
   const snapshot = JSON.parse([...f.session.values()][0])
   assert.equal(snapshot.rows.filter((row) => Object.hasOwn(row, 'private')).length, 1)
 })
+
+test('only actual Codex responses retain a recognized execution mode, never a local reason', () => {
+  const f = fixture()
+  const store = f.open()
+  for (const mode of ['cli', 'api', undefined, 'not-a-mode']) {
+    const id = store.save({
+      messages: [
+        { role: 'user', provider: 'codex', content: '检查尺寸' },
+        { role: 'assistant', provider: 'codex', content: '已处理', codexMode: mode, localReason: 'omit-me' },
+      ],
+    })
+    const reply = f.open().get(id).messages[1]
+    assert.equal(reply.codexMode, ['cli', 'api'].includes(mode) ? mode : undefined)
+    assert.equal(reply.localReason, undefined)
+  }
+  assert.doesNotMatch([...f.session.values()].join(''), /not-a-mode|omit-me/)
+})
+
+test('legacy local-only answers keep both sides out of remote history, including after branching', () => {
+  const f = fixture()
+  const store = f.open()
+  const reason = '设备状态与排期由本机直接读取，未调用外部模型。'
+  const id = store.save({
+    messages: [
+      { role: 'user', provider: 'local', content: '排队时间' },
+      { role: 'assistant', provider: 'local', content: '空闲', localReason: reason, codexMode: 'api' },
+    ],
+  })
+  const [key, raw] = [...f.session][0]
+  const legacy = JSON.parse(raw)
+  Object.assign(legacy.rows[0].messages[0], { provider: 'codex', codexMode: 'cli' })
+  f.session.setItem(key, JSON.stringify(legacy))
+  const restored = f.open()
+  const [q, a] = restored.get(id).messages
+  assert.equal(q.provider, 'local')
+  assert.equal(q.codexMode, undefined)
+  assert.equal(a.localReason, reason)
+  assert.equal(a.codexMode, undefined)
+  const branch = restored.fork(id, 0)
+  assert.equal(f.open().get(branch).messages[0].provider, 'local')
+})
+
+test('local explanations are bounded, sanitized and limited to assistant turns', () => {
+  const f = fixture()
+  const store = f.open()
+  for (const text of ['长'.repeat(500), 'token: omit-me']) {
+    store.save({
+      messages: [
+        { role: 'user', provider: 'local', content: '问题', localReason: 'omit-me' },
+        { role: 'assistant', provider: 'local', content: '回答', localReason: text },
+      ],
+    })
+    const [q, a] = f.open().current().messages
+    assert.equal(q.localReason, undefined)
+    assert.ok(a.localReason.length <= 240)
+    assert.doesNotMatch([...f.session.values()].join(''), /omit-me/)
+  }
+})
+
+test('model operation labels survive reload only for recognized assistant output', () => {
+  const f = fixture()
+  const store = f.open()
+  for (const operation of ['edit', 'box', 'tag', 'pad', 'unsupported']) {
+    store.save({
+      messages: [
+        { role: 'user', content: '测试模型', modelOperation: 'box' },
+        { role: 'assistant', content: '已处理', model: { id: 'v2' }, modelOperation: operation },
+      ],
+    })
+    const [q, a] = f.open().current([{ id: 'v2' }]).messages
+    assert.equal(q.modelOperation, undefined)
+    assert.equal(a.modelOperation, operation === 'unsupported' ? undefined : operation)
+  }
+})

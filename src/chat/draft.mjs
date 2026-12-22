@@ -71,7 +71,7 @@ function sameChannel(context, provider = 'local') {
 }
 
 function modelKey(turn) {
-  return turn.model?.id || turn.modelId || turn.sourceModel?.id || turn.sourceModelId
+  return turn.model?.id || turn.modelId || turn.sourceModel?.id || turn.sourceModelId || undefined
 }
 
 export function conversationInput({ messages, context, source, channel, materials = [], until }) {

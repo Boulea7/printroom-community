@@ -79,11 +79,24 @@ function thread(raw) {
   const messages = []
   for (const m of raw.messages.slice(-maxMessages)) {
     if (!['user', 'assistant'].includes(m?.role) || typeof m.content !== 'string') continue
+    const provider = ['codex', 'claude'].includes(m.provider) ? m.provider : 'local'
+    const previous = messages.at(-1)
+    // Older clients tagged a locally answered question with the requested remote assistant.
+    // Reclassify that question before building any follow-up context, including branches.
+    if (m.role === 'assistant' && provider === 'local' && previous?.role === 'user') {
+      previous.provider = 'local'
+      delete previous.codexMode
+    }
+    const localReason = provider === 'local' && m.role === 'assistant' && safeText(m.localReason, 240).trim()
     messages.push({
       key: messages.length,
       role: m.role,
       content: safeText(m.content, 16000),
-      provider: ['codex', 'claude'].includes(m.provider) ? m.provider : 'local',
+      provider,
+      ...(provider === 'codex' && ['cli', 'api'].includes(m.codexMode) && { codexMode: m.codexMode }),
+      ...(localReason && { localReason }),
+      ...(m.role === 'assistant' &&
+        ['edit', 'box', 'tag', 'pad'].includes(m.modelOperation) && { modelOperation: m.modelOperation }),
       warning: safeText(m.warning, 800),
       settings: parameters(m.settings),
       modelId: reference(m.model?.id ?? m.modelId),

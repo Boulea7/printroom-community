@@ -174,21 +174,26 @@ export async function mount(el, model, signal, lost) {
             : view === '侧视'
               ? [1, 0, 0]
               : [1, 1.22, 1.4]
-      camera.position
-        .set(...position)
-        .normalize()
-        .multiplyScalar(3.65 / Math.min(1, Math.max(0.35, camera.aspect)))
+      // A radius-one object fits at any orientation, including edge-on views.
+      camera.position.set(...position).setLength(3.43)
       controls.target.set(0, 0, 0)
       controls.update()
       draw()
     }
-    function resize() {
-      const w = Math.max(el.clientWidth, 1),
-        h = Math.max(el.clientHeight, 1)
-      camera.aspect = w / h
-      camera.updateProjectionMatrix()
-      renderer.setSize(w, h, false)
+    let top = 0,
+      bottom = 0
+    function project() {
+      const w = Math.max(el.clientWidth, 1)
+      const h = Math.max(el.clientHeight, 1)
+      // Keep the grid edge-to-edge while fitting the mesh between both toolbars.
+      // Changing the projection preserves the user's camera angle and zoom ratio.
+      camera.zoom = Math.max(1, Math.min(w - 12, h - top - bottom)) / h
+      camera.setViewOffset(w, h, 0, (bottom - top) / 2, w, h)
       draw()
+    }
+    function resize() {
+      renderer.setSize(Math.max(el.clientWidth, 1), Math.max(el.clientHeight, 1), false)
+      project()
     }
     canvas.addEventListener('webglcontextlost', lost)
     el.append(canvas)
@@ -203,12 +208,27 @@ export async function mount(el, model, signal, lost) {
       reset,
       dispose,
       hasVolume: Boolean(context),
+      fit(insetTop, insetBottom) {
+        if (top === insetTop && bottom === insetBottom) return
+        top = insetTop
+        bottom = insetBottom
+        project()
+      },
       plate(volume, percent) {
         const enabled = Boolean(context && volume && percent > 0)
         envelope.visible = enabled
         const [x, y, z] = enabled ? volume : [1, 1, 1]
-        const bedScale = 2 / Math.hypot(x, y, z)
-        const factor = enabled ? (bedScale * percent) / 100 : scale
+        // An oversize part still needs a visible red envelope. Fit both at
+        // their true relative scale, including the offset from the plate floor.
+        const ratio = enabled ? percent / 100 : 0
+        const bedRadius = Math.hypot(x, y, z) / 2
+        const partRadius = Math.hypot(
+          (dim.x * ratio) / 2,
+          (dim.z * ratio) / 2,
+          Math.max(z / 2, dim.y * ratio - z / 2),
+        )
+        const bedScale = 1 / Math.max(bedRadius, partRadius)
+        const factor = enabled ? bedScale * ratio : scale
         const base = enabled ? (-z * bedScale) / 2 : (-dim.y * scale) / 2
         const center = base + (dim.y * factor) / 2
         if (ground) {

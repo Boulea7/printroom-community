@@ -56,6 +56,7 @@ for (const suite of [
   'chat-history',
   'chat-draft',
   'cli',
+  'codex-owner',
   'filaments',
   'integration',
   'journey',
@@ -84,7 +85,7 @@ pin(
 )
 pin('src/ui/LICENSE.flowbite-icons', 'b3282d91fbf0ac51c848c7f18fc82b67a1ffbcfaada35af81cfa0fd8966101d3')
 pin('src/upstream/lobe/LICENSE', 'e30877f436714ad1d95afeecd22ab7c0f08d963ec20eacf1540995854f63beb5')
-pin('src/upstream/lobe/README.md', 'cf161e599547c0e76432eeee2ed93afd5b31d87016b8e012ba03c509acaab27d')
+pin('src/upstream/lobe/README.md', 'cad849a7098ef3f8cf2c126c469a74b498b94b183953e10f232ec47f891b2a78')
 allow.add('src/ui/PrinterViewIcons.jsx')
 allow.add('src/chat/AttachmentPromptBar.jsx')
 allow.add('src/chat/AttachmentPromptBar.css')

@@ -17,6 +17,14 @@
   position: absolute;
   inset: 0;
 }
+/* Toolbar measurements, including the smaller chat frame, drive projection. */
+.pv-inline .pv-frame > .pv-host[aria-hidden],
+.pv-full .pv-frame > .pv-host[aria-hidden] {
+  inset: 0;
+}
+.bcp-preview:has(> .pv-inline) {
+  min-height: clamp(218px, 27dvh, 260px);
+}
 .pv-host canvas {
   display: block;
   width: 100%;
@@ -271,5 +279,26 @@
 @container (max-width: 260px) {
   .pv-actions button.ui-icb[data-size='sm'] {
     width: 32px;
+  }
+}
+
+@container (max-width:380px) {
+  .pv-view {
+    inset: 6px 6px auto;
+  }
+  .pv-view .pv-angles button {
+    min-height: 32px;
+  }
+  .pv-actions {
+    right: 6px;
+    bottom: 6px;
+  }
+}
+@container (max-width:275px) {
+  .pv-view .pv-angles button {
+    padding-inline: 3px;
+  }
+  .pv-view .pv-plate {
+    font-size: 11px;
   }
 }

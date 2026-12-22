@@ -25,12 +25,16 @@
 
 | 入口 | 从 Lobe UI 适配的部分 | 适用范围 |
 | --- | --- | --- |
-| [登录](../src/Auth.jsx)、[工作区](../src/RoomShell.jsx)、[设置](../src/Settings.jsx) | InputPassword、pressEnter、GlobalFocusRing、Avatar、Hotkey、ProfileCard、FormKit | 密码显隐、输入法处理、键盘焦点、成员资料与表单操作。账号验证仍走站点接口 |
-| [工作台](../src/Home.jsx)、[指南](../src/Guide.jsx)、[耗材](../src/Materials.jsx) | GuideCard、EntityCard、FollowUp、Accordion、ChipSelect、ColorSwatches | 选择建议、展开任务和筛选材料。可用量取自站点库存 |
+| [登录](../src/Auth.jsx)、[工作区](../src/RoomShell.jsx)、[设置](../src/Settings.jsx) | InputPassword、pressEnter、useKeyboardArea、GlobalFocusRing、Avatar、Hotkey、ProfileCard、FormKit | 密码显隐、输入法处理、软键盘遮挡检测、键盘焦点、成员资料与表单操作。账号验证仍走站点接口 |
+| [工作台](../src/Home.jsx)、[指南](../src/Guide.jsx)、[耗材](../src/Materials.jsx) | ChatInputActionBar、GuideCard、EntityCard、FollowUp、Accordion、ChipSelect、ColorSwatches | 选择助手与附件、展开任务和筛选材料。可用量取自站点库存 |
 | [对话侧栏](../src/chat/Sidebar.jsx)、[历史](../src/chat/History.jsx)、[工具栏](../src/chat/Toolbar.jsx) | ContextMenuTrigger、ListRow、SearchBar、ControlInput、Header | 右击会话打开已有菜单、搜索和改名。窄屏仍用抽屉 |
-| [输入](../src/chat/Composer.jsx)、[附件](../src/chat/AttachmentPromptBar.jsx)、[消息](../src/chat/Thread.jsx)、[对话页](../src/Chat.jsx) | ChatInputAreaInner、ChatInputActionBar、FileTypeIcon、ChatItem、ActionIconGroup、FollowUp、BackBottom | 选择文件、引用回复、填入追问、跳到最新。消息运行时由 assistant-ui 提供 |
+| [输入](../src/chat/Composer.jsx)、[附件](../src/chat/AttachmentPromptBar.jsx)、[消息](../src/chat/Thread.jsx)、[对话页](../src/Chat.jsx) | ChatInputArea、ChatInputAreaInner、ChatInputActionBar、ChatSendButton、FileTypeIcon、ChatItem 与 Title、ActionIconGroup、FollowUp、BackBottom | 按上传与生成状态切换按钮，标记实际助手，将引用、朗读与分支收在「更多回复操作」。消息运行时由 assistant-ui 提供 |
 | [模型库](../src/ui/ModelLibrary.jsx)、[模型](../src/ModelViewer.jsx)及[设备预览](../src/Printer3D.jsx) | Grid、ScrollArea、ListRow、FileTypeIcon、ActionIconGroup | 文件列表和视角操作。三维几何及设备状态由项目单独提供 |
 | [提交](../src/Submit.jsx)、[队列](../src/Queue.jsx)、[切片回执](../src/StudioReceipt.jsx)、[统计](../src/Metrics.jsx) | FormKit、Upload、Descriptions、Steps、ReceiptCard、Statistic、DiffStat、ComparisonTable | 确认提交、查看进度和切片摘要、比较估计与实绩。回执只用于复核 |
+
+例如，[输入框](../src/chat/Composer.jsx)通过 Beautiful UI ChatComposer 的发送按钮插槽接入 Lobe UI 的布局，分别处理「取消上传」「停止生成」和「发送」。上传由站点管理，停止生成交给 assistant-ui。只套用一个通用停止按钮会混淆这两项操作。[回复标题](../src/chat/Thread.jsx)适配 ChatItem 的 Title 结构，内容来自[服务返回](../server/agent.mjs)的 provider、codexMode 与 localReason，保留每次实际处理方式。
+
+[模型版本预览](../src/ui/ChatParts.jsx)适配 Lobe UI Layout 和 LayoutToc 的右栏，用 coss Select 切换去重后的文件。[对话页](../src/Chat.jsx)独立保存预览与附件选择，窗口不足时关闭右栏。
 
 ## Beautiful UI 的 37 个条目
 

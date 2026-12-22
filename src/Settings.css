@@ -155,8 +155,6 @@
   box-shadow: 0 0 0 4px var(--surface);
 }
 .st-profile [data-slot='avatar-fallback'] {
-  background: var(--text);
-  color: var(--bg);
   font-size: 21px;
   font-weight: 600;
 }
@@ -181,6 +179,9 @@
   overflow-wrap: anywhere;
 }
 .st-profile-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 13px;
   color: var(--muted);
 }
@@ -236,6 +237,52 @@
   gap: 8px;
   justify-content: flex-end;
   margin-inline-start: auto;
+}
+.st-card:has(> .st-list) > header + .st-list {
+  margin-block-start: -12px;
+}
+.st-card > .st-list + .st-disclosure {
+  margin-block-start: -10px;
+}
+/* Lobe UI src/Alert/Alert.tsx (MIT), integrated details control. */
+.st-disclosure {
+  background: color-mix(in srgb, var(--soft) 58%, var(--bg));
+  border-color: var(--line);
+}
+.st-disclosure [data-slot='alert-description'] {
+  gap: 6px;
+}
+.st-disclosure summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  width: fit-content;
+  list-style: none;
+  color: var(--text);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  border-radius: 6px;
+}
+.st-disclosure summary:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: 3px;
+}
+.st-disclosure summary::-webkit-details-marker {
+  display: none;
+}
+.st-disclosure summary svg {
+  transition: transform 0.16s ease;
+}
+.st-disclosure details[open] summary svg {
+  transform: rotate(90deg);
+}
+.st-boundary {
+  display: grid;
+  gap: 6px;
+  padding-block: 4px;
+  animation: st-show 0.16s ease both;
 }
 .st-list {
   padding: 0;
