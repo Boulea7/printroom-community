@@ -4,6 +4,8 @@
 
 **想让文字留在站内时，选「本地规则」。** 绑定机主的空白对话可默认选中「本机 Codex」，它会联网。切回本地规则后，同一标签页会优先沿用本地选择。恢复历史或草稿时再次核对。回复标题标明该次实际使用的助手。识别为排期、设备状态或私密统计的请求由站点直接回答，并说明原因。混合问题可能也会走本地规则。
 
+在对话页点「选择助手 → 刷新助手列表」可重新检查可用选项，无需刷新页面。刷新失败会保留已有列表。若原助手不再可用，或 Codex 的连接方式改变，需重新选择后才能发送。
+
 ## 输入和隐私
 
 - **快捷提示**　在空输入框键入 `/`，选择「看看排期」「调整参数」等提示。文字填入后可编辑，再按发送。输入 `@` 加文件名可选本人的模型，写在句中时先留空格，光标放在末尾。也可点「＋ → 我的模型」或上传 STL、OBJ、3MF。
@@ -21,7 +23,7 @@
 
 **固定预览**　宽屏点模型卡片的「在右侧预览」。顶部可切换本次对话的输入文件和各次结果，也可下载当前预览文件。右侧按文件原尺寸显示，不应用打印缩放。切换版本只影响预览。要继续修改旧版本，先用 `@` 重新选择对应附件。关闭右侧预览或缩窄窗口后可在消息中查看模型。
 
-**继续追问**　上翻长对话后点「跳到最新」。焦点在「对话记录」区域时，Home 和 End 分别跳到开头和末尾。当前选中模型与最新答复对应、附件齐全且没有待上传文件时，可点「缩小试打」「选择配色」或「估算排期」。这会把问题追加到输入框，请核对原有文字再发送。
+**继续追问**　上翻长对话，离开底部一段距离后可点「跳到最新」。焦点在「对话记录」区域时，Home 和 End 分别跳到开头和末尾。当前选中模型与最新答复对应、附件齐全且没有待上传文件时，可点「缩小试打」「选择配色」或「估算排期」。这会把问题追加到输入框，请核对原有文字再发送。
 
 **取回未发送草稿**　同一页面内切换普通会话后，回到原会话可取回暂存输入。还没发送过消息的草稿可从新对话中的「取回未发送草稿」选择。恢复不会自动上传或发送。临时对话不暂存，刷新页面会丢失未发送草稿，即使开启了 30 天历史。
 
@@ -76,7 +78,7 @@ STL、OBJ、3MF 先提取三角面，交给本地无头 Blender 做有限变换�
 
 1. 仅适用于可信 macOS 主机。服务须由已在这台机器通过官方 CLI 登录的同一系统用户运行。此模式使用该系统用户当前的官方登录和额度，切换系统用户下的 Codex 账号也可能改变实际计费归属。
 2. 在已登录的 Printroom 中查看本站 `GET /api/me`，核对 `user.role` 为 `admin`。将本人的 `user.id` 正整数原样设为 `PRINTROOM_CODEX_OWNER_ID`。不要猜编号或使用用户名、`historyId`。更换数据库后先停用绑定，再核对身份。
-3. 在服务环境设置 `PRINTROOM_CODEX_USE_OWNER_LOGIN=1` 和 `PRINTROOM_CODEX_BIN=/opt/homebrew/bin/codex`。不设 `PRINTROOM_CODEX_HOME`。当前[执行器](../scripts/agent-codex.mjs)固定检查这一入口和官方签名，依赖 macOS 的 sandbox-exec。无需读写、复制或导出登录材料。
+3. 在服务环境设置 `PRINTROOM_CODEX_USE_OWNER_LOGIN=1` 和 `PRINTROOM_CODEX_BIN=/opt/homebrew/bin/codex`。不设 `PRINTROOM_CODEX_HOME`。当前[执行器](../scripts/agent-codex.mjs)固定检查这一入口和官方签名，依赖 macOS 的 sandbox-exec。查询助手列表时异步验签，程序文件未变时可复用成功结果 5 分钟。每次执行前仍会重新验签。无需读写、复制或导出登录材料。
 4. 重启后按[上线检查与停用](operations.md#检查和停用在线助手)分别验收机主与普通成员。绑定账号的 CLI 不可用时，即使站点另配了 OpenAI API，也不会替机主改走 API。其他管理员和普通成员仍能使用独立启用的 API。
 
 ### 专用 Codex CLI
@@ -91,7 +93,7 @@ HTTPS CONNECT 仅允许 chatgpt.com、api.openai.com、auth.openai.com 的 443 �
 
 ## 接口与额度
 
-- GET /api/chat 返回 providers、codexMode（cli、api 或 null）及 defaultProvider。POST /api/chat 接收 message（1–2000 字）、可选 provider、modelId、history（最多 8 条 user / assistant 记录，每条 content 不超过 4000 字）。省略 provider 时仍使用 local。选择 codex 时建议同时传回刚查询的 codexMode。服务会核对当前可用方式，若不一致返回 409，刷新后重新选择。旧客户端省略 codexMode 时由服务决定方式。还可传入当前草稿 settings，字段见「连续调整」。无历史或草稿时省略相应字段。
+- GET /api/chat 返回 providers、codexMode（cli、api 或 null）及 defaultProvider。POST /api/chat 接收 message（1–2000 字）、可选 provider、modelId、history（最多 8 条 user / assistant 记录，每条 content 不超过 4000 字）。省略 provider 时仍使用 local。选择 codex 时建议同时传回刚查询的 codexMode。服务会核对当前可用方式，若不一致返回 409，刷新助手列表后重新选择。旧客户端省略 codexMode 时由服务决定方式。还可传入当前草稿 settings，字段见「连续调整」。无历史或草稿时省略相应字段。
 - 返回 reply、实际 provider 及可能的 codexMode、localReason、settings、model、warning。模型输出先按 JSON schema 解析，再做材料匹配、参数范围和 Blender 操作校验。代码、路径及任意命令不属于可接受操作。每个人只能用自己的模型发起对话，即使管理员可为打印交接查看别人提交的模型。
 - 每个用户每分钟最多 12 次、每日最多 30 次在线请求和 20 次建模尝试。全站在线请求每天最多 150 次。按 UTC 固定时间窗计数，失败尝试也计入。每人最多一个并发请求，全站最多四个。API 45 秒、CLI 60 秒超时。服务没有自动打印工具。
 - 运行 **node --test tests/agent.test.mjs**。测试使用临时目录和内存数据库，在线模型走替身响应，安装 Blender 后额外实测建模与二次编辑流程。此测试不验证真实在线账号或官方服务可用性。

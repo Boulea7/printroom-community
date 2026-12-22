@@ -436,3 +436,56 @@
     font-size: 15px;
   }
 }
+
+.ctb-bar .ctb-icon[data-jump] {
+  border-radius: 50%;
+  background: var(--soft);
+}
+.ctb-bar .ctb-icon[data-jump]:is(:disabled, [data-disabled]) {
+  background: transparent;
+  color: var(--muted);
+  opacity: 0.45;
+  cursor: default;
+}
+/* Keep the printer trigger's full accessible name and popover. The short
+   status shares its hit area, leaving room for the full assistant name. */
+.ctb-context:has(.ctb-connection) {
+  flex: none;
+  display: grid;
+  align-items: center;
+}
+.ctb-context:has(.ctb-connection) button.bcp-trigger,
+.ctb-context .ctb-connection {
+  grid-area: 1 / 1;
+}
+.ctb-context:has(.ctb-connection) button.bcp-trigger {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 48px;
+  padding-inline: 7px;
+  font-size: 0;
+  gap: 0;
+}
+.ctb-context:has(.ctb-connection) svg {
+  display: none;
+}
+.ctb-context .ctb-connection {
+  pointer-events: none;
+  color: var(--muted);
+  font-size: 11px;
+  padding-inline: 18px 5px;
+  white-space: nowrap;
+}
+@media (max-width: 430px) {
+  .ctb-bar .ctb-provider {
+    flex: none;
+    min-inline-size: max-content;
+  }
+}
+@media (max-width: 375px) {
+  .ctb-bar .ctb-provider {
+    font-size: 14px;
+    padding-inline: 3px;
+    gap: 2px;
+  }
+}

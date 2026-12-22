@@ -107,18 +107,6 @@
 .prc-retry {
   margin-bottom: 10px;
 }
-.prc-dock .prc-jump {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  left: 50%;
-  translate: -50% 0;
-  border-radius: 50%;
-  border: 1px solid var(--line);
-  color: var(--text);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-  z-index: 2;
-}
 .prc-drop {
   display: grid;
   place-items: center;
@@ -183,8 +171,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .prc-hero,
-  .prc-drop,
-  .prc-jump {
+  .prc-drop {
     animation: prc-enter 0.18s ease-out both;
   }
   @keyframes prc-enter {
@@ -311,14 +298,6 @@
 }
 .prc-scroll:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--muted) 50%, transparent);
-}
-.prc-chat .prc-dock .prc-jump {
-  width: 38px;
-  height: 38px;
-  box-shadow: 0 2px 8px #0001;
-}
-.prc-chat .prc-dock .prc-jump:hover {
-  background: var(--soft);
 }
 .prc-hero .lobe-agent-avatar {
   margin-inline: auto;

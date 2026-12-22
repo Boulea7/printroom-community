@@ -61,7 +61,7 @@ Browse [25 filament profiles](docs/filaments.md) in the guide. Check inventory f
 
 [![Printroom chat and print settings](docs/preview/chat.webp)](http://127.0.0.1:38164/#chat)
 
-1. Choose 进入对话 on the sign-in page or 对话 (Chat) in the left sidebar. On the dashboard, 进入对话 opens an unsent draft. 用附件新建任务 uploads the attachment for review on the submission page. On mobile, open navigation at the top left. Inside chat, the sidebar shows history, the model library and a link back to the dashboard.
+1. Choose 进入对话 on the sign-in page or 对话 (Chat) in the left sidebar. On the dashboard, 进入对话 opens an unsent draft. 上传并设置打印 uploads a model for review. With a file attached, the button reads 用附件设置打印. On mobile, open navigation at the top left. Inside chat, the sidebar shows history, the model library and a link back to the dashboard.
 2. Type `/` in an empty composer for prompts, or `@` followed by a filename to attach one of your models. Use **+** to upload files. After a batch upload, choose one model for this chat. Compatible browsers offer opt-in Chinese dictation. Your browser may send audio to its speech service. [Voice and privacy details](docs/agent.md#输入和隐私).
 3. Try “用白色 PLA，层高 0.16，打两份” (two in white PLA at 0.16 mm), then “改成蓝色，再加一份” (switch to blue and add one). On the same model, adjustments preserve unchanged settings. Review the draft and visibility before submitting. Chats stay in the current tab by default. Saving recent chats in this browser for 30 days is optional.
 4. For supported H3C handoffs, the operator can [run a local Studio slice](docs/printer.md), refresh the receipt in the queue, check the settings and adopt the new time estimate. The estimate can feed a cost calculation. This neither consumes stock nor starts the printer.

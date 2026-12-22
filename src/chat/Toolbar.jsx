@@ -11,6 +11,7 @@ import { useCopyFeedback } from '../upstream/arc/use-copy-feedback'
 import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
+  ArrowDownToLine,
   ArrowLeft,
   ArrowUpRight,
   Blocks,
@@ -38,6 +39,7 @@ import { Badge } from '../upstream/affect/badge'
 import { ToolLogo } from '../upstream/beautiful/raw/components/atoms/ToolLogo'
 import { SegmentedControl } from '../upstream/beautiful/raw/components/atoms/SegmentedControl'
 import GlideMenu from '../upstream/beautiful/raw/components/primitives/GlideMenu'
+import { useMediaQuery } from '../upstream/coss/hooks/use-media-query'
 import { Toolbar as ToolbarRoot, ToolbarButton } from '../upstream/coss/ui/toolbar'
 import {
   Menu,
@@ -462,6 +464,8 @@ export default function Toolbar({ chat }) {
     fork,
     messages,
   } = chat
+  const compact = useMediaQuery('(max-width: 430px)')
+  const pendingLabel = import.meta.env?.VITE_PRINTROOM_PENDING?.trim()
   const pinned = chat.rows?.find((r) => r.id === current)?.pinned
   const [dialog, show] = useState('')
   const [picker, setPicker] = useState(false)
@@ -537,6 +541,15 @@ export default function Toolbar({ chat }) {
             {' '}
             <div className="ctb-context">
               <Context data={data} />
+              {compact && (
+                <span aria-hidden="true" className="ctb-connection">
+                  {data.printer?.connected
+                    ? '在线'
+                    : pendingLabel && pendingLabel.length <= 3
+                      ? pendingLabel
+                      : '离线'}
+                </span>
+              )}
             </div>
             {empty || temporary ? (
               <Tool
@@ -550,6 +563,11 @@ export default function Toolbar({ chat }) {
               </Tool>
             ) : null}
             {!empty && (
+              <Tool label="跳到最新" data-jump="" disabled={!chat.canJump} onClick={chat.latest}>
+                <ArrowDownToLine />
+              </Tool>
+            )}
+            {!empty && !compact && !(mobile && temporary) && (
               <Tool
                 label="分享对话文字"
                 aria-keyshortcuts="Meta+Shift+L Control+Shift+L"

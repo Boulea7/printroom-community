@@ -27,7 +27,7 @@ SOFTWARE.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from '@assistant-ui/react'
-import { ArrowDown, X, Box, ChevronDown, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { X, Box, ChevronDown, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
 import {
   Dialog,
@@ -1109,7 +1109,9 @@ function Conversation(props) {
     retry,
     scrollRef,
     contentRef,
+    // Lobe UI src/chat/BackBottom/BackBottom.tsx · MIT. Reserve a toolbar slot outside the messages.
     latest,
+    canJump: !isAtBottom && !isNearBottom,
     isAtBottom,
     empty,
     file,
@@ -1229,19 +1231,6 @@ function Conversation(props) {
                     {temporary ? '临时对话' : model || file ? '想怎样调整这个模型？' : '今天想打印什么？'}
                   </h1>
                 </header>
-              )}
-              {!isAtBottom && !isNearBottom && !empty && (
-                // Lobe UI src/chat/BackBottom/BackBottom.tsx · MIT. Use the thread scroll controller.
-                <Button
-                  className="prc-jump"
-                  size="icon"
-                  variant="outline"
-                  onClick={latest}
-                  aria-label="跳到最新"
-                  title="跳到最新"
-                >
-                  <ArrowDown />
-                </Button>
               )}
               {error && (
                 <div role="alert" className="prc-warning">
