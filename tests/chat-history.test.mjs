@@ -67,14 +67,29 @@ test('default history is tab-local, account specific, private and searchable', (
 
 test('model IDs resolve against this user’s model library only, no files, keys or drafts', () => {
   const f = fixture()
-  const model = { id: 'model_1', name: 'private-file', file: new Uint8Array([1]), url: 'private-path' }
-  const settings = { nozzle: 0.4, supports: false, materialIds: ['red'], token: 'private-code' }
+  const model = {
+    id: 'model_1',
+    name: 'private-file',
+    file: new Uint8Array([1]),
+    url: 'private-path',
+  }
+  const settings = {
+    nozzle: 0.4,
+    supports: false,
+    materialIds: ['red'],
+    token: 'private-code',
+  }
   const store = f.open()
   const id = store.save({
     model,
     text: 'private-draft',
     messages: [
-      { role: 'user', content: 'password: private-value', provider: 'codex', model },
+      {
+        role: 'user',
+        content: 'password: private-value',
+        provider: 'codex',
+        model,
+      },
       {
         role: 'assistant',
         content: '已处理',
@@ -94,7 +109,11 @@ test('model IDs resolve against this user’s model library only, no files, keys
   assert.equal(live.model, model)
   assert.equal(live.messages[1].sourceModel, model)
   assert.equal(live.messages[1].warning, '核对尺寸')
-  assert.deepEqual(live.messages[1].settings, { nozzle: 0.4, supports: false, materialIds: ['red'] })
+  assert.deepEqual(live.messages[1].settings, {
+    nozzle: 0.4,
+    supports: false,
+    materialIds: ['red'],
+  })
   live.messages[1].settings.materialIds.length = 0
   assert.equal(store.current().messages[1].settings.materialIds.length, 1)
 })
@@ -123,7 +142,10 @@ test('explicit retention, conflict detection, removal and expiration', () => {
 test('logout invalidates older callbacks and purges only tab-local Printroom history', () => {
   const f = fixture()
   const original = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage')
-  Object.defineProperty(globalThis, 'sessionStorage', { configurable: true, value: f.session })
+  Object.defineProperty(globalThis, 'sessionStorage', {
+    configurable: true,
+    value: f.session,
+  })
   try {
     f.session.set('unrelated', 'keep')
     const store = f.open()
@@ -188,7 +210,9 @@ test('large conversations and older threads are bounded, newest retained', () =>
   store.save({ messages })
   assert.equal(f.open().current().messages.length, 80)
   assert.equal(f.open().current().messages[0].content, '20')
-  store.save({ messages: messages.map((m) => ({ ...m, content: 'x'.repeat(16000) })) })
+  store.save({
+    messages: messages.map((m) => ({ ...m, content: 'x'.repeat(16000) })),
+  })
   assert.ok([...f.session.values()][0].length <= 750000)
   assert.ok(f.open().current().messages.length > 0)
 })
@@ -329,7 +353,13 @@ test('only actual Codex responses retain a recognized execution mode, never a lo
     const id = store.save({
       messages: [
         { role: 'user', provider: 'codex', content: '检查尺寸' },
-        { role: 'assistant', provider: 'codex', content: '已处理', codexMode: mode, localReason: 'omit-me' },
+        {
+          role: 'assistant',
+          provider: 'codex',
+          content: '已处理',
+          codexMode: mode,
+          localReason: 'omit-me',
+        },
       ],
     })
     const reply = f.open().get(id).messages[1]
@@ -346,12 +376,21 @@ test('legacy local-only answers keep both sides out of remote history, including
   const id = store.save({
     messages: [
       { role: 'user', provider: 'local', content: '排队时间' },
-      { role: 'assistant', provider: 'local', content: '空闲', localReason: reason, codexMode: 'api' },
+      {
+        role: 'assistant',
+        provider: 'local',
+        content: '空闲',
+        localReason: reason,
+        codexMode: 'api',
+      },
     ],
   })
   const [key, raw] = [...f.session][0]
   const legacy = JSON.parse(raw)
-  Object.assign(legacy.rows[0].messages[0], { provider: 'codex', codexMode: 'cli' })
+  Object.assign(legacy.rows[0].messages[0], {
+    provider: 'codex',
+    codexMode: 'cli',
+  })
   f.session.setItem(key, JSON.stringify(legacy))
   const restored = f.open()
   const [q, a] = restored.get(id).messages
@@ -369,8 +408,18 @@ test('local explanations are bounded, sanitized and limited to assistant turns',
   for (const text of ['长'.repeat(500), 'token: omit-me']) {
     store.save({
       messages: [
-        { role: 'user', provider: 'local', content: '问题', localReason: 'omit-me' },
-        { role: 'assistant', provider: 'local', content: '回答', localReason: text },
+        {
+          role: 'user',
+          provider: 'local',
+          content: '问题',
+          localReason: 'omit-me',
+        },
+        {
+          role: 'assistant',
+          provider: 'local',
+          content: '回答',
+          localReason: text,
+        },
       ],
     })
     const [q, a] = f.open().current().messages
@@ -387,11 +436,214 @@ test('model operation labels survive reload only for recognized assistant output
     store.save({
       messages: [
         { role: 'user', content: '测试模型', modelOperation: 'box' },
-        { role: 'assistant', content: '已处理', model: { id: 'v2' }, modelOperation: operation },
+        {
+          role: 'assistant',
+          content: '已处理',
+          model: { id: 'v2' },
+          modelOperation: operation,
+        },
       ],
     })
     const [q, a] = f.open().current([{ id: 'v2' }]).messages
     assert.equal(q.modelOperation, undefined)
     assert.equal(a.modelOperation, operation === 'unsupported' ? undefined : operation)
   }
+})
+
+test('project, search hits and sorting are account-local and filenames resolve live', () => {
+  const f = fixture()
+  const store = f.open()
+  const desk = conversation('盒子')
+  desk.messages[1].model = { id: 'in-1', name: 'old-part.stl' }
+  const first = store.save(desk)
+  f.advance(1)
+  const next = store.save(conversation('笔筒'))
+  assert.equal(store.rename(first, '项目 B', '  办公桌  '), true)
+  store.save({ id: first, ...desk })
+  store.pin(first, true)
+  assert.equal(store.list('办公桌')[0].id, first)
+  assert.equal(store.list('', { project: '' })[0].id, next)
+  assert.equal(store.list('', { project: '办公桌' })[0].id, first)
+  assert.equal(store.list('盒子')[0].hitKey, 0)
+  assert.equal(store.list('PETG')[0].hitKey, 1)
+  assert.equal(store.list('part.stl').length, 0)
+  const [hit] = store.list('part.stl', {
+    models: [{ id: 'in-1', name: 'Part.stl' }],
+  })
+  assert.equal(hit.snippet, 'Part.stl')
+  assert.equal(hit.hitKey, 1)
+  assert.equal(hit.hasModel, true)
+  assert.ok(!JSON.stringify([...f.session.values()]).includes('part.stl'))
+  f.advance(1)
+  const fork = store.fork(first)
+  assert.equal(store.get(fork).project, '办公桌')
+  store.rename(first, '001', '')
+  assert.equal(store.list('', { sort: 'title' })[0].id, first)
+  assert.equal(store.list('', { sort: 'oldest' }).at(-1).id, fork)
+  store.setPersistent(true)
+  assert.equal(f.open().get(first).project, undefined)
+  assert.equal(f.open().get(fork).project, '办公桌')
+  assert.equal(f.open(b).list('办公桌').length, 0)
+})
+
+test('inactive branches reuse redaction, provider correction, revision order, and model lookup', () => {
+  const f = fixture()
+  const store = f.open()
+  const path = {
+    ...conversation('重试'),
+    order: 2,
+    modelId: 'part',
+    draft: 'never-save',
+  }
+  path.messages[0].revisionId = 0
+  path.messages[0].provider = 'codex'
+  path.messages[1].model = { id: 'part', name: 'never-save' }
+  path.messages[1].content = 'password: never-save'
+  path.messages[1].revisionId = 6
+  path.alternatives = [path]
+  const id = store.save({
+    ...conversation('原版'),
+    alternative: 'never-save',
+    alternatives: [path, { ...path, order: -1 }, { ...path, order: undefined }],
+    versionOrder: 1,
+  })
+  assert.ok(![...f.session.values()][0].includes('never-save'))
+  store.rename(id, '更名')
+  store.save({ ...conversation('继续'), id })
+  const row = f.open().get(id, [{ id: 'part', name: '新件' }])
+  assert.equal(row.versionOrder, 1)
+  assert.equal(row.alternatives.length, 1)
+  const previous = row.alternatives[0]
+  assert.equal(previous.order, 2)
+  assert.equal(previous.modelId, 'part')
+  assert.equal(previous.messages[1].model.name, '新件')
+  assert.equal(previous.messages[0].provider, 'local')
+  assert.equal(previous.messages[0].revisionId, 0)
+  assert.equal(previous.messages[1].revisionId, 6)
+  assert.equal(f.open().get(id).alternatives[0].messages[1].missingModel, true)
+  assert.equal(f.open().list('重试').length, 0)
+  assert.equal(store.get(store.fork(id)).alternatives.length, 0)
+  store.save({ ...conversation('新'), id, alternatives: [] })
+  assert.equal(f.open().get(id).alternatives.length, 0)
+})
+
+test('bound inactive paths and discard old versions before pruning independent recent topics', () => {
+  const f = fixture()
+  const store = f.open()
+  const prior = store.save(conversation('first'))
+  const many = Array.from({ length: 10 }, (_, order) => ({
+    ...conversation('a'),
+    order,
+  }))
+  const id = store.save({ ...conversation('last'), alternatives: many })
+  assert.deepEqual(
+    f
+      .open()
+      .current()
+      .alternatives.map((p) => p.order),
+    [2, 3, 4, 5, 6, 7, 8, 9],
+  )
+  const big = Array.from({ length: 40 }, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user',
+    content: 'x'.repeat(15000),
+  }))
+  store.save({
+    ...conversation('last'),
+    id,
+    alternatives: [
+      { order: 2, messages: big },
+      { order: 1, messages: big },
+    ],
+  })
+  assert.ok(f.open().get(prior))
+  assert.deepEqual(
+    f
+      .open()
+      .current()
+      .alternatives.map((p) => p.order),
+    [2],
+  )
+  assert.ok([...f.session.values()][0].length <= 750000)
+})
+
+test('long versions trim the same prefix without reconnecting unrelated old paths', () => {
+  const f = fixture(),
+    store = f.open()
+  const active = Array.from({ length: 82 }, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user',
+    content: 'turn ' + i,
+  }))
+  const sibling = structuredClone(active)
+  active[80].revisionId = 2
+  const unrelated = structuredClone(sibling)
+  unrelated[0].revisionId = 1
+  store.save({
+    messages: active,
+    alternatives: [
+      { messages: sibling, order: 0 },
+      { messages: unrelated, order: 1 },
+    ],
+    versionOrder: 2,
+  })
+  const row = f.open().current()
+  assert.equal(row.messages.length, 80)
+  assert.equal(row.alternatives.length, 1)
+  assert.equal(row.alternatives[0].order, 0)
+  assert.equal(row.alternatives[0].messages.length, 80)
+  assert.deepEqual(row.messages.slice(0, 78), row.alternatives[0].messages.slice(0, 78))
+  assert.equal(row.alternatives[0].messages[78].key, 78)
+  assert.equal(row.alternatives[0].messages[78].revisionId, undefined)
+  assert.equal(row.messages[78].revisionId, 2)
+})
+
+test('a longer original path can share the trim window only with a genuine sibling, never on read', () => {
+  const f = fixture(),
+    store = f.open()
+  const messages = Array.from({ length: 82 }, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user',
+    content: 'turn ' + i,
+  }))
+  const short = structuredClone(messages.slice(0, 80))
+  short[78].revisionId = 1
+  const original = { messages, order: 0 }
+  const id = store.save({ messages: short, versionOrder: 1, alternatives: [original] })
+  assert.equal(f.open().get(id).messages.length, 78)
+  assert.equal(f.open().get(id).alternatives[0].messages.length, 80)
+  const unrelated = structuredClone(original)
+  unrelated.messages[0].content = 'unrelated'
+  store.save({ id, messages: short, versionOrder: 1, alternatives: [unrelated] })
+  assert.equal(f.open().get(id).messages.length, 80)
+  assert.equal(f.open().get(id).alternatives.length, 0)
+  const [key, raw] = [...f.session.entries()][0]
+  const snapshot = JSON.parse(raw)
+  snapshot.rows[0].alternatives = [original]
+  f.session.setItem(key, JSON.stringify(snapshot))
+  assert.equal(f.open().get(id).messages.length, 80)
+  assert.equal(f.open().get(id).alternatives.length, 0)
+})
+
+test('auto titles follow versions but manual titles, trimmed topics and branch labels remain stable', () => {
+  const f = fixture(),
+    store = f.open()
+  const id = store.save({ ...conversation('原文'), versionOrder: 0 })
+  store.rename(id, '原文', '收纳')
+  store.save({ ...conversation('改写'), versionOrder: 1, id })
+  assert.equal(f.open().get(id).title, '改写')
+  const fork = store.fork(id)
+  store.save({ ...conversation('调整'), versionOrder: 2, id: fork })
+  assert.equal(f.open().get(fork).title, '分支 · 改写')
+  store.rename(id, '改写')
+  const restored = f.open()
+  restored.save({ ...conversation('新内容'), versionOrder: 2, id })
+  assert.equal(restored.get(id).title, '改写')
+  assert.equal(restored.get(id).project, '收纳')
+  const long = restored.save({
+    messages: Array.from({ length: 82 }, (_, i) => ({
+      role: i % 2 ? 'assistant' : 'user',
+      content: String(i),
+    })),
+    versionOrder: 0,
+  })
+  restored.save({ ...conversation('new'), id: long, versionOrder: 1 })
+  assert.equal(f.open().get(long).title, '2')
 })

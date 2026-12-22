@@ -26,8 +26,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Flexbox } from '@lobehub/ui/es/Flex/index'
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from '@assistant-ui/react'
-import { X, Box, ChevronDown, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { X, Box, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
 import {
   Dialog,
@@ -41,13 +42,15 @@ import {
 import { getThreadShortcut as assistantShortcut } from './upstream/assistant/thread-shortcuts'
 import { useStickToBottom } from 'use-stick-to-bottom'
 import { createChatHistory } from './chat-history.mjs'
+import { Welcome } from './chat/Welcome'
+import { branchFrom, versionOptions, switchVersion, versionState } from './chat/versions.mjs'
 import Sidebar from './chat/Sidebar'
 import History from './chat/History'
 import Composer from './chat/Composer'
 import Thread from './chat/Thread'
 import Toolbar from './chat/Toolbar'
 import { ActionIconGroup } from './chat/AttachmentPromptBar'
-import { AssistantAvatar, PreviewPanel } from './ui/ChatParts'
+import { PreviewPanel, TopicPanel } from './ui/ChatParts'
 import { Uploads, useUploads, uploadModel } from './chat/Uploads'
 import { createDraftBuffer, conversationInput, submissionDraft, resultingModel } from './chat/draft.mjs'
 import './Chat.css'
@@ -201,7 +204,9 @@ function RuntimeProvider({ chat, children }) {
 
 function latestPreview(messages) {
   const last = messages?.at(-1)
-  return last?.role === 'assistant' && (last.modelId || last.sourceModelId) ? last.key : null
+  return last?.role === 'assistant' && (last.model || last.modelId || last.sourceModel || last.sourceModelId)
+    ? last.key
+    : null
 }
 
 // The editor changes on every keystroke. Keep the message tree separate, while
@@ -233,10 +238,21 @@ function useMessageList(chat) {
       data,
       provider,
       sources: chat.sources,
+      progressLabel: chat.progressLabel,
       speechReady,
       notify: (...args) => actions.current.notify(...args),
       apply: (entry) => actions.current.apply(entry),
       edit: (entry) => actions.current.edit(entry),
+      revise: (...args) => actions.current.revise(...args),
+      versionAt(index) {
+        const v = chat.versionAt(index)
+        if (!v) return null
+        return {
+          ...v,
+          prev: v.prev && (() => actions.current.versionAt(index)?.prev?.()),
+          next: v.next && (() => actions.current.versionAt(index)?.next?.()),
+        }
+      },
       retry: (index) => actions.current.retry(index),
       fork: (index) => actions.current.fork(index),
     }
@@ -254,170 +270,16 @@ function useMessageList(chat) {
     speechReady,
     selectedId,
     staged,
+    chat.versions,
     chat.sources,
+    chat.progressLabel,
     chat.dockId,
     chat.canDock,
   ])
 }
 
-/*! Adapted from Beautiful UI AgentAsk.tsx, MIT © 2026 Shane Levine.
- * src/upstream/beautiful/raw/components/primitives/AgentAsk.tsx · src/ui/LICENSE.beautiful-ui
- * Use the pill/card transition and focus management, with real editable print suggestions.
- */
-const EASE = 'cubic-bezier(0.23,1,0.32,1)'
-const OPEN_MS = 280
-const FOLD_MS = 180
-function Tile({ children, size = 24 }) {
-  return (
-    <span
-      aria-hidden
-      className="flex shrink-0 items-center justify-center rounded-chip bg-surface shadow-hairline"
-      style={{ width: size, height: size }}
-    >
-      {children}
-    </span>
-  )
-}
-function AgentAsk({ chat, append }) {
-  const [folded, setFolded] = useState(true)
-  const [outgoing, setOutgoing] = useState(null)
-  const primaryRef = useRef(null),
-    pillRef = useRef(null),
-    surfaceRef = useRef(null)
-  const fromSize = useRef(null),
-    focusAfter = useRef(null)
-  const attached = chat.file || chat.model
-  const material = chat.data.materials?.find(
-    (item) => item.available && item.verified && item.material?.startsWith('PLA'),
-  )
-  const startsWithModel = !!attached || /收纳盒|标签|圆垫|模型/.test(chat.text)
-  const title = startsWithModel ? '这次更看重什么？' : '想先试做哪一种？'
-  const asks = startsWithModel
-    ? [
-        [Clock3, '快速试样', '我想先试打 1 份，层高 0.20 mm，填充 15%，请估算时间。'],
-        [Layers, '细节优先', '我更在意表面效果，层高 0.16 mm，帮我检查支撑。'],
-        [Box, '提高强度', '我更在意强度，壁圈 4 圈，填充 30%，帮我核对参数。'],
-      ]
-    : [
-        [Box, '桌面收纳盒', '做一个 80×60×32 mm 的开口收纳盒，壁厚 2 mm。'],
-        [Layers, '带孔标签', '做一个 40×18×2 mm 的带孔标签，孔径 4 mm。'],
-        [SlidersHorizontal, '圆形脚垫', '做一个 24×3 mm 的圆垫。'],
-      ]
-  function fold(next, focus) {
-    if (folded === next) return
-    const el = surfaceRef.current
-    fromSize.current = el ? { w: el.offsetWidth, h: el.offsetHeight } : null
-    focusAfter.current = focus ? (next ? 'pill' : 'primary') : null
-    setOutgoing(next ? 'card' : 'pill')
-    setFolded(next)
-  }
-  /* ── the morph: one surface easing from its old size to its new ── */
-  useLayoutEffect(() => {
-    const el = surfaceRef.current
-    if (!el || outgoing === null) return
-    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    const opening = !folded
-    const ms = opening ? OPEN_MS : FOLD_MS
-    el.style.transition = 'none'
-    el.style.width = ''
-    el.style.height = ''
-    const to = { w: el.offsetWidth, h: el.offsetHeight }
-    const from = fromSize.current
-    if (from && !reduce) {
-      el.style.width = `${from.w}px`
-      el.style.height = `${from.h}px`
-      void el.offsetWidth
-      el.style.transition = `width ${ms}ms ${EASE}, height ${ms}ms ${EASE}, border-radius ${ms}ms ${EASE}`
-      el.style.width = `${to.w}px`
-      el.style.height = `${to.h}px`
-    }
-    if (focusAfter.current === 'primary') primaryRef.current?.focus({ preventScroll: true })
-    if (focusAfter.current === 'pill') pillRef.current?.focus({ preventScroll: true })
-    focusAfter.current = null
-    const t = setTimeout(
-      () => {
-        el.style.transition = ''
-        el.style.width = ''
-        el.style.height = ''
-        setOutgoing(null)
-      },
-      reduce ? 160 : ms,
-    )
-    return () => clearTimeout(t)
-  }, [outgoing, folded])
-
-  return (
-    <div
-      className="prc-ask"
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && !folded) {
-          e.preventDefault()
-          fold(true, true)
-        }
-      }}
-    >
-      <div className="prc-ask-surface" ref={surfaceRef} data-folded={folded}>
-        {folded ? (
-          <button
-            ref={pillRef}
-            type="button"
-            aria-expanded={false}
-            onClick={() => fold(false, true)}
-            className="inline-flex h-9 w-max shrink-0 items-center gap-2 rounded-full p-1.5 pr-3.5 transition-colors duration-150 hover:bg-hover"
-          >
-            <span className="flex -space-x-1.5">
-              {asks.map(([Icon, label]) => (
-                <span key={label} className="flex rounded-chip ring-2 ring-surface">
-                  <Tile>
-                    <Icon size={14} />
-                  </Tile>
-                </span>
-              ))}
-            </span>
-            <span className="text-[12.5px] font-medium whitespace-nowrap">帮我选打印方案</span>
-          </button>
-        ) : (
-          <section aria-label={title} className="prc-ask-card">
-            <div>
-              <h2>{title}</h2>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="收起建议"
-                aria-expanded
-                onClick={() => fold(true, true)}
-              >
-                <ChevronDown />
-              </Button>
-            </div>
-            <p>
-              {startsWithModel && material
-                ? '可选材料有 ' + material.material + ' ' + material.color + '。'
-                : ''}
-              选项会填入输入框，可继续修改。
-            </p>
-            <div>
-              {asks.map(([Icon, label, prompt], i) => (
-                <Button
-                  key={label}
-                  ref={i === 0 ? primaryRef : undefined}
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    append(prompt)
-                    fold(true, false)
-                  }}
-                >
-                  <Icon />
-                  {label}
-                </Button>
-              ))}
-            </div>
-          </section>
-        )}
-      </div>
-    </div>
-  )
+function PlainFrame({ children }) {
+  return children
 }
 
 function Conversation(props) {
@@ -441,7 +303,9 @@ function Conversation(props) {
   const [store] = useState(() => createChatHistory(user.historyId))
   const [rows, setRows] = useState(() => store.list().filter((r) => !r.archived))
   function syncHistory() {
-    setRows(store.list().filter((r) => !r.archived))
+    const active = store.list().filter((r) => !r.archived)
+    setRows(active)
+    setDock((prev) => (prev?.topicId && !active.some((row) => row.id === prev.topicId) ? null : prev))
   }
   const [action, setAction] = useState(null)
   const [collapsed, setCollapsed] = useState(false)
@@ -452,6 +316,7 @@ function Conversation(props) {
       : store.current(data.models),
   )
   const [current, setCurrent] = useState(boot?.id || null)
+  const [versions, setVersions] = useState(() => versionState(boot))
   const [messages, setMessages] = useState(boot?.messages || [])
   const [model, setModel] = useState(initial?.model || boot?.model || null)
   const [file, setFile] = useState(initial?.chatDraft?.file || null)
@@ -540,11 +405,21 @@ function Conversation(props) {
     const trigger = dock?.trigger
     setDock(null)
     requestAnimationFrame(() => {
-      if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+      const target = trigger?.isConnected ? trigger : composer.current
+      target?.focus({ preventScroll: true })
     })
   }
   const [dragging, setDragging] = useState(false)
+  const [progressLabel, setProgressLabel] = useState('')
   const [pending, setPending] = useState(null)
+  const [failedEdit, setFailedEdit] = useState(null)
+  // The accepted path remains untouched until the response arrives. Render only
+  // the prefix the edited question belongs to, never the superseded replies.
+  const revising = !!pending && pending.key < messages.length
+  const visibleMessages = useMemo(
+    () => (revising ? messages.slice(0, pending.key) : messages),
+    [messages, pending, revising],
+  )
   const {
     scrollRef,
     contentRef,
@@ -644,11 +519,13 @@ function Conversation(props) {
   )
   function latest(event) {
     const animate = event && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    void scrollToBottom({ animation: animate ? { damping: 0.8, stiffness: 0.15, mass: 1 } : 'instant' })
+    void scrollToBottom({
+      animation: animate ? { damping: 0.8, stiffness: 0.15, mass: 1 } : 'instant',
+    })
     if (event?.detail === 0) scrollRef.current?.focus({ preventScroll: true })
   }
   // Detach before assistant-ui commits the response and its lazy viewer changes height.
-  // Keep a previous manual scroll, otherwise align the new question with the top edge.
+  // Keep manual scroll. Read a model reply from its heading so the controls fit when possible.
   useLayoutEffect(() => {
     if (pending || !focusAfter.current || error || (scrollState?.escapedFromLock && !scrollState.isAtBottom))
       return
@@ -657,24 +534,47 @@ function Conversation(props) {
     stopScroll()
     let frame,
       attempts = 0
-    const cancel = () => cancelAnimationFrame(frame)
+    const modelTurn = latestPreview(messages)
+    const anchorKey = modelTurn ?? messages.at(-2)?.key
+    let observer, timeout
+    const cancel = () => {
+      cancelAnimationFrame(frame)
+      observer?.disconnect()
+      clearTimeout(timeout)
+    }
     function align() {
-      const question = contentRef.current?.querySelector('[data-turn="' + messages.at(-2)?.key + '"]')
-      if (!question && ++attempts < 5) {
+      const anchor = contentRef.current?.querySelector('[data-turn="' + anchorKey + '"]')
+      if (!anchor && ++attempts < 5) {
         frame = requestAnimationFrame(align)
         return
       }
-      if (!question) return
-      const distance = question.getBoundingClientRect().top - pane.getBoundingClientRect().top
-      const offset = Math.max(0, question.offsetHeight - pane.clientHeight * 0.45)
+      if (!anchor) return
+      const top = anchor.getBoundingClientRect().top
+      const distance = top - pane.getBoundingClientRect().top
+      if (modelTurn != null) {
+        // The loaded canvas can be taller than its placeholder. Refit once it settles,
+        // never skip the start of a long answer or track later changes to the draft.
+        const card = anchor.querySelector('.bcp-draft') || anchor
+        const spare = pane.clientHeight - (card.getBoundingClientRect().bottom - top)
+        pane.scrollTop += distance - Math.max(0, Math.min(16, spare / 2))
+        if (!observer) {
+          observer = new ResizeObserver(align)
+          observer.observe(anchor)
+          observer.observe(pane)
+          timeout = setTimeout(() => observer.disconnect(), 1500)
+        }
+        return
+      }
+      const offset = Math.max(0, anchor.offsetHeight - pane.clientHeight * 0.45)
       pane.scrollTop = messages.length === 2 && !offset ? 0 : pane.scrollTop + distance + offset - 16
     }
     frame = requestAnimationFrame(align)
     const events = ['wheel', 'touchstart', 'keydown', 'pointerdown']
-    for (const event of events) pane.addEventListener(event, cancel, { passive: true })
+    const region = rootRef.current || pane
+    for (const event of events) region.addEventListener(event, cancel, { passive: true })
     return () => {
       cancel()
-      for (const event of events) pane.removeEventListener(event, cancel)
+      for (const event of events) region.removeEventListener(event, cancel)
     }
   }, [messages, pending, error, stopScroll, scrollRef, contentRef, scrollState])
   useEffect(() => {
@@ -760,7 +660,10 @@ function Conversation(props) {
 
   // Temporary threads stay out of the browser history store, including unsent drafts.
   function protect(callback, leavingPage = false) {
-    if ((temporary && (messages.length || hasFiles || text.trim())) || (leavingPage && pendingFiles)) {
+    if (
+      (temporary && (messages.length || hasFiles || text.trim())) ||
+      (leavingPage && (pendingFiles || text.trim() || parked.length))
+    ) {
       setAction(null)
       setDrawer(false)
       setLeaving(() => callback)
@@ -771,7 +674,17 @@ function Conversation(props) {
     if (!confirmed && temporary) return protect(() => choose(id, nextTemporary, true))
     setDrawer(false)
     setAction(null)
-    if (id && current === id) return
+    const hit = typeof nextTemporary === 'number' ? nextTemporary : null
+    if (hit != null) nextTemporary = false
+    if (id && current === id) {
+      if (hit != null) {
+        // The current UI may retain turns already trimmed from the searchable history.
+        const saved = store.get(id)
+        if (saved && hit >= 0 && hit < saved.messages.length)
+          locate(messages.length - saved.messages.length + hit)
+      }
+      return
+    }
     const next = id ? store.get(id, models) : null
     if (id && !next) {
       syncHistory()
@@ -780,7 +693,15 @@ function Conversation(props) {
     if (!current || store.get(current)) {
       drafts.park(
         current,
-        { file, text, model, unresolved, context, provider, uploads: batch.items },
+        {
+          file,
+          text,
+          model,
+          unresolved,
+          context,
+          provider,
+          uploads: batch.items,
+        },
         temporary,
       )
     }
@@ -788,6 +709,8 @@ function Conversation(props) {
     const savedDraft = recovered || (id && !nextTemporary ? drafts.take(id) : undefined)
     setModel(savedDraft ? savedDraft.model : next?.model || null)
     setUnresolved(savedDraft ? savedDraft.unresolved : next?.missingModel ? next.modelId : null)
+    setFailedEdit(null)
+    setVersions(versionState(next))
     setMessages(next?.messages || [])
     setTemporary(!!nextTemporary)
     if (!nextTemporary) store.select(id)
@@ -813,6 +736,7 @@ function Conversation(props) {
     setError('')
     setNotice('')
     requestAnimationFrame(() => {
+      if (hit != null) return locate(hit)
       if (next?.messages.length) latest()
       if (!mobile) composer.current?.focus({ preventScroll: true })
     })
@@ -855,7 +779,102 @@ function Conversation(props) {
     setProviderError(false)
     setAttempt((n) => n + 1)
   }
-  function retry(index) {
+  function locate(key) {
+    if (!Number.isSafeInteger(key)) return
+    let tries = 0
+    function scroll() {
+      const pane = scrollRef.current
+      const entry = contentRef.current?.querySelector('[data-turn="' + key + '"]')
+      if (!entry || !pane) {
+        if (++tries < 6) requestAnimationFrame(scroll)
+        return
+      }
+      stopScroll()
+      pane.scrollTop += entry.getBoundingClientRect().top - pane.getBoundingClientRect().top - 18
+      pane.focus({ preventScroll: true })
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        entry.animate?.([{ backgroundColor: 'var(--soft)' }, { backgroundColor: 'transparent' }], {
+          duration: 1200,
+        })
+    }
+    requestAnimationFrame(scroll)
+  }
+  function savePath(next, state, active) {
+    setMessages(next)
+    setVersions(state)
+    if (!temporary) {
+      const id = store.save({
+        id: current,
+        messages: next,
+        ...state,
+        model: active,
+        private: context.private === true || context.draft?.private === true,
+      })
+      setCurrent(id)
+      syncHistory()
+    }
+  }
+
+  function versionAt(index) {
+    const options = versionOptions(versions, messages, index)
+    if (!options) return null
+    const change = (path) => () => {
+      if (!path || request.current) return
+      // An open draft and its attachment are independent of the conversation viewport.
+      const state = switchVersion(versions, messages, model?.id ?? unresolved, path)
+      const byId = new Map(models.map((m) => [m.id, m]))
+      const next = path.messages.map((turn) => {
+        const item = byId.get(turn.model?.id ?? turn.modelId)
+        const source = byId.get(turn.sourceModel?.id ?? turn.sourceModelId)
+        return {
+          ...turn,
+          model: item,
+          sourceModel: source,
+          modelId: turn.model?.id ?? turn.modelId,
+          sourceModelId: turn.sourceModel?.id ?? turn.sourceModelId,
+          missingModel: !item && !!(turn.model || turn.modelId),
+          missingSourceModel: !source && !!(turn.sourceModel || turn.sourceModelId),
+        }
+      })
+      const keepDraft =
+        text.trim() ||
+        hasFiles ||
+        unresolved ||
+        model?.id !== (messages.at(-1)?.model || messages.at(-1)?.sourceModel)?.id
+      const active = keepDraft ? model : byId.get(path.modelId)
+      if (!keepDraft) {
+        setModel(active || null)
+        setUnresolved((!active && path.modelId) || null)
+      }
+      savePath(
+        next,
+        state,
+        active ||
+          ((keepDraft ? unresolved : path.modelId) ? { id: keepDraft ? unresolved : path.modelId } : null),
+      )
+      setScope((v) => v + 1)
+      setFailedEdit(null)
+      showInline(latestPreview(next))
+      setError('')
+      setNotice(keepDraft ? '已切换版本，当前草稿及附件不变。' : '')
+      locate(next[index]?.key)
+    }
+    return {
+      index: options.index,
+      count: options.count,
+      disabled: !!busy,
+      prev: options.prev && change(options.prev),
+      next: options.next && change(options.next),
+    }
+  }
+  function revise(index, content) {
+    if (typeof content !== 'string' || !content.trim() || content.trim().length > 2000) {
+      setError('请输入 1 到 2000 字的消息。')
+      return false
+    }
+    return retry(index + 1, content.trim()) === true
+  }
+  function retry(index, revision) {
     const original = messages[index - 1]
     const channel = original?.provider
     if (request.current || original?.role !== 'user') return
@@ -864,7 +883,9 @@ function Conversation(props) {
     if (channel === 'codex' && original.codexMode !== codexMode)
       return setError('Codex 连接方式已变化。请编辑原问题，检查内容并重新选择助手。')
     if (hasFiles) return setError('请先处理输入框中的待上传文件。')
-    setRegenerate({ index, original, channel })
+    if (refreshingProviders || providerError) return setError('请先检查助手连接。')
+    setRegenerate({ index, original, channel, revision })
+    return true
   }
   const attached = file || model
   const lastReply = messages.at(-1)
@@ -932,6 +953,7 @@ function Conversation(props) {
     if (!turn) return
     if (!confirmed && (text.trim() || hasFiles)) return setReplace(turn)
     batch.restore()
+    setFailedEdit(null)
     setText(turn.content)
     setModel(turn.model || null)
     setFile(null)
@@ -963,7 +985,14 @@ function Conversation(props) {
     setNotice('')
     if (!retryTurn) setText('')
     focusAfter.current = true
-    const turn = { role: 'user', content, model: file || source, provider: channel, key: messages.length }
+    const turn = {
+      role: 'user',
+      content,
+      model: file || source,
+      provider: channel,
+      key: retryTurn ? retryTurn.index - 1 : messages.length,
+    }
+    setFailedEdit(null)
     setPending(turn)
     try {
       if (file) {
@@ -995,6 +1024,17 @@ function Conversation(props) {
       const result = await api('/api/chat', {
         method: 'POST',
         signal: control.signal,
+        onStage(stage) {
+          if (request.current !== control || control.signal.aborted) return
+          setProgressLabel(
+            {
+              planning: '等待 ' + labels[channel] + ' 响应',
+              validating: '正在校验生成方案',
+              modeling: '正在生成模型',
+              saving: '正在保存模型',
+            }[stage],
+          )
+        },
         body: {
           message: content,
           modelId: source?.id,
@@ -1008,8 +1048,7 @@ function Conversation(props) {
       if (result.model) storeModel(result.model, !retryTurn)
       const route = { provider: result.provider || channel }
       if (route.provider === 'codex') route.codexMode = result.codexMode || codexMode
-      const next = [
-        ...messages,
+      const pair = [
         { ...turn, ...route, model: source },
         {
           key: turn.key + 1,
@@ -1024,21 +1063,33 @@ function Conversation(props) {
           settings: result.settings,
         },
       ]
-      setPreview(result.model || source ? turn.key + 1 : null)
-      setMessages(next)
-      if (!temporary) {
-        const active = resultingModel({ retryTurn, current: model, generated: result.model, source })
-        const id = store.save({
-          id: current,
-          messages: next,
-          model: active,
-          private: context.private === true || context.draft?.private === true,
-        })
-        setCurrent(id)
-        syncHistory()
+      const active = resultingModel({
+        retryTurn,
+        current: model,
+        generated: result.model,
+        source,
+      })
+      if (retryTurn) {
+        const at = retryTurn.index - 1
+        const branch = branchFrom(versions, messages, model?.id ?? unresolved, at, ...pair)
+        savePath(branch.messages, branch.state, active || (unresolved ? { id: unresolved } : null))
+        setScope((v) => v + 1)
+        showInline(result.model || source ? at + 1 : null)
+        focusAfter.current = false
+        locate(at)
+        if (model?.id !== (result.model || source)?.id)
+          setNotice('新版本已保存，输入框附件未变。要沿用新模型，请在回复中选择。')
+      } else {
+        setPreview(result.model || source ? turn.key + 1 : null)
+        savePath([...messages, ...pair], versions, active)
       }
     } catch (err) {
       if (!retryTurn) setText(content)
+      else {
+        focusAfter.current = false
+        if (retryTurn.revision) setFailedEdit({ ...retryTurn.original, content })
+        locate(retryTurn.index - 1)
+      }
       setError(
         control.signal.aborted
           ? '已停止等待。已生成的模型可在「我的模型」查找。'
@@ -1048,6 +1099,7 @@ function Conversation(props) {
     } finally {
       request.current = null
       setPending(null)
+      setProgressLabel('')
       setBusy('')
     }
   }
@@ -1061,6 +1113,41 @@ function Conversation(props) {
     navigate('submit')
   }
 
+  // Topics and model previews share one dock. Never pass sibling paths, file
+  // objects, or the user's unsent draft to the read-only comparison.
+  const canCompare = canDock && !temporary && !mobile && !!user.historyId
+  const topicId = canCompare && current !== dock?.topicId ? dock?.topicId : null
+  const comparison = useMemo(() => {
+    if (!topicId || !rows.some((row) => row.id === topicId)) return null
+    const row = store.get(topicId, models)
+    if (!row || row.archived) return null
+    const summary = (file) => file && { name: file.name, dimensions: file.dimensions }
+    const messages = row.messages.map(
+      ({
+        key,
+        role,
+        content,
+        provider,
+        codexMode,
+        model,
+        sourceModel,
+        missingModel,
+        missingSourceModel,
+      }) => ({
+        key,
+        role,
+        content,
+        provider,
+        codexMode,
+        model: summary(model),
+        sourceModel: summary(sourceModel),
+        missingModel,
+        missingSourceModel,
+      }),
+    )
+    return { id: row.id, title: row.title, messages }
+  }, [topicId, rows, store, models])
+  const showModel = !!dock?.id && canDock && !revising
   const chat = {
     ...props,
     user,
@@ -1077,6 +1164,7 @@ function Conversation(props) {
     action,
     setAction,
     choose,
+    locate,
     newChat,
     syncHistory,
     discard,
@@ -1092,11 +1180,19 @@ function Conversation(props) {
     refreshingProviders,
     providerStatus,
     retryProvider,
-    messages,
+    messages: visibleMessages,
     pending,
+    progressLabel,
     busy,
     preview: dock || batch.visible ? null : preview,
     setPreview: showInline,
+    canCompare,
+    comparing: comparison?.id,
+    compare(id, trigger) {
+      if (!canCompare || busy || request.current || current === id || !rows.some((row) => row.id === id))
+        return
+      setDock({ topicId: id, trigger })
+    },
     canDock,
     dockId: dock?.id,
     dockModel(id, key, trigger) {
@@ -1105,6 +1201,9 @@ function Conversation(props) {
       setDock({ id, trigger })
     },
     apply,
+    versions,
+    versionAt,
+    revise,
     edit,
     retry,
     scrollRef,
@@ -1150,6 +1249,7 @@ function Conversation(props) {
   }
   useThreadShortcuts(chat, !!leaving || batch.visible || !!regenerate || !!replace || recovering)
   const messageList = useMessageList(chat)
+  const Frame = empty ? Welcome : PlainFrame
   const [scrolled, setScrolled] = useState(false)
   useLayoutEffect(() => {
     setScrolled((scrollRef.current?.scrollTop ?? 0) > 4)
@@ -1158,7 +1258,7 @@ function Conversation(props) {
     <section
       className="prc-chat bui-theme"
       data-empty={empty}
-      data-docked={!!dock}
+      data-docked={showModel || !!comparison}
       data-collapsed={collapsed}
       ref={rootRef}
       aria-label="打印对话"
@@ -1179,9 +1279,16 @@ function Conversation(props) {
       }}
     >
       <Sidebar chat={chat} />
-      <RuntimeProvider key={scope} chat={chat}>
+      <RuntimeProvider key={revising ? 'pending-' + scope : scope} chat={chat}>
         <ThreadPrimitive.Root asChild>
-          <section className="prc-main" aria-label={title} data-scrolled={scrolled && !empty}>
+          <Flexbox
+            as="section"
+            direction="vertical"
+            allowShrink
+            className="prc-main"
+            aria-label={title}
+            data-scrolled={scrolled && !empty}
+          >
             <Toolbar chat={chat} />
             {!empty && (
               <ThreadPrimitive.Viewport
@@ -1223,81 +1330,97 @@ function Conversation(props) {
                 </div>
               </ThreadPrimitive.Viewport>
             )}
-            <div className="prc-dock">
-              {empty && (
-                <header className="prc-hero">
-                  <AssistantAvatar provider={provider} size={48} />
-                  <h1>
-                    {temporary ? '临时对话' : model || file ? '想怎样调整这个模型？' : '今天想打印什么？'}
-                  </h1>
-                </header>
-              )}
-              {error && (
-                <div role="alert" className="prc-warning">
-                  {error}
-                </div>
-              )}
-              {!temporary && store.warning && (
-                <div role="status" className="prc-warning">
-                  {store.warning}
-                </div>
-              )}
-              {providerError && (
-                <Button className="prc-retry" size="sm" variant="outline" onClick={retryProvider}>
-                  <RotateCcw />
-                  重新连接助手
-                </Button>
-              )}
-              {notice && (
-                <p role="status" className="prc-status">
-                  {notice}
-                </p>
-              )}
-              {!providerError && providers.length > 0 && !providers.includes(provider) && (
-                <p role="alert" className="prc-warning">
-                  助手连接已变化，请在顶部选择助手后再发送。
-                </p>
-              )}
-              {temporary && <p className="prc-status">此对话不记入历史。上传和生成的模型仍保存在模型库。</p>}
-              {batch.items.length > 0 && (
-                <Button className="prc-uploads" variant="outline" size="sm" onClick={chat.openUploads}>
-                  <Box />
-                  处理 {batch.items.length} 个模型 · 选择本次附件
-                </Button>
-              )}
-              {empty && !temporary && parked.length > 0 && (
-                <Button
-                  className="prc-uploads"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setRecovering(true)}
-                >
-                  取回未发送草稿（{parked.length}）
-                </Button>
-              )}
-              <Composer chat={chat} />
-              {empty && !temporary && !hasFiles && <AgentAsk chat={chat} append={append} />}
-            </div>
-            <p
-              className="prc-note"
-              role="status"
-              data-online={provider !== 'local' && providers.includes(provider)}
-            >
-              {provider !== 'local' && providers.includes(provider)
-                ? (provider === 'codex' && codexMode === 'cli'
-                    ? '通过本机 Codex'
-                    : provider === 'codex'
-                      ? '通过 OpenAI API'
-                      : '通过 Anthropic API') + ' 在线处理文字与打印摘要，不发送模型文件。'
-                : '请核对模型与参数，确认提交后才会排队。'}
-            </p>
-          </section>
+            <Frame chat={chat}>
+              <div className="prc-dock">
+                {error && (
+                  <div role="alert" className="prc-warning">
+                    {error}
+                  </div>
+                )}
+                {failedEdit && (
+                  <Button
+                    className="prc-uploads"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => edit(failedEdit)}
+                  >
+                    取回修改后的问题
+                  </Button>
+                )}
+                {!temporary && store.warning && (
+                  <div role="status" className="prc-warning">
+                    {store.warning}
+                  </div>
+                )}
+                {providerError && (
+                  <Button className="prc-retry" size="sm" variant="outline" onClick={retryProvider}>
+                    <RotateCcw />
+                    重新连接助手
+                  </Button>
+                )}
+                {notice && (
+                  <p role="status" className="prc-status">
+                    {notice}
+                  </p>
+                )}
+                {!providerError && providers.length > 0 && !providers.includes(provider) && (
+                  <p role="alert" className="prc-warning">
+                    助手连接已变化，请在顶部选择助手后再发送。
+                  </p>
+                )}
+                {temporary && (
+                  <p className="prc-status">此对话不记入历史。上传和生成的模型仍保存在模型库。</p>
+                )}
+                {batch.items.length > 0 && (
+                  <Button className="prc-uploads" variant="outline" size="sm" onClick={chat.openUploads}>
+                    <Box />
+                    处理 {batch.items.length} 个模型 · 选择本次附件
+                  </Button>
+                )}
+                {empty && !temporary && parked.length > 0 && (
+                  <Button
+                    className="prc-uploads"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setRecovering(true)}
+                  >
+                    取回未发送草稿（{parked.length}）
+                  </Button>
+                )}
+                <Composer chat={chat} />
+              </div>
+              <p
+                className="prc-note"
+                role="status"
+                data-online={provider !== 'local' && providers.includes(provider)}
+              >
+                {provider !== 'local' && providers.includes(provider)
+                  ? (provider === 'codex' && codexMode === 'cli'
+                      ? '通过本机 Codex'
+                      : provider === 'codex'
+                        ? '通过 OpenAI API'
+                        : '通过 Anthropic API') + ' 在线处理文字与打印摘要，不发送模型文件。'
+                  : '请核对模型与参数，确认提交后才会排队。'}
+              </p>
+            </Frame>
+          </Flexbox>
         </ThreadPrimitive.Root>
       </RuntimeProvider>
-      {dock && canDock && (
+      {comparison && (
+        <TopicPanel
+          key={comparison.id}
+          row={comparison}
+          sources={labels}
+          busy={!!busy}
+          close={closePanel}
+          open={() => choose(comparison.id)}
+        />
+      )}
+      {showModel && (
         <PreviewPanel
           id={dock.id}
           messages={messages}
+          materials={data.materials}
           volume={data.catalog?.active?.volume}
           paused={batch.visible}
           onChange={(id) => setDock({ ...dock, id })}
@@ -1305,7 +1428,14 @@ function Conversation(props) {
           actions={
             <ActionIconGroup
               variant="borderless"
-              items={[{ icon: X, key: 'close', label: '关闭右侧预览', onClick: closePanel }]}
+              items={[
+                {
+                  icon: X,
+                  key: 'close',
+                  label: '关闭右侧预览',
+                  onClick: closePanel,
+                },
+              ]}
             />
           }
         />
@@ -1345,16 +1475,23 @@ function Conversation(props) {
       >
         <DialogPopup>
           <DialogHeader>
-            <DialogTitle>{replace ? '替换当前草稿？' : '重新生成回复？'}</DialogTitle>
+            <DialogTitle>
+              {replace ? '替换当前草稿？' : regenerate?.revision ? '发送修改后的提问？' : '重新生成回复？'}
+            </DialogTitle>
             <DialogDescription>
               {replace
                 ? '将替换未发送的文字和待上传文件，已入库的模型不受影响。'
                 : '向 ' +
                   (labels[regenerate?.channel] || '原助手') +
-                  ' 发送原问题、模型尺寸和此前最多 8 条同一助手的消息。' +
+                  (regenerate?.revision ? ' 发送修改后的问题' : ' 发送原问题') +
+                  '、模型尺寸和此前最多 8 条同一助手的消息。' +
                   (regenerate?.channel === 'codex' && codexMode === 'cli'
                     ? '文字交由官方 Codex 处理，不传模型文件。'
-                    : '新回复会添加到对话末尾。')}
+                    : regenerate?.channel === 'local'
+                      ? ''
+                      : '文字将联网处理，不上传模型文件。') +
+                  '可在消息上切回原对话。' +
+                  (versions.alternatives.length >= 8 ? '版本已满，将移除最早留存的非当前版本。' : '')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -1366,11 +1503,11 @@ function Conversation(props) {
                   setReplace(null)
                 } else if (regenerate) {
                   setRegenerate(null)
-                  send(undefined, regenerate.original.content, regenerate)
+                  send(undefined, regenerate.revision ?? regenerate.original.content, regenerate)
                 }
               }}
             >
-              {replace ? '替换草稿' : '确认重新生成'}
+              {replace ? '替换草稿' : regenerate?.revision ? '确认发送' : '确认重新生成'}
             </Button>
           </DialogFooter>
         </DialogPopup>
@@ -1383,9 +1520,9 @@ function Conversation(props) {
       >
         <DialogPopup className="overflow-y-auto overscroll-contain">
           <DialogHeader>
-            <DialogTitle>{temporary ? '离开临时对话？' : '放弃待上传文件？'}</DialogTitle>
+            <DialogTitle>{temporary ? '离开临时对话？' : '离开并放弃草稿？'}</DialogTitle>
             <DialogDescription>
-              {temporary ? '此处的消息和草稿无法恢复。' : '尚未入库的文件将从本页移除。'}
+              {temporary ? '此处的消息和草稿无法恢复。' : '未发送的文字与待上传文件将从本页移除。'}
               已上传或生成的模型仍保留在模型库。
             </DialogDescription>
           </DialogHeader>

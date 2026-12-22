@@ -1,3 +1,5 @@
+import LobeStatistic from '@lobehub/ui/es/Statistic/Statistic'
+import Empty from '@lobehub/ui/es/Empty/Empty'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import {
   Weight,
@@ -421,21 +423,23 @@ function Breakdown({ items, format, emptyTitle, emptyText }) {
   )
 }
 
-// Lobe UI src/Statistic/Statistic.tsx
+// Keep null or incomplete measurements distinct from a recorded zero.
 function Statistic({ title, icon: Icon, formatter, value, prefix, suffix, hint }) {
   return (
     <div className="mt-stat">
-      {title != null && (
-        <div className="mt-stat-title">
-          <Icon size={15} />
-          {title}
-        </div>
-      )}
-      <div className="mt-stat-value">
-        {prefix != null && <span className="mt-affix">{prefix}</span>}
-        <span>{formatter ? formatter(value) : display(value)}</span>
-        {suffix != null && <span className="mt-affix">{suffix}</span>}
-      </div>
+      <LobeStatistic
+        title={
+          <>
+            <Icon size={15} aria-hidden />
+            {title}
+          </>
+        }
+        classNames={{ title: 'mt-stat-title', value: 'mt-stat-value' }}
+        formatter={formatter ?? display}
+        value={value}
+        prefix={prefix}
+        suffix={suffix}
+      />
       {hint && <small>{hint}</small>}
     </div>
   )
@@ -1480,11 +1484,6 @@ function EmptyReport({ history, period, onShowAll, navigate, allowUpload }) {
     : allowUpload
       ? '上传模型并提交任务后，这里会按月显示已等待时间和打印时长。'
       : '当前机型仅供展示。可以先通过对话准备模型。'
-  const coverNode = (
-    <div className="mt-blank-cover">
-      <Icon size={36} strokeWidth={1.25} aria-hidden="true" />
-    </div>
-  )
   const actionNode = history ? (
     <Button variant="outline" onClick={onShowAll}>
       查看全部月份
@@ -1508,14 +1507,18 @@ function EmptyReport({ history, period, onShowAll, navigate, allowUpload }) {
   )
   return (
     <Card>
-      <CardPanel className="mt-blank" data-type="page">
-        {coverNode}
-        <div>
-          <h2>{title}</h2>
-          <p>{description}</p>
-          {actionNode && <div className="mt-blank-actions">{actionNode}</div>}
-        </div>
-      </CardPanel>
+      <Empty
+        className="mt-blank"
+        type="page"
+        icon={Icon}
+        iconColor="var(--muted)"
+        title={title}
+        titleProps={{ as: 'h2' }}
+        description={description}
+        descriptionProps={{ as: 'p', color: 'var(--muted)' }}
+        action={actionNode}
+        actionProps={{ className: 'mt-blank-actions' }}
+      />
     </Card>
   )
 }

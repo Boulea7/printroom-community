@@ -41,6 +41,14 @@ const uiSources = {
   name: 'printroom-ui-imports',
   enforce: 'pre',
   resolveId(source, importer) {
+    // ChatItem's renderMessage delegates to the existing assistant-ui renderer
+    // and inline editor. Avoid pulling in a second Markdown and code stack.
+    if (
+      source === '../../EditableMessage/EditableMessage.mjs' &&
+      importer?.endsWith('/@lobehub/ui/es/chat/ChatItem/components/MessageContent.mjs')
+    ) {
+      return resolve(root, 'src/ui/LobeMessageFallback.jsx')
+    }
     if (!importer || !source.startsWith('@/')) return
     const path = normalizePath(relative(root, importer))
     if (!path.startsWith('src/')) return
@@ -58,7 +66,7 @@ const uiSources = {
 // chunks. Update this list when intentionally replacing a component family.
 function missingUi(modules, dependencies) {
   const paths = new Set(modules.map((m) => m.path))
-  const missing = ['@assistant-ui/react', '@assistant-ui/react-markdown'].filter(
+  const missing = ['@lobehub/ui', '@assistant-ui/react', '@assistant-ui/react-markdown'].filter(
     (name) => !dependencies.has(name),
   )
   for (const file of ['beautiful/Chat.tsx', 'coss/ui/button.tsx', 'coss/ui/menu.tsx']) {
@@ -152,6 +160,7 @@ export default defineConfig({
     componentLicenses,
     uiAudit(process.env.PRINTROOM_UI_AUDIT_FILE),
   ],
+  optimizeDeps: { exclude: ['@lobehub/ui'] },
   server: { host: '127.0.0.1', proxy: { '/api': 'http://127.0.0.1:38164' } },
   build: {
     target: 'es2022',

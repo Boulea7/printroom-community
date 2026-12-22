@@ -302,7 +302,7 @@
   inline-size: 100%;
 }
 .st-row-marker,
-.st-empty [data-slot='empty-media'] {
+.st-empty .lobe-empty__cover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -359,13 +359,13 @@
   color: var(--text);
   font-weight: 600;
 }
-.st-empty [data-slot='empty-media'] {
+.st-empty .lobe-empty__cover {
   width: 44px;
   height: 44px;
   border-radius: 14px;
   color: var(--text);
 }
-.st-empty [data-slot='empty-description'] {
+.st-empty .lobe-empty__description {
   text-wrap: balance;
 }
 .st-settings [data-slot='collapsible-trigger'] {

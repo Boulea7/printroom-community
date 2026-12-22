@@ -1,11 +1,13 @@
+import { PassThrough } from 'node:stream'
 import { filaments, filamentTiers } from '../src/filaments.mjs'
 import { defaultCatalog } from '../src/catalog.mjs'
 import { estimate, fitWarning, materialWarning, settingsFrom } from '../src/preview-settings.mjs'
 import { z } from 'zod'
 import { cliReady, codexExec } from '../scripts/agent-codex.mjs'
 
+class AdviceError extends Error {}
 const fail = (statusCode, message) => {
-  throw Object.assign(new Error(message), { statusCode })
+  throw Object.assign(new AdviceError(message), { statusCode })
 }
 const request = z
   .object({
@@ -833,8 +835,8 @@ function validateSettings(settings, materials, device) {
     fail(400, '请核对参数，填充 0–100%，墙 1–20 道，数量 1–100 份。')
 }
 
-async function remote(provider, prompt, env, http, execute) {
-  if (execute) return execute(env, instructions + '\n' + prompt, schema)
+async function remote(provider, prompt, env, http, execute, signal) {
+  if (execute) return execute(env, instructions + '\n' + prompt, schema, signal)
   const openai = provider === 'codex'
   const url = openai ? 'https://api.openai.com/v1/responses' : 'https://api.anthropic.com/v1/messages'
   const headers = openai
@@ -872,7 +874,7 @@ async function remote(provider, prompt, env, http, execute) {
   const response = await http(url, {
     method: 'POST',
     redirect: 'error',
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.any([signal, AbortSignal.timeout(45000)]),
     headers: { ...headers, 'content-type': 'application/json' },
     body: JSON.stringify(body),
   })
@@ -885,6 +887,68 @@ async function remote(provider, prompt, env, http, execute) {
     ? value.output?.find((m) => m.type === 'message')?.content?.find((c) => c.type === 'output_text')
     : value.content?.find((c) => c.type === 'text')
   return JSON.parse(content.text)
+}
+
+// Keep preflight and instant answers on JSON. Only server-defined stages can precede
+// the terminal record; model output stays private until validation and draft processing finish.
+function delivery(req, reply) {
+  const controller = new AbortController()
+  const { signal } = controller
+  let stream
+  const disconnect = () => {
+    if (reply.raw.writableFinished) return
+    controller.abort()
+    stream?.destroy()
+  }
+  reply.raw.once('close', disconnect)
+  if (reply.raw.destroyed || req.raw.aborted) disconnect()
+
+  function finish(frame) {
+    if (signal.aborted) return
+    stream.end(JSON.stringify(frame) + '\n')
+    return reply
+  }
+  return {
+    signal,
+    stage(stage) {
+      signal.throwIfAborted()
+      if (req.headers.accept !== 'application/x-ndjson') return
+      if (!stream) {
+        stream = new PassThrough()
+        reply
+          .header('Cache-Control', 'no-store, no-transform')
+          .header('X-Accel-Buffering', 'no')
+          .type('application/x-ndjson; charset=utf-8')
+          .send(stream)
+      }
+      stream.write(JSON.stringify({ type: 'stage', stage }) + '\n')
+    },
+    complete(result) {
+      signal.throwIfAborted()
+      return stream ? finish({ type: 'result', result }) : result
+    },
+    failure(error) {
+      if (signal.aborted) return
+      if (!stream) throw error
+      const code = error?.statusCode
+      const status = Number.isInteger(code) && code >= 400 && code <= 599 ? code : 500
+      const message =
+        error instanceof AdviceError
+          ? error.message
+          : status >= 500
+            ? '服务暂不可用，请稍后重试'
+            : '请检查模型和打印参数。'
+      return finish({ type: 'error', status, error: message })
+    },
+    unavailable(error) {
+      if (signal.aborted) return
+      if (!stream) return reply.code(503).send({ error })
+      return finish({ type: 'error', status: 503, error })
+    },
+    cleanup() {
+      reply.raw.off('close', disconnect)
+    },
+  }
 }
 
 function quotas(db) {
@@ -966,8 +1030,10 @@ export default async function register(app, ctx) {
       fail(409, '所选模型未启用或当前不可用。未自动切换，请检查配置或手动选择本地助手。')
     if (busy.has(user.id) || busy.size >= 4) fail(429, '助手正在处理其他请求，请稍后重试。')
     consume('user:' + user.id, 12)
+    const output = delivery(req, reply)
     busy.add(user.id)
     try {
+      output.signal.throwIfAborted()
       // Admin access for physical handoff is not permission to submit someone else's model to an AI provider.
       const owner = { id: user.id, role: 'member' }
       const model = modelId ? ctx.model(owner, modelId) : null
@@ -998,7 +1064,16 @@ export default async function register(app, ctx) {
               .map((h) => ({ ...h, content: h.content.slice(0, 1000) })),
             message,
           })
-          const value = await remote(provider, prompt, env, http, useCli ? executor.codexExec : null)
+          output.stage('planning')
+          const value = await remote(
+            provider,
+            prompt,
+            env,
+            http,
+            useCli ? executor.codexExec : null,
+            output.signal,
+          )
+          output.stage('validating')
           plan = providerDraft(value, message)
           // Keep local-only preset values out of the remote prompt. Carry non-material settings locally.
           if (parsed.data.settings && (plan.spec || Object.keys(plan.settings).length)) {
@@ -1021,7 +1096,7 @@ export default async function register(app, ctx) {
               : (reasons.get(error?.name === 'TimeoutError' ? 'TIMEOUT' : error?.code) ??
                 '请求失败，请检查网络、登录状态与可用额度')
           // Explicit safe responses survive the global 5xx sanitizer without exposing child output.
-          return reply.code(503).send({ error: label + reason + '。未自动切换模型，请稍后重试。' })
+          return output.unavailable(label + reason + '。未自动切换模型，请稍后重试。')
         }
       }
       const { settings, spec } = plan
@@ -1051,10 +1126,15 @@ export default async function register(app, ctx) {
         if (spec.kind === 'edit' && !model) fail(400, '请先选择一个模型文件再调整几何。')
         if (!ctx.transform) fail(503, '本机尚未启用建模服务。')
         consume('mesh:' + user.id, 20, 86400000)
+        output.stage('modeling')
         const { filename, buffer } =
           spec.kind === 'edit'
-            ? await ctx.withMesh(owner, modelId, (path) => ctx.transform(path, spec))
+            ? await ctx.withMesh(owner, modelId, (path) => {
+                output.signal.throwIfAborted()
+                return ctx.transform(path, spec)
+              })
             : await ctx.transform(null, spec)
+        output.stage('saving')
         result.model = await ctx.saveModel(user, filename, buffer)
         result.modelOperation = spec.kind
         const axes = ['width', 'depth', 'height'].filter((key) => spec[key] != null)
@@ -1093,8 +1173,11 @@ export default async function register(app, ctx) {
         if (title) result.reply = [title, result.reply].filter(Boolean).join('\n\n').slice(0, 3600)
         result.warning = warning || '参数仅供切片预览，确认尺寸、材料和支撑后再提交。'
       }
-      return result
+      return output.complete(result)
+    } catch (error) {
+      return output.failure(error)
     } finally {
+      output.cleanup()
       busy.delete(user.id)
     }
   })

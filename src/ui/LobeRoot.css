@@ -1,0 +1,3 @@
+/* Reserve layer order before Tailwind loads. Lobe's body/link defaults must not
+   override the app reset, even after signing out of the lazy workspace. */
+@layer theme, lobe-base, base, lobe-popup, lobe-ui, components, utilities;

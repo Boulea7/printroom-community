@@ -20,9 +20,9 @@
   -webkit-font-smoothing: antialiased;
 }
 [data-theme='dark'] .pr-auth {
-  --auth-outline: #7a7a7e;
+  --auth-outline: #828286;
   --auth-placeholder: #a2a2a6;
-  --auth-input: #292929;
+  --auth-input: #303032;
 }
 .pr-auth :where(h1, p, figure) {
   margin: 0;
@@ -124,6 +124,7 @@
   line-height: 1.24;
   font-weight: 650;
   letter-spacing: -0.028em;
+  text-wrap: balance;
 }
 .pr-auth-heading h1:focus {
   outline: none;
@@ -247,7 +248,7 @@
 .pr-auth-field > :is([data-slot='input-control'], [data-slot='input-group']):focus-within {
   border-color: var(--text);
   background: var(--surface);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--text) 13%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--text) 13%, transparent);
 }
 .pr-auth-field > :is([data-slot='input-control'], [data-slot='input-group']):has(input[aria-invalid='true']) {
   border-color: var(--danger);
@@ -272,6 +273,14 @@
 .pr-auth-field [data-slot='input']::placeholder {
   color: var(--auth-placeholder);
   opacity: 1;
+}
+/* Match the OS autofill palette and leave manager controls in their native positions. */
+.pr-auth-field input:autofill {
+  color-scheme: light;
+  caret-color: var(--text);
+}
+[data-theme='dark'] .pr-auth-field input:autofill {
+  color-scheme: dark;
 }
 .pr-auth-login-input [data-slot='input-control'] {
   flex: 1;
@@ -820,8 +829,10 @@
   height: 1px;
   background-color: var(--line);
 }
-.pr-auth-destination {
+.pr-auth-header .pr-auth-destination {
   display: inline-flex;
+  width: auto;
+  min-width: 0;
   align-items: center;
   justify-content: center;
   gap: 7px;
@@ -831,7 +842,7 @@
   height: 36px;
   border-radius: 20px;
   color: var(--text);
-  text-decoration: none;
+  white-space: nowrap;
   font-size: 13px;
   font-weight: 550;
   background: var(--soft);
@@ -844,7 +855,13 @@
   width: 16px;
   height: 16px;
 }
-.pr-auth-destination:hover {
+.pr-auth-entries[data-slot='select-list'] {
+  width: min(184px, calc(100vw - 32px));
+}
+.pr-auth-entries [data-slot='select-item'] {
+  min-height: 40px;
+}
+.pr-auth-header .pr-auth-destination:is(:hover, [data-popup-open]) {
   background: var(--surface);
   border-color: var(--auth-muted);
 }
@@ -853,10 +870,14 @@
   outline-offset: 3px;
 }
 @media (max-width: 355px) {
-  .pr-auth-destination {
+  .pr-auth-header .pr-auth-destination {
     padding-inline: 8px;
     gap: 4px;
     font-size: 12px;
+    margin-right: 0;
+  }
+  .pr-auth-destination > svg {
+    display: none;
   }
   .pr-auth-brand {
     font-size: 18px;

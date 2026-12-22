@@ -1,6 +1,6 @@
 /*! Lobe UI src/ActionIconGroup/style.ts and src/ActionIcon/style.ts
  * MIT © 2023 LobeHub. Locally scoped, with larger coarse-pointer targets. */
-.lobe-action-icon-group {
+.pr-attachment-action-icon-group {
   display: inline-flex;
   flex: none;
   align-items: center;
@@ -8,21 +8,21 @@
   gap: 2px;
   border-radius: 10px;
 }
-.lobe-action-icon-group[data-horizontal='false'] {
+.pr-attachment-action-icon-group[data-horizontal='false'] {
   flex-direction: column;
 }
-.lobe-action-icon-group[data-variant='filled'] {
+.pr-attachment-action-icon-group[data-variant='filled'] {
   background: var(--soft);
 }
-.lobe-action-icon-group[data-variant='outlined'] {
+.pr-attachment-action-icon-group[data-variant='outlined'] {
   border: 1px solid var(--line);
 }
-.lobe-action-icon-group[data-variant='borderless'] {
+.pr-attachment-action-icon-group[data-variant='borderless'] {
   border: none;
   background: transparent;
   box-shadow: none;
 }
-button.lobe-action-icon {
+button.pr-attachment-action-icon {
   --icon-block: 28px;
   color: var(--muted, #777);
   padding: 0;
@@ -32,50 +32,50 @@ button.lobe-action-icon {
   height: var(--icon-block);
   border-radius: 7px;
 }
-button.lobe-action-icon[data-size='middle'] {
+button.pr-attachment-action-icon[data-size='middle'] {
   --icon-block: 36px;
 }
-button.lobe-action-icon[data-size='large'] {
+button.pr-attachment-action-icon[data-size='large'] {
   --icon-block: 44px;
 }
-button.lobe-action-icon:is(:hover:not(:disabled), [data-active]) {
+button.pr-attachment-action-icon:is(:hover:not(:disabled), [data-active]) {
   color: var(--text);
   background: color-mix(in srgb, currentColor 8%, transparent);
 }
-button.lobe-action-icon:active:not(:disabled) {
+button.pr-attachment-action-icon:active:not(:disabled) {
   transform: scale(0.95);
 }
-button.lobe-action-icon:focus-visible {
+button.pr-attachment-action-icon:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
 }
-button.lobe-action-icon:disabled {
+button.pr-attachment-action-icon:disabled {
   opacity: 0.45;
 }
-button.lobe-action-icon svg {
+button.pr-attachment-action-icon svg {
   width: 17px;
   height: 17px;
   stroke-width: 1.8;
 }
-.lobe-file-type-icon {
+.pr-attachment-file-type-icon {
   flex: none;
   overflow: visible;
 }
-.lobe-file-type-icon text {
+.pr-attachment-file-type-icon text {
   font-family: Arial, sans-serif;
   letter-spacing: -0.1px;
 }
 @media (pointer: coarse) {
-  button.lobe-action-icon {
+  button.pr-attachment-action-icon {
     --icon-block: 36px;
   }
-  button.lobe-action-icon:after {
+  button.pr-attachment-action-icon:after {
     max-width: 100%;
     min-width: 100%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  button.lobe-action-icon {
+  button.pr-attachment-action-icon {
     transition: none !important;
     transform: none !important;
   }

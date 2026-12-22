@@ -74,10 +74,70 @@ function parameters(s) {
   if (Object.keys(values).length) return values
 }
 
-function thread(raw) {
+const validOrder = (value) => Number.isSafeInteger(value) && value >= 0
+const projectName = (value) => safeText(value, 32).replace(/\s+/gu, ' ').trim()
+
+// Only branches with the same discarded prefix still share a root after trimming.
+function samePrefix(active, other, count) {
+  for (let i = 0; i < count; i++) {
+    const a = active[i],
+      b = other[i]
+    if (
+      !a ||
+      !b ||
+      a.role !== b.role ||
+      a.content !== b.content ||
+      a.revisionId !== b.revisionId ||
+      a.provider !== b.provider ||
+      a.codexMode !== b.codexMode ||
+      (a.model?.id ?? a.modelId ?? null) !== (b.model?.id ?? b.modelId ?? null) ||
+      (a.sourceModel?.id ?? a.sourceModelId ?? null) !== (b.sourceModel?.id ?? b.sourceModelId ?? null)
+    )
+      return false
+  }
+  return true
+}
+
+// A revision of an earlier turn may shorten the active path. Align the retained
+// window only for newly generated siblings. On disk each path should already
+// be bounded; an oversized stored sibling must never shorten active history.
+function retainedOffset(active, paths) {
+  let offset = Math.max(0, active.length - maxMessages)
+  if (!Array.isArray(paths)) return offset
+  for (const path of paths.slice(-8)) {
+    if (!validOrder(path?.order) || !Array.isArray(path.messages)) continue
+    const other = path.messages
+    const start = other.length - maxMessages
+    if (start <= offset || start % 2 !== 0 || start > active.length - 2 || !samePrefix(active, other, start))
+      continue
+    // Ignore longer continuations without a selectable sibling in the window.
+    for (let i = start; i < active.length - 1; i += 2) {
+      if ((active[i]?.revisionId ?? 0) === (other[i]?.revisionId ?? 0)) continue
+      if (
+        [active, other].every(
+          (turns) =>
+            turns[i]?.role === 'user' &&
+            turns[i + 1]?.role === 'assistant' &&
+            validOrder(turns[i].revisionId ?? 0),
+        ) &&
+        samePrefix(active, other, i)
+      )
+        offset = start
+      break
+    }
+  }
+  return offset
+}
+
+function autoTitle(messages) {
+  return messages[0].content.slice(0, 32).trim() || '未命名对话'
+}
+
+function thread(raw, newPaths) {
   if (!reference(raw?.id) || !Array.isArray(raw.messages) || !Number.isFinite(raw.updatedAt)) return null
   const messages = []
-  for (const m of raw.messages.slice(-maxMessages)) {
+  const offset = retainedOffset(raw.messages, newPaths)
+  for (const m of raw.messages.slice(offset)) {
     if (!['user', 'assistant'].includes(m?.role) || typeof m.content !== 'string') continue
     const provider = ['codex', 'claude'].includes(m.provider) ? m.provider : 'local'
     const previous = messages.at(-1)
@@ -91,12 +151,15 @@ function thread(raw) {
     messages.push({
       key: messages.length,
       role: m.role,
+      ...(validOrder(m.revisionId) && { revisionId: m.revisionId }),
       content: safeText(m.content, 16000),
       provider,
       ...(provider === 'codex' && ['cli', 'api'].includes(m.codexMode) && { codexMode: m.codexMode }),
       ...(localReason && { localReason }),
       ...(m.role === 'assistant' &&
-        ['edit', 'box', 'tag', 'pad'].includes(m.modelOperation) && { modelOperation: m.modelOperation }),
+        ['edit', 'box', 'tag', 'pad'].includes(m.modelOperation) && {
+          modelOperation: m.modelOperation,
+        }),
       warning: safeText(m.warning, 800),
       settings: parameters(m.settings),
       modelId: reference(m.model?.id ?? m.modelId),
@@ -104,9 +167,41 @@ function thread(raw) {
     })
   }
   if (!messages.length) return null
-  const title = safeText(raw.title, 80).trim() || messages[0].content.slice(0, 32).trim() || '未命名对话'
+  const alternatives = []
+  if (Array.isArray(raw.alternatives)) {
+    for (const path of raw.alternatives.slice(-8)) {
+      if (
+        !validOrder(path?.order) ||
+        !Array.isArray(path.messages) ||
+        path.messages.length <= offset ||
+        path.messages.length - offset > maxMessages ||
+        !samePrefix(raw.messages, path.messages, offset)
+      )
+        continue
+      // Process all paths through the same privacy boundary. Never save nested branches.
+      const clean = thread({
+        id: raw.id,
+        ...((offset || raw.titleLocked === true) && { titleLocked: true }),
+        updatedAt: raw.updatedAt,
+        messages: path.messages.slice(offset),
+        modelId: path.modelId,
+      })
+      if (clean)
+        alternatives.push({
+          messages: clean.messages,
+          modelId: clean.modelId,
+          order: path.order,
+        })
+    }
+  }
+  const project = projectName(raw.project)
+  const title = safeText(raw.title, 80).trim() || autoTitle(messages)
   return {
     id: raw.id,
+    ...((offset || raw.titleLocked === true) && { titleLocked: true }),
+    ...(project && { project }),
+    ...(validOrder(raw.versionOrder) && { versionOrder: raw.versionOrder }),
+    ...(alternatives.length && { alternatives }),
     title,
     updatedAt: raw.updatedAt,
     pinned: raw.pinned === true,
@@ -133,7 +228,14 @@ function restore(row, models) {
     }
   }
   const copy = structuredClone(row)
-  return { ...resolve(copy), messages: copy.messages.map(resolve) }
+  return {
+    ...resolve(copy),
+    messages: copy.messages.map(resolve),
+    alternatives: (copy.alternatives || []).map((path) => ({
+      ...path,
+      messages: path.messages.map(resolve),
+    })),
+  }
 }
 
 export function createChatHistory(userId, options = {}) {
@@ -217,13 +319,26 @@ export function createChatHistory(userId, options = {}) {
     if (raw.length > maxChars) {
       // Count lengths once instead of serializing the whole history for each eviction.
       let size = raw.length
+      for (let i = rows.length - 1; i >= 0 && size > maxChars; i--) {
+        const row = rows[i]
+        while (size > maxChars && row.alternatives?.length) {
+          const paths = row.alternatives
+          const oldest = paths.reduce((min, p, j) => (p.order < paths[min].order ? j : min), 0)
+          const [path] = paths.splice(oldest, 1)
+          size -= JSON.stringify(path).length + (paths.length ? 1 : 0)
+        }
+      }
       while (size > maxChars && rows.length > 1) {
         size -= JSON.stringify(evict()).length + 1
       }
       while (size > maxChars && rows[0].messages.length > 2) {
+        rows[0].titleLocked = true
         const removed = rows[0].messages.splice(0, 2)
         size -= JSON.stringify(removed).length - 1
       }
+      rows[0]?.messages.forEach((m, i) => {
+        m.key = i
+      })
       raw = encode()
       warning = '本机历史空间已满，仅保留最近的消息。'
     }
@@ -252,19 +367,53 @@ export function createChatHistory(userId, options = {}) {
     get warning() {
       return warning
     },
-    list(query = '') {
+    list(query = '', { models = [], project, sort = 'recent' } = {}) {
       if (!valid()) return []
-      const q = query.normalize('NFKC').trim().toLowerCase()
-      const match = (text) => text.normalize('NFKC').toLowerCase().includes(q)
-      return rows
-        .filter((r) => !q || match(r.title) || r.messages.some((m) => match(m.content)))
-        .map(({ id, title, updatedAt, messages, pinned, archived }) => {
-          const hit = q && messages.find((m) => match(m.content))
-          const start = hit ? Math.max(0, hit.content.normalize('NFKC').toLowerCase().indexOf(q) - 16) : 0
-          const snippet = hit ? (start ? '…' : '') + hit.content.slice(start, start + 90) : ''
-          return { id, title, updatedAt, pinned, archived, count: messages.length, snippet }
+      const fold = (text) => text.normalize('NFKC').toLowerCase()
+      const q = fold(query.trim())
+      const names = new Map()
+      if (q) for (const m of models) if (reference(m?.id) && m.name) names.set(m.id, safeText(m.name, 255))
+      const results = []
+      for (const { id, title, updatedAt, messages, pinned, archived, project: label, modelId } of rows) {
+        if (project !== undefined && (label || '') !== project) continue
+        let hitKey,
+          snippet = ''
+        if (q) {
+          for (const message of messages) {
+            const text = [message.content, names.get(message.modelId), names.get(message.sourceModelId)].find(
+              (value) => value && fold(value).includes(q),
+            )
+            if (!text) continue
+            hitKey = message.key
+            const normalized = text.normalize('NFKC')
+            const start = Math.max(0, normalized.toLowerCase().indexOf(q) - 16)
+            snippet = (start ? '…' : '') + normalized.slice(start, start + Math.max(90, q.length + 16))
+            break
+          }
+          if (!snippet && names.has(modelId) && fold(names.get(modelId)).includes(q))
+            snippet = names.get(modelId)
+          if (!snippet && !fold(title).includes(q) && !fold(label || '').includes(q)) continue
+        }
+        results.push({
+          id,
+          title,
+          updatedAt,
+          pinned,
+          archived,
+          count: messages.length,
+          snippet,
+          hasModel: !!modelId || messages.some((m) => m.modelId || m.sourceModelId),
+          ...(label && { project: label }),
+          ...(hitKey !== undefined && { hitKey }),
         })
-        .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+      }
+      return results.sort((a, b) =>
+        sort === 'oldest'
+          ? a.updatedAt - b.updatedAt
+          : sort === 'title'
+            ? a.title.localeCompare(b.title, 'zh-CN', { numeric: true })
+            : Number(b.pinned) - Number(a.pinned) || b.updatedAt - a.updatedAt,
+      )
     },
     get(id, models = []) {
       return valid() ? restore(find(id), models) : null
@@ -276,17 +425,35 @@ export function createChatHistory(userId, options = {}) {
       if (!valid()) return null
       const id = reference(data?.id) || newId()
       const prev = find(id)
-      const row = thread({
-        ...data,
-        id,
-        pinned: prev?.pinned,
-        archived: prev?.archived,
-        // A later turn without an order draft must not silently make a private job public.
-        private: prev?.private === true || data?.private === true,
-        title: data?.title || prev?.title,
-        updatedAt: now(),
-      })
+      const row = thread(
+        {
+          ...data,
+          id,
+          pinned: prev?.pinned,
+          archived: prev?.archived,
+          // A later turn without an order draft must not silently make a private job public.
+          private: prev?.private === true || data?.private === true,
+          title: data?.title || prev?.title,
+          titleLocked:
+            !!data?.title ||
+            prev?.titleLocked === true ||
+            (!!prev && prev.title !== autoTitle(prev.messages)),
+          project: prev?.project ?? data?.project,
+          alternatives: data?.alternatives ?? prev?.alternatives,
+          versionOrder: data?.versionOrder ?? prev?.versionOrder,
+          updatedAt: now(),
+        },
+        data?.alternatives,
+      )
       if (!row) return null
+      // Never rename a manual, forked or already-trimmed topic on navigation.
+      if (
+        prev &&
+        !row.titleLocked &&
+        row.versionOrder !== prev.versionOrder &&
+        row.messages[0].role === 'user'
+      )
+        row.title = autoTitle(row.messages)
       rows = [row, ...rows.filter((r) => r.id !== id)]
       active = id
       persist()
@@ -321,7 +488,9 @@ export function createChatHistory(userId, options = {}) {
       const branch = thread({
         id: newId(),
         title: '分支 · ' + row.title,
+        titleLocked: true,
         private: row.private,
+        project: row.project,
         messages,
         modelId,
         updatedAt: now(),
@@ -329,7 +498,11 @@ export function createChatHistory(userId, options = {}) {
       // Branch creation must never evict the source, even if a large model discussion fills storage.
       if (
         rows.length >= maxThreads ||
-        JSON.stringify({ owner: key, active: branch.id, rows: [branch, ...rows] }).length > maxChars
+        JSON.stringify({
+          owner: key,
+          active: branch.id,
+          rows: [branch, ...rows],
+        }).length > maxChars
       ) {
         warning = '请先移除不需要的对话，再创建分支。'
         return null
@@ -339,10 +512,17 @@ export function createChatHistory(userId, options = {}) {
       persist()
       return branch.id
     },
-    rename(id, value) {
+    rename(id, value, project) {
       const row = find(id)
       const title = safeText(value, 80).trim()
       if (!valid() || !row || !title) return false
+      if (project !== undefined) {
+        if (typeof project !== 'string') return false
+        const label = projectName(project)
+        if (label) row.project = label
+        else delete row.project
+      }
+      if (project === undefined || title !== row.title) row.titleLocked = true
       row.title = title
       return persist()
     },

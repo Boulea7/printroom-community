@@ -21,22 +21,32 @@
 
 ## Lobe UI 页面适配
 
-从 [Lobe UI 6.32.0 的固定源码](https://github.com/lobehub/lobe-ui/tree/27afdbfcd35a1537b792718391471e9cd5d545a2/src)移植下列结构、事件和样式，沿用现有 React 组件和站点数据。[逐文件清单](../src/upstream/lobe/README.md)记录原路径与摘要。独立的 [LobeHub 主应用](https://github.com/lobehub/lobehub/blob/7fe5e4ac83e42010ce5de657ac4c28c0aaeb7762/LICENSE)采用社区许可，仅作[操作对照](design.md#四种对话实现的取舍)，本项目未引入其应用代码或素材。
+0.6 的工作区直接加载 [Lobe UI 6.32.0](https://github.com/lobehub/lobe-ui/tree/27afdbfcd35a1537b792718391471e9cd5d545a2/src)。[逐文件清单](../src/upstream/lobe/README.md)分列 npm 导入路径与局部源码适配。独立的 [LobeHub 主应用](https://github.com/lobehub/lobehub/blob/7fe5e4ac83e42010ce5de657ac4c28c0aaeb7762/LICENSE)采用社区许可，开发并分发衍生作品有额外授权条件。本项目仅对照其界面和[交互](design.md#四种对话实现的取舍)，未打包主应用代码、角色或截图。
 
-| 入口 | 从 Lobe UI 适配的部分 | 适用范围 |
+[应用入口](../src/App.jsx)在登录后按需加载 [LobeRoot](../src/ui/LobeRoot.jsx)。它直接引入 `@lobehub/ui/theme.css`、`@lobehub/ui/style.css`、`ConfigProvider` 和 `@lobehub/ui/i18n` 的中文资源，禁用外部字体。动画使用 Motion 并尊重系统的减少动态效果设置。登录页继续使用独立的表单组件。
+
+| 界面 | 直接调用的 Lobe UI 组件（选例） | Printroom 负责的内容 |
 | --- | --- | --- |
-| [登录](../src/Auth.jsx)、[工作区](../src/RoomShell.jsx)、[设置](../src/Settings.jsx) | InputPassword、pressEnter、useKeyboardArea、GlobalFocusRing、Avatar、Hotkey、ProfileCard、FormKit | 密码显隐、输入法处理、软键盘遮挡检测、键盘焦点、成员资料与表单操作。账号验证仍走站点接口 |
-| [工作台](../src/Home.jsx)、[指南](../src/Guide.jsx)、[耗材](../src/Materials.jsx) | ChatInputActionBar、GuideCard、EntityCard、FollowUp、Accordion、ChipSelect、ColorSwatches | 选择助手与附件、展开任务和筛选材料。可用量取自站点库存 |
-| [对话侧栏](../src/chat/Sidebar.jsx)、[历史](../src/chat/History.jsx)、[工具栏](../src/chat/Toolbar.jsx) | ContextMenuTrigger、ListRow、SearchBar、ControlInput、Header | 右击会话打开已有菜单、搜索和改名。窄屏仍用抽屉 |
-| [输入](../src/chat/Composer.jsx)、[附件](../src/chat/AttachmentPromptBar.jsx)、[消息](../src/chat/Thread.jsx)、[对话页](../src/Chat.jsx) | ChatInputArea、ChatInputAreaInner、ChatInputActionBar、ChatSendButton、FileTypeIcon、ChatItem 与 Title、ActionIconGroup、FollowUp、BackBottom | 按上传与生成状态切换按钮，标记实际助手，将引用、朗读与分支收在「更多回复操作」。消息运行时由 assistant-ui 提供 |
-| [模型库](../src/ui/ModelLibrary.jsx)、[模型](../src/ModelViewer.jsx)及[设备预览](../src/Printer3D.jsx) | Grid、ScrollArea、ListRow、FileTypeIcon、ActionIconGroup | 文件列表和视角操作。三维几何及设备状态由项目单独提供 |
-| [提交](../src/Submit.jsx)、[队列](../src/Queue.jsx)、[切片回执](../src/StudioReceipt.jsx)、[统计](../src/Metrics.jsx) | FormKit、Upload、Descriptions、Steps、ReceiptCard、Statistic、DiffStat、ComparisonTable | 确认提交、查看进度和切片摘要、比较估计与实绩。回执只用于复核 |
+| [工作区](../src/RoomShell.jsx)、[工作台](../src/Home.jsx) | SideNav、Avatar、Hotkey、GuideCard、FollowUp | 页面、设备状态、建单入口 |
+| [空白对话](../src/chat/Welcome.jsx)、[头像](../src/ui/PrintMark.jsx) | Flexbox、List、Text、Tag、AgentAvatar | 问候、最近话题、打印简报和头像状态 |
+| [侧栏](../src/chat/Sidebar.jsx)、[检索](../src/chat/History.jsx)、[顶栏](../src/chat/Toolbar.jsx) | LayoutSidebar、ListRow、SearchBar、ChatHeader、ChatHeaderTitle、Segmented | 分组、搜索定位、问题目录、分享范围 |
+| [输入](../src/chat/Composer.jsx)、[上传](../src/chat/Uploads.jsx) | ChatInputAreaInner、ChatInputActionBar、Button、Upload、FileTypeIcon | 中文输入法、文件选择、上传、发送及停止。发送按钮使用 Button 和 ActionIcon，以区分取消上传与停止生成 |
+| [会话](../src/chat/Thread.jsx) | ChatItem、TextArea、ActionIcon、TooltipGroup、LoadingDots | 用户消息和助手回复都经 ChatItem。实际助手标识、原位编辑、分支和模型上下文取自本次会话 |
+| [话题对照](../src/ui/ChatParts.jsx) | LayoutToc、ChatHeader、ScrollArea、ChatItem | 本站的 TopicPanel 只读展示另一话题的消息和附件信息，不启动第二个对话或模型查看器 |
+| [草稿](../src/ui/ChatParts.jsx)、[模型库](../src/ui/ModelLibrary.jsx) | LayoutToc、EntityCard、ScrollArea、Grid、移动版 ChatHeader | 预览和当前附件分开管理。coss Select 切换预览版本，Three.js 绘制几何 |
+| [创意工坊](../src/Workshop.jsx) | SearchBar、Tabs、Grid、Block、EntityCard | 站内模型、外部作品链接、用户上传的文件分开处理 |
+| [耗材](../src/Materials.jsx)、[指南](../src/Guide.jsx)、[设置](../src/Settings.jsx) | Segmented、GuideCard、Alert、Empty | 库存筛选、指南与通知配置 |
+| [提交](../src/Submit.jsx)、[队列](../src/Queue.jsx)、[统计](../src/Metrics.jsx) | Descriptions、Badge、Statistic | 参数复核、工时、费用和实际进度 |
 
-例如，[输入框](../src/chat/Composer.jsx)通过 Beautiful UI ChatComposer 的发送按钮插槽接入 Lobe UI 的布局，分别处理「取消上传」「停止生成」和「发送」。上传由站点管理，停止生成交给 assistant-ui。只套用一个通用停止按钮会混淆这两项操作。[回复标题](../src/chat/Thread.jsx)适配 ChatItem 的 Title 结构，内容来自[服务返回](../server/agent.mjs)的 provider、codexMode 与 localReason，保留每次实际处理方式。
+**导出长图**　[分享面板](../src/chat/Toolbar.jsx)按需加载 [`@zumer/snapdom` 2.24.10](https://www.npmjs.com/package/@zumer/snapdom/v/2.24.10)，与 LobeHub [useScreenshot.ts](https://github.com/lobehub/lobehub/blob/7fe5e4ac83e42010ce5de657ac4c28c0aaeb7762/src/hooks/useScreenshot.ts) 共用上游的 `snapdom.toBlob` 接口。本站只把用户核对过的预览卡片导出为 PNG，超限时提示改用 PDF。分发时保留 [MIT 许可](https://unpkg.com/@zumer/snapdom@2.24.10/LICENSE)及 ZumerLab 的 2025 年版权声明。
 
-[模型版本预览](../src/ui/ChatParts.jsx)适配 Lobe UI Layout 和 LayoutToc 的右栏，用 coss Select 切换去重后的文件。[对话页](../src/Chat.jsx)独立保存预览与附件选择，窗口不足时关闭右栏。
+**消息渲染边界**　[Thread.jsx](../src/chat/Thread.jsx)通过 `renderMessage` 传入本站的渲染结果。Markdown 由 assistant-ui 处理，编辑由受控文本框处理。[Vite 配置](../vite.config.mjs)只替换 ChatItem 的 MessageContent 模块对 EditableMessage 的内部引用，避免再引入一套富文本引擎。缺少渲染回调时，[兜底组件](../src/ui/LobeMessageFallback.jsx)仅输出 React 文本。升级 Lobe UI 时，需复核这一内部导入路径、两侧消息、编辑、代码块和异常输入。
+
+**工坊资源**　[站内目录](../src/workshop/catalog.mjs)列出各模型的文件、尺寸及许可。[工坊文件](../public/workshop)中的原创模型和本项目自行渲染的 WebP 预览按项目 MIT 许可提供。棋子取自 [0x3b29 的 3D-Printable-Chess](https://github.com/0x3b29/3D-Printable-Chess/tree/cf2d27287d7241051c0fed786f7dba015f3891ca/Pieces)，保留 CC0-1.0 标识，组合时调整了位置并合并象的底座。[MakerWorld 精选链接](../src/workshop/makerworld.mjs)只用于发现原作，未打包原站封面和模型。下载、代打或销售前需核对作者授权。
 
 ## Beautiful UI 的 37 个条目
+
+37 为上游注册表快照条目数。0.6 以 Welcome 和 Lobe UI AgentAvatar 替代了旧空态和等待头像。`agent-ask` 与 `agent-avatar` 保留在上游快照中，不能据此认定页面加载了它们。
 
 [源文件索引](../src/upstream/beautiful/README.md)说明每个条目的导出接口。这里按主要使用位置列出清单中的注册名，每项按主要用途归类。**原件**指直接导入原始文件，**移植**包括裁剪 JSX、改编事件、从源文件生成控件或主题。多个页面可共享一个组件。原件数量、实际打包数和用户可触发的操作数分别核算。
 
@@ -45,9 +55,9 @@
 | [主题](../src/upstream/beautiful/theme.css) | — | `foundation` 提取颜色、阴影、间距和动效，保留本站主题切换 |
 | [登录](../src/Auth.jsx)与[设置](../src/Settings.jsx) | `button`、`shimmer`、`switch` | `credential-setup` 折叠说明，`automation-sentence` 选择通知渠道，`approval-expired` 提示邀请码已用完或已撤销 |
 | [工作台](../src/Home.jsx)与[设备](../src/Printer3D.jsx) | `stream-text` 只对固定标题做渐显 | `agent-screen` 取全屏控制，`recommendation-card` 选择建议，`insight-cards` 查看分段库存，`task-rows` 展开任务 |
-| [对话](../src/Chat.jsx)与[侧栏](../src/chat/Sidebar.jsx) | `glide-menu` | `agent-ask` 在空对话中选试做目标，`sidebar-nav` 收放侧栏，`search` 检索会话 |
+| [对话](../src/Chat.jsx)与[侧栏](../src/chat/Sidebar.jsx) | `glide-menu` | `sidebar-nav` 收放侧栏，`search` 检索会话 |
 | [输入框](../src/chat/Composer.jsx)与[附件](../src/chat/AttachmentPromptBar.jsx) | — | `chat-composer` 组合输入区，`prompt-bar` 选择附件。LiveText 来自 `stream-text`，显示浏览器返回的听写片段 |
-| [消息](../src/chat/Thread.jsx)和[打印上下文](../src/ui/ChatParts.jsx) | `agent-avatar` 的 AgentFace、`entity-chip`、[工具栏](../src/chat/Toolbar.jsx)中的 `tool-logo` | `thinking-state` 只取等待标题和计时，`code-block` 显示代码，`tool-chips` 标注模型和参数，`context-cards` 展示实际数据 |
+| [消息](../src/chat/Thread.jsx)和[打印上下文](../src/ui/ChatParts.jsx) | `entity-chip`、[工具栏](../src/chat/Toolbar.jsx)中的 `tool-logo` | `thinking-state` 只取等待标题和计时，`code-block` 显示代码，`tool-chips` 标注模型和参数，`context-cards` 展示实际数据 |
 | [模型库](../src/ui/ModelLibrary.jsx)与[耗材库](../src/Materials.jsx) | `loading-state`、`value-pill` | `records-table` 排序，`filter-table` 过滤，`selection-actions` 带入材料，`segmented-control` 切换筛选 |
 | [提交](../src/Submit.jsx)、[队列](../src/Queue.jsx)与[统计](../src/Metrics.jsx) | `fine-tune-card` | `approval-card` 复核参数，`flowchart` 显示阶段，`task-rows-plan` 展开进度，`diff-table` 对照预估和实绩 |
 | [关联文件](../src/chat/Thread.jsx) | — | `streaming-text` 取 SourceChip 和来源展开列表，按模型编号列出输入与结果，只在有可关联文件时显示。未移植演示流或外部引用 |
@@ -57,13 +67,13 @@
 | 入口 | 使用的源码 | 产品中的行为 |
 | --- | --- | --- |
 | [对话运行时](../src/Chat.jsx) | assistant-ui [外部状态示例](https://github.com/assistant-ui/assistant-ui/blob/051af3400680fbbdf0aa84365359320d0f903ac3/examples/with-external-store/app/MyRuntimeProvider.tsx)、[历史示例](https://github.com/assistant-ui/assistant-ui/blob/051af3400680fbbdf0aa84365359320d0f903ac3/examples/recipe-chat-history/app/page.tsx)和[快捷键](../src/upstream/assistant/thread-shortcuts.ts) | AssistantRuntimeProvider 和 useExternalStoreRuntime 接 [Printroom 本地会话](../src/chat-history.mjs)。服务端仍使用本站 API |
-| [侧栏](../src/chat/Sidebar.jsx) | Beautiful UI [SidebarNav](https://www.beautifului.dev/r/sidebar-nav.json) 的 GlideGroup、RailButton、历史行及动画，直接导入 [GlideMenu](../src/upstream/beautiful/raw/components/primitives/GlideMenu.tsx) | 换成真实会话，Lucide 图标与 affectUI Kbd。coss Drawer 与 Menu 处理窄屏和菜单。[日期分组](../src/upstream/assistant/useStartOfToday.ts)改编自 assistant-ui thread-list.aui.tsx |
-| [历史管理](../src/chat/History.jsx) | Beautiful UI [SearchList](../src/upstream/beautiful/raw/components/primitives/SearchList.tsx) 的输入、清除、空态与导航，coss Dialog、Input、Switch | 中文输入法、标题和正文搜索、置顶、归档、分支与隐私选项 |
-| [工具栏](../src/chat/Toolbar.jsx) | coss Toolbar、Menu、Dialog，Beautiful UI GlideMenu，affectUI Badge，Arc UI [copy-button](https://uiarc.dev/r/copy-button.json) 的 use-copy-feedback | 查看上下文、切换助手。分享时先编辑本地文本，再主动复制或下载 |
+| [侧栏](../src/chat/Sidebar.jsx) | Beautiful UI [SidebarNav](https://www.beautifului.dev/r/sidebar-nav.json) 的 GlideGroup 与菜单交互，直接导入 [GlideMenu](../src/upstream/beautiful/raw/components/primitives/GlideMenu.tsx) | 换成真实会话，Lucide 图标与 affectUI Kbd。coss Drawer 与 Menu 处理窄屏和菜单。[日期分组](../src/upstream/assistant/useStartOfToday.ts)改编自 assistant-ui thread-list.aui.tsx |
+| [历史管理](../src/chat/History.jsx) | Beautiful UI [SearchList](../src/upstream/beautiful/raw/components/primitives/SearchList.tsx) 的空态与导航，Lobe UI SearchBar，coss Dialog、Select、Switch | 中文输入法、标题和正文搜索、置顶、归档、分支与隐私选项 |
+| [工具栏](../src/chat/Toolbar.jsx) | coss Toolbar、Menu、Dialog，Beautiful UI GlideMenu，affectUI Badge，Arc UI [copy-button](https://uiarc.dev/r/copy-button.json) 的 use-copy-feedback | 查看目录和上下文。助手菜单在输入区。分享前可调整范围、检查文字或导出 |
 | [输入与附件](../src/chat/Composer.jsx) | [ChatComposer](https://www.beautifului.dev/r/chat-composer.json) 的 [TSX 适配版](../src/upstream/beautiful/Chat.tsx)，assistant-ui ComposerPrimitive，Base UI Menu 与 Popover | 发送、停止、斜杠指令与可用时的语音转写。用当前文件和请求状态替换演示流程 |
-| [消息流](../src/chat/Thread.jsx) | assistant-ui [Thread、Markdown、TooltipIconButton](https://github.com/assistant-ui/assistant-ui/tree/051af3400680fbbdf0aa84365359320d0f903ac3/packages/ui/src/components/react/assistant-ui/elements) 与 [复制钩子](https://github.com/assistant-ui/assistant-ui/blob/051af3400680fbbdf0aa84365359320d0f903ac3/packages/ui/src/hooks/use-copy-to-clipboard.ts) 的适配，直接使用 ThreadPrimitive、MessagePrimitive、ActionBarPrimitive 和 MarkdownTextPrimitive | 组合 Beautiful UI UserBubble、coss Tooltip，与模型预览、草稿及重试动作连接 |
+| [消息流](../src/chat/Thread.jsx) | assistant-ui [Thread、Markdown、TooltipIconButton](https://github.com/assistant-ui/assistant-ui/tree/051af3400680fbbdf0aa84365359320d0f903ac3/packages/ui/src/components/react/assistant-ui/elements) 与 [复制钩子](https://github.com/assistant-ui/assistant-ui/blob/051af3400680fbbdf0aa84365359320d0f903ac3/packages/ui/src/hooks/use-copy-to-clipboard.ts) 的适配，直接使用 ThreadPrimitive、MessagePrimitive、ActionBarPrimitive 和 MarkdownTextPrimitive | ChatItem 承载每条消息，模型预览、草稿和重试操作随分支切换 |
 | [回复外观](../src/chat/Thread.css) | Horizon AI Template Free [MessageBox.tsx](https://github.com/horizon-ui/chatgpt-ai-template/blob/6e3bdb1f8d29f2a804760eca086d01377c626ec9/src/components/MessageBox.tsx) 和 [app/page.tsx](https://github.com/horizon-ui/chatgpt-ai-template/blob/6e3bdb1f8d29f2a804760eca086d01377c626ec9/app/page.tsx#L337-L356) | 改编输出判定、消息容器、行高与横向布局，替换 Chakra 样式，手机改为标题栏，Markdown 仍由 assistant-ui 渲染 |
-| [消息等待](../src/chat/Thread.jsx) | [AssistantAvatar](../src/chat/AssistantAvatar.jsx) 按状态调用 Beautiful UI [AgentAvatar](../src/upstream/beautiful/raw/components/primitives/AgentAvatar.tsx) 的 AgentFace | 等待时显示实际计时。允许动画且支持 IntersectionObserver 时显示动态头像，其他状态用 Lobe UI AgentAvatar 的静态 SVG 图层 |
+| [消息等待](../src/chat/Thread.jsx) | [AssistantAvatar](../src/chat/AssistantAvatar.jsx) 通过 PrintMark 调用 Lobe UI AgentAvatar，配合 LoadingDots | 按请求状态显示等待时间和处理中的助手 |
 | [设备与草稿](../src/ui/ChatParts.jsx) | Beautiful UI [ContextCards](https://www.beautifului.dev/r/context-cards.json)、[EntityChip](https://www.beautifului.dev/r/entity-chip.json)，coss Card、Checkbox、Table、Popover，以及基于 assistant-ui 适配的共用 TooltipIconButton | 设备与库存摘要、建议参数和复核入口。模型与实际料卷以站点数据为准 |
 | [打印参数](../src/Submit.jsx) | 直接使用 Beautiful UI [FineTuneCard](../src/upstream/beautiful/raw/components/primitives/FineTuneCard.tsx)、EntityChip 及[可控 ApprovalCard](../src/upstream/beautiful/ApprovalCard.tsx)，coss NumberField、Slider、Switch、Form 和 Dialog，Arc FileDropzone 与 StatusDot | 参数微调、材料选择、模型上传和最终复核。打印机与喷嘴限制仍由提交校验负责 |
 | [模型预览](../src/ModelViewer.jsx) | coss Button 和 SegmentedControl、affectUI IconButton | 视角切换、缩放、线框和复位，几何绘制依赖 Three.js |
@@ -85,9 +95,9 @@
 
 ## 基础组件
 
-- [应用入口](../src/App.jsx)用 coss Toast 管理临时通知、affectUI Spinner 提示等待，按需加载[工作区](../src/RoomShell.jsx)。它直接引用 coss [Sidebar](../src/upstream/coss/ui/sidebar.tsx) 和 [Avatar](../src/upstream/coss/ui/avatar.tsx)，其余页面可通过[统一导出](../src/ui/coss.jsx)使用同一份组件。这里也保留用于原生表单提交的 ComposerSubmit。统一导出不代表每个控件都在页面渲染。
+- [应用入口](../src/App.jsx)用 coss Toast 管理临时通知、affectUI Spinner 提示等待，按需加载[工作区](../src/RoomShell.jsx)。它直接引用 coss [Sidebar](../src/upstream/coss/ui/sidebar.tsx) 和 Lobe UI Avatar，其余页面可通过[统一导出](../src/ui/coss.jsx)使用同一份组件。这里也保留用于原生表单提交的 ComposerSubmit。统一导出不代表每个控件都在页面渲染。
 - [coss 同步脚本](../scripts/sync-coss.mjs)对应[项目清单](../src/upstream/coss/manifest.json)。archiveSha256 校验上游压缩包，files 校验项目中的适配文件，含[主题映射](../src/upstream/coss/theme.css)。
-- [Beautiful UI 同步脚本](../scripts/sync-beautiful.mjs)生成 [Chat.tsx](../src/upstream/beautiful/Chat.tsx)、[ApprovalCard.tsx](../src/upstream/beautiful/ApprovalCard.tsx) 及主题，详见[适配说明](../src/upstream/beautiful/README.md)。保留用户气泡、输入壳和上下文卡等，使用应用数据替换演示状态。改动适配时同时维护生成规则。
+- [Beautiful UI 同步脚本](../scripts/sync-beautiful.mjs)生成 [Chat.tsx](../src/upstream/beautiful/Chat.tsx)、[ApprovalCard.tsx](../src/upstream/beautiful/ApprovalCard.tsx) 及主题，详见[适配说明](../src/upstream/beautiful/README.md)。保留输入壳和上下文卡等，使用应用数据替换演示状态。改动适配时同时维护生成规则。
 - [affectUI](../src/upstream/affect) 收录 15 个 TSX 文件，与对应上游源文件逐字节核对。[Arc UI Free](../src/upstream/arc) 收录 16 个文件，含适配后的动效变量、样式与组件，本地 import 及界面文字可能不同。两处目录中未被调用的源码只作备选。
 
 ## 授权与分发
@@ -146,7 +156,7 @@ PRINTROOM_UI_AUDIT_FILE="$report_dir/modules.json" npm run build &&
 printf '%s\n' "$report_dir/modules.json"
 ```
 
-`modules` 记录 Rollup 在各分块中保留的项目代码，含路径、导出、导入方及 `renderedLength`。`packages` 按依赖汇总。长度不等于压缩传输大小。移植到页面内部的 Lobe UI 代码计入对应页面模块，核对来源时还需查该页的源码标注和适配清单。进入构建的模块可能只在特定路由或状态下加载。例如，要证明 AgentFace 实际显示，还需在对话请求等待期间查看渲染结果。视觉参考单列，不能用打包清单推断。
+`modules` 记录 Rollup 在各分块中保留的项目代码，含路径、导出、导入方及 `renderedLength`。`packages` 按依赖汇总。长度不等于压缩传输大小。移植到页面内部的 Lobe UI 代码计入对应页面模块，核对来源时还需查该页的源码标注和适配清单。进入构建的模块可能只在特定路由或状态下加载。例如，要证明 AgentAvatar 实际显示，还需在对话请求等待期间查看渲染结果。视觉参考单列，不能用打包清单推断。
 
 ## 更新时怎么验
 

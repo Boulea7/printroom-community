@@ -1,0 +1,9 @@
+.printmark {
+  --printmark-color: #f76221;
+  flex: none;
+  vertical-align: middle;
+}
+
+[data-theme='dark'] .printmark {
+  --printmark-color: #ff8947;
+}

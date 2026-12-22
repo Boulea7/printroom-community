@@ -690,30 +690,21 @@
   overflow-wrap: anywhere;
 }
 /* Lobe UI src/Descriptions/style.ts · MIT © 2023 LobeHub. */
-.ps-descriptions {
-  margin: 0;
-  display: grid;
-  column-gap: 12px;
+.ps-descriptions dl {
   row-gap: 8px;
-  font-size: 13px;
-  line-height: 1.55;
-  min-width: 0;
-}
-.ps-descriptions > div {
-  display: contents;
 }
 .ps-descriptions dt {
   color: var(--muted);
-  white-space: nowrap;
 }
 .ps-descriptions dd {
-  overflow-wrap: anywhere;
-  min-width: 0;
-  margin: 0;
   white-space: pre-wrap;
 }
-.ps-descriptions.ps-size {
+.ps-descriptions.ps-size dl {
   grid-template-columns: auto minmax(0, 1fr) auto auto !important;
+}
+.ps-filetop .ps-workshop {
+  min-height: 38px;
+  font-weight: 500;
 }
 /* Lobe UI src/ReceiptCard/style.ts · MIT © 2023 LobeHub and CopilotKit. */
 .ps-receipt {
@@ -856,6 +847,8 @@
   }
   .ps-descriptions.ps-size {
     padding: 10px;
+  }
+  .ps-descriptions.ps-size dl {
     column-gap: 7px;
   }
   .ps-size svg {
@@ -863,13 +856,13 @@
   }
 }
 @container ps (max-width: 345px) {
-  .ps-descriptions.ps-size {
+  .ps-descriptions.ps-size dl {
     grid-template-columns: auto minmax(0, 1fr) !important;
   }
-  .ps-descriptions.ps-size > div:nth-child(2) > dt {
+  .ps-descriptions.ps-size dl > div:nth-child(2) > dt {
     grid-column: 1 !important;
   }
-  .ps-descriptions.ps-size > div:nth-child(2) > dd {
+  .ps-descriptions.ps-size dl > div:nth-child(2) > dd {
     grid-column: 2 !important;
   }
 }

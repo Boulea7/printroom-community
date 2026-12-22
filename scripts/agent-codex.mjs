@@ -226,12 +226,15 @@ const profile = (port, owner) =>
     '(allow network-outbound (remote ip "localhost:' + port + '"))',
   ].join('\n')
 
-export async function codexExec(env, prompt, schema) {
+export async function codexExec(env, prompt, schema, signal) {
+  signal?.throwIfAborted()
   const { bin, home, owner } = config(env)
   const cwd = await realpath(await mkdtemp(join(tmpdir(), 'printroom-ask-')))
   let proxy
   try {
+    signal?.throwIfAborted()
     proxy = await tunnel(env.PRINTROOM_CODEX_HTTPS_PROXY_PORT)
+    signal?.throwIfAborted()
     const proxyUrl = 'http://127.0.0.1:' + proxy.port
     await writeFile(join(cwd, 'schema.json'), JSON.stringify(schema), { mode: 0o600 })
     const args = [
@@ -286,12 +289,14 @@ export async function codexExec(env, prompt, schema) {
         throw Object.assign(Error('Codex signature check failed'), { code: 'INIT' })
       }
     }
+    signal?.throwIfAborted()
     const stdout = await new Promise((resolve, reject) => {
       const child = execFile(
         '/usr/bin/sandbox-exec',
         args,
         {
           cwd,
+          signal,
           timeout: 60000,
           killSignal: 'SIGKILL',
           maxBuffer: 256 * 1024,

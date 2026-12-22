@@ -3,7 +3,7 @@ import {
   Archive,
   Search,
   RotateCcw,
-  X,
+  Folder,
   Check,
   Ellipsis,
   SquarePen,
@@ -18,6 +18,8 @@ import {
   ShieldCheck,
   Trash2,
 } from 'lucide-react'
+import SearchBar from '@lobehub/ui/es/SearchBar/SearchBar'
+import { Select, SelectItem, SelectTrigger, SelectValue, SelectPopup } from '../upstream/coss/ui/select'
 import { threadCommands } from '../upstream/assistant/thread-shortcuts'
 import { Hotkey } from './Sidebar'
 import { Kbd } from '../upstream/affect/kbd'
@@ -35,7 +37,10 @@ const labels = {
   delete: '删除这条对话？',
   clear: '清空所有对话？',
 }
-const formatDate = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' })
+const formatDate = new Intl.DateTimeFormat('zh-CN', {
+  month: 'short',
+  day: 'numeric',
+})
 
 // The same command descriptors drive the assistant-ui keyboard dispatcher in Chat.jsx.
 const commandLabels = {
@@ -93,10 +98,7 @@ function Match({ text, query }) {
   if (hit < 0 || target.length !== normalized.length) return text
   const out = []
   while (hit >= 0) {
-    out.push(
-      normalized.slice(offset, hit),
-      <mark key={hit}>{normalized.slice(hit, hit + term.length)}</mark>,
-    )
+    out.push(normalized.slice(offset, hit), <mark key={hit}>{normalized.slice(hit, hit + term.length)}</mark>)
     offset = hit + term.length
     hit = target.indexOf(term, offset)
   }
@@ -105,51 +107,36 @@ function Match({ text, query }) {
 }
 const composing = (e) => e?.nativeEvent?.isComposing || e?.isComposing || e?.keyCode === 229
 
-// Lobe UI src/SearchBar/SearchBar.tsx · MIT · controlled query, clear and focus tag with coss input.
-function SearchBar({ inputReference, value, onInputChange, disabled, labels, mobile }) {
-  const [showTag, setShowTag] = useState(true)
-  const handleBlur = (event) => {
-    if (event.target.value !== value) onInputChange(event.target.value)
-    setShowTag(true)
-  }
-  const handleChange = (event) => onInputChange(event.target.value)
-  const handleFocus = () => setShowTag(false)
+const sortChoices = [
+  { label: '置顶和最近', value: 'recent' },
+  { label: '最早更新', value: 'oldest' },
+  { label: '按标题', value: 'title' },
+]
+function projects(rows) {
+  return [...new Set(rows.map((r) => r.project).filter(Boolean))].sort((a, b) =>
+    a.localeCompare(b, 'zh-CN', { numeric: true }),
+  )
+}
+function Filter({ label, value, onChange, options }) {
   return (
-    <div className="ph-field">
-      <Search size={18} aria-hidden />
-      <Input
-        nativeInput
-        unstyled
-        type="search"
-        ref={inputReference}
-        disabled={disabled}
-        maxLength={160}
-        spellCheck={false}
-        autoComplete="off"
-        value={value}
-        onBlur={handleBlur}
-        onFocus={handleFocus}
-        onChange={handleChange}
-        placeholder={labels.placeholder}
-        aria-label={labels.ariaLabel}
-      />
-      {!disabled && value && (
-        <Button
-          aria-label="清空搜索"
-          type="button"
-          size="icon"
-          variant="ghost"
-          className="ph-clear"
-          onClick={() => {
-            onInputChange('')
-            inputReference.current?.focus()
-          }}
-        >
-          <X size={15} />
-        </Button>
-      )}
-      {!mobile && !disabled && showTag && !value && <Hotkey keys="mod+K" />}
-    </div>
+    <Select
+      items={options}
+      value={value}
+      onValueChange={(v) => {
+        if (v != null) onChange(v)
+      }}
+    >
+      <SelectTrigger aria-label={label} size="sm">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectPopup alignItemWithTrigger={false} className="ph-choice">
+        {options.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
   )
 }
 
@@ -183,10 +170,7 @@ function ControlInput({ value, input, setInput, isChineseInput, busy }) {
             isChineseInput.current = false
           }}
           onKeyDownCapture={(event) => {
-            if (
-              (isChineseInput.current || composing(event)) &&
-              ['Enter', 'Escape'].includes(event.key)
-            ) {
+            if ((isChineseInput.current || composing(event)) && ['Enter', 'Escape'].includes(event.key)) {
               event.stopPropagation()
               return
             }
@@ -225,9 +209,25 @@ function SearchList({ chat, archive, close, update }) {
   const input = useRef(null)
   const items = useRef(null)
   const { store, rows, busy, setAction } = chat
+  const [sort, setSort] = useState(chat.action.sort || 'recent')
+  const [project, setProject] = useState(chat.action.project)
+  const projectChoices = useMemo(
+    () => [
+      { label: '全部项目', value: 'all' },
+      { label: '未分组', value: 'p:' },
+      ...projects([...store.list(), { project }]).map((name) => ({
+        label: name,
+        value: 'p:' + name,
+      })),
+    ],
+    [store, rows, project],
+  )
   const results = useMemo(
-    () => store.list(query).filter((item) => (archive ? item.archived : query.trim() || !item.archived)),
-    [query, store, rows, archive],
+    () =>
+      store
+        .list(query, { project, sort, models: chat.models })
+        .filter((item) => (archive ? item.archived : query.trim() || !item.archived)),
+    [query, project, sort, store, rows, archive, chat.models],
   )
   const selected = results.filter((row) => selection.includes(row.id))
   const allSelected = selected.length === results.length && selected.length > 0
@@ -290,7 +290,12 @@ function SearchList({ chat, archive, close, update }) {
   }
   const activeCount = selected.filter((r) => !r.archived).length
   const archivedCount = selected.length - activeCount
-  const returnTo = { kind: archive ? 'archive' : 'search', query }
+  const returnTo = {
+    kind: archive ? 'archive' : 'search',
+    query,
+    project,
+    sort,
+  }
   const focusId = chat.action.focusId
   useEffect(() => {
     const restored =
@@ -303,14 +308,18 @@ function SearchList({ chat, archive, close, update }) {
   }, [archive, focusId])
   const empty = results.length === 0
   const labels = {
-    placeholder: archive ? '搜索归档…' : '搜索标题或对话内容…',
+    placeholder: archive ? '搜索归档…' : '搜索标题、内容、项目或模型…',
     ariaLabel: archive ? '搜索归档' : '搜索对话',
-    emptyTitle: query.trim() ? '没有匹配的对话' : archive ? '暂无归档' : '还没有对话',
-    emptyHint: query.trim()
-      ? '换个关键词试试'
-      : archive
-        ? '归档的对话可以在这里恢复。'
-        : '开始对话后，可以在这里找到记录。',
+    emptyTitle:
+      query.trim() || project !== undefined ? '没有匹配的对话' : archive ? '暂无归档' : '还没有对话',
+    emptyHint:
+      project !== undefined
+        ? '试试全部项目'
+        : query.trim()
+          ? '换个关键词试试'
+          : archive
+            ? '归档的对话可以在这里恢复。'
+            : '开始对话后，可以在这里找到记录。',
   }
 
   function open(row, extend) {
@@ -322,9 +331,10 @@ function SearchList({ chat, archive, close, update }) {
     if (row.archived && !update(store.archive(row.id, false))) return
     close()
     chat.setDrawer(false)
-    chat.choose(row.id)
+    chat.choose(row.id, row.hitKey)
   }
   function move(event) {
+    if (event.target.closest('[data-slot=select-trigger],[role=listbox]')) return
     if (composing(event)) {
       if (event.key === 'Escape') event.stopPropagation()
       return
@@ -383,14 +393,43 @@ function SearchList({ chat, archive, close, update }) {
   }
   return (
     <div className="ph-search" onKeyDownCapture={move}>
-      <SearchBar
-        inputReference={input}
-        value={query}
-        onInputChange={reset}
-        disabled={confirm}
-        labels={labels}
-        mobile={chat.mobile}
-      />
+      <div className="ph-field">
+        <SearchBar
+          ref={input}
+          value={query}
+          onInputChange={reset}
+          disabled={confirm}
+          maxLength={160}
+          spellCheck={false}
+          autoComplete="off"
+          placeholder={labels.placeholder}
+          aria-label={labels.ariaLabel}
+          size="large"
+          variant="filled"
+        />
+      </div>
+      {!batch && (
+        <div className="ph-filters">
+          <Filter
+            label="筛选项目"
+            options={projectChoices}
+            value={project === undefined ? 'all' : 'p:' + project}
+            onChange={(v) => {
+              setProject(v === 'all' ? undefined : v.slice(2))
+              reset(query)
+            }}
+          />
+          <Filter
+            label="对话排序"
+            options={sortChoices}
+            value={sort}
+            onChange={(v) => {
+              setSort(v)
+              reset(query)
+            }}
+          />
+        </div>
+      )}
       <div className="ph-caption">
         <span role="status">
           {batch
@@ -415,7 +454,14 @@ function SearchList({ chat, archive, close, update }) {
               <Button
                 variant="ghost"
                 size="sm"
-                onClick={() => setAction({ kind: archive ? 'search' : 'archive', query })}
+                onClick={() =>
+                  setAction({
+                    kind: archive ? 'search' : 'archive',
+                    query,
+                    project,
+                    sort,
+                  })
+                }
               >
                 {archive ? '全部对话' : '仅归档'}
               </Button>
@@ -462,7 +508,7 @@ function SearchList({ chat, archive, close, update }) {
         </div>
       ) : (
         <>
-          {!archive && !batch && !query.trim() && (
+          {!archive && !batch && !query.trim() && project === undefined && (
             <Button
               variant="ghost"
               className="ph-new"
@@ -516,6 +562,11 @@ function SearchList({ chat, archive, close, update }) {
                         <span>
                           <Match text={item.title} query={query} />
                         </span>
+                        {item.project && (
+                          <small className="ph-group">
+                            <Folder size={12} aria-hidden /> <Match text={item.project} query={query} />
+                          </small>
+                        )}
                         {item.snippet && (
                           <small>
                             <Match text={item.snippet} query={query} />
@@ -595,6 +646,7 @@ function HistoryBody({ chat, close }) {
   const back = () => (action.returnTo ? setAction(action.returnTo) : close())
   const row = items.find((r) => r.id === id)
   const composingTitle = useRef(false)
+  const [project, setProject] = useState(row?.project || '')
   const [label, setLabel] = useState(row?.title || '')
   const [error, setError] = useState('')
   function update(ok) {
@@ -617,7 +669,7 @@ function HistoryBody({ chat, close }) {
   }
   function rename(e) {
     e.preventDefault()
-    if (!composingTitle.current && !busy && label.trim() && update(store.rename(id, label))) back()
+    if (!composingTitle.current && !busy && label.trim() && update(store.rename(id, label, project))) back()
   }
   const destructive = kind === 'clear' || kind === 'delete'
   const manage = kind === 'manage' || kind === 'rename'
@@ -658,7 +710,7 @@ function HistoryBody({ chat, close }) {
             <div>
               <strong id="ph-persist-label">在此浏览器保留 30 天</strong>
               <p id="ph-persist-details">
-                开启后，已有和后续对话的文字、参数与模型编号会保留在本机，退出登录后仍保留。请勿在公用设备开启。
+                开启后，已有和后续对话的文字、项目、版本、参数与模型编号会保留在本机，退出登录后仍保留。请勿在公用设备开启。
               </p>
             </div>
             <Switch
@@ -670,10 +722,8 @@ function HistoryBody({ chat, close }) {
             />
           </div>
           <p className="ph-note">
-            {store.persistent
-              ? '关闭后，本机记录移到当前标签页。'
-              : '默认仅当前标签页保留，退出时清除。'}
-            最多 32 条对话，每条保留最近 80 条消息。
+            {store.persistent ? '关闭后，本机记录移到当前标签页。' : '默认仅当前标签页保留，退出时清除。'}
+            最多 32 条对话，每条保留最近 80 条消息和最多 8 个历史版本。空间不足时会优先移除旧版本。
           </p>
           <div className="ph-tools">
             <Button
@@ -717,6 +767,44 @@ function HistoryBody({ chat, close }) {
             isChineseInput={composingTitle}
             busy={!!busy}
           />
+          <div className="ph-editor">
+            <label htmlFor="ph-project">项目</label>
+            <Input
+              id="ph-project"
+              nativeInput
+              value={project}
+              placeholder="输入项目名，留空取消分组"
+              maxLength={32}
+              disabled={!!busy}
+              autoComplete="off"
+              onChange={(e) => setProject(e.target.value)}
+              onCompositionStart={() => {
+                composingTitle.current = true
+              }}
+              onCompositionEnd={() => {
+                composingTitle.current = false
+              }}
+              onKeyDownCapture={(e) => {
+                if (composing(e)) e.stopPropagation()
+              }}
+            />
+            {!!projects(items).length && (
+              <div className="ph-tags">
+                {projects(items).map((name) => (
+                  <Button
+                    key={name}
+                    type="button"
+                    size="sm"
+                    variant={project === name ? 'default' : 'outline'}
+                    aria-pressed={project === name}
+                    onClick={() => setProject(name === project ? '' : name)}
+                  >
+                    <span>{name}</span>
+                  </Button>
+                ))}
+              </div>
+            )}
+          </div>
           {kind === 'manage' && (
             <div className="ph-tools">
               <Button

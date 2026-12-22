@@ -18,6 +18,7 @@ import {
   ArrowUp,
   ChevronLeft,
   LayoutGrid,
+  Shapes,
   List,
   LockKeyhole,
   ChevronRight,
@@ -46,7 +47,13 @@ import {
 } from '../upstream/coss/ui/alert-dialog'
 import { Button } from '../upstream/coss/ui/button'
 import { Input } from '../upstream/coss/ui/input'
-import { ScrollAreaPrimitive } from '../upstream/coss/ui/scroll-area'
+import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
+import LobeButton from '@lobehub/ui/es/Button/Button'
+import FileTypeIcon from '@lobehub/ui/es/FileTypeIcon/FileTypeIcon'
+import Grid from '@lobehub/ui/es/Grid/Grid'
+import Tag from '@lobehub/ui/es/Tag/Tag'
+import PreviewHeader from '@lobehub/ui/es/mobile/ChatHeader/ChatHeader'
+import { ScrollArea as LobeScrollArea } from '@lobehub/ui/es/ScrollArea/ScrollArea'
 import { Kbd } from '../upstream/coss/ui/kbd'
 import { Progress } from '../upstream/coss/ui/progress'
 import { ToggleGroup, ToggleGroupItem } from '../upstream/coss/ui/toggle-group'
@@ -55,11 +62,18 @@ import './ModelLibrary.css'
 
 const bytes = (n) =>
   n < 1024 ? n + ' B' : n < 1024 ** 2 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1024 ** 2).toFixed(1) + ' MiB'
-const time = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+const time = new Intl.DateTimeFormat('zh-CN', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
 const formats = '.stl,.obj,.3mf'
 const maxBytes = 80 * 1024 * 1024
 const names = new Intl.Collator('zh-CN', { numeric: true })
-const colors = { stl: 'oklch(0.58 0.13 245)', obj: 'oklch(0.56 0.12 162)', '3mf': 'oklch(0.56 0.17 293)' }
+const colors = {
+  stl: 'oklch(0.58 0.13 245)',
+  obj: 'oklch(0.56 0.12 162)',
+  '3mf': 'oklch(0.56 0.17 293)',
+}
 const columns = { name: '名称', size: '大小', createdAt: '导入时间' }
 const filters = ['全部', '未引用', '已引用']
 
@@ -75,108 +89,26 @@ const subscribe = (onChange) => {
 const getSnapshot = () => canMatchMedia() && window.matchMedia(compactQuery).matches
 const getServerSnapshot = () => false
 
-// Lobe UI src/mobile/ChatHeader/ChatHeader.tsx
-function PreviewHeader({ onBackClick, center, right }) {
-  return (
-    <header className="ml-preview-header">
-      <Button size="icon-lg" variant="ghost" aria-label="返回文件列表" onClick={onBackClick}>
-        <ChevronLeft />
-      </Button>
-      <h2 className="truncate">{center}</h2>
-      <div className="ml-preview-end">{right}</div>
-    </header>
-  )
-}
-
-function Tag({ name }) {
-  return (
-    <span className="records-tag" style={{ '--tag-base': colors[name] ?? 'var(--ink-3)' }}>
-      {name.toUpperCase()}
-    </span>
-  )
-}
-
-// Lobe UI src/FileTypeIcon/FileTypeIcon.tsx · MIT © 2023 LobeHub
-function FileTypeIcon({ filetype, size = 40 }) {
-  const filetypeShort = filetype?.slice(0, 4)
-  const fontSize = filetypeShort?.length > 3 ? 24 / (4 + (filetypeShort.length - 3)) : 6
-  const iconColor = colors[filetype] || 'var(--muted)'
-  // Lobe UI src/FileTypeIcon/components/FileIcon.tsx
-  return (
-    <svg
-      aria-hidden="true"
-      className="ml-file"
-      height={size}
-      width={size}
-      viewBox="0 0 24 24"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <path d="M6 2a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6H6z" fill={iconColor} />
-      <path d="M14 2l6 6h-4a2 2 0 01-2-2V2z" fill="#fff" fillOpacity=".5" />
-      {filetypeShort && (
-        <text fill="#fff" fontSize={fontSize} fontWeight="bold" textAnchor="middle" x="50%" y="70%">
-          {filetypeShort.toUpperCase()}
-        </text>
-      )}
-      <path
-        d="M6 2a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6H6z"
-        fill="transparent"
-        stroke="#0001"
-        strokeWidth=".5"
-      />
-    </svg>
-  )
-}
-
-// Lobe UI src/Grid/Grid.tsx
-function Grid({ gap = 8, rows = 2, maxItemWidth = 136, children, className = '' }) {
-  const cssVariables = {
-    '--grid-gap': typeof gap === 'string' ? gap : gap + 'px',
-    '--grid-max-item-width': typeof maxItemWidth === 'string' ? maxItemWidth : maxItemWidth + 'px',
-    '--grid-rows': String(rows),
-  }
-  return (
-    <ul className={'ml-grid ' + className} style={cssVariables}>
+// Use native page scrolling on small screens, preserving keyboard traversal across both layouts.
+function ScrollArea({ children, viewportProps, compact }) {
+  return compact ? (
+    <div className="ml-list" role="group" {...viewportProps}>
       {children}
-    </ul>
+    </div>
+  ) : (
+    <LobeScrollArea
+      disableContentFit
+      scrollFade
+      className="ml-list"
+      viewportProps={{ ...viewportProps, className: 'ml-viewport' }}
+      scrollbarProps={{ className: 'ml-scrollbar' }}
+      thumbProps={{ className: 'ml-thumb' }}
+    >
+      {children}
+    </LobeScrollArea>
   )
 }
 
-// Lobe UI src/ScrollArea/ScrollArea.tsx
-function ScrollArea({
-  children,
-  viewportProps,
-  disableContentFit = true,
-  contentProps,
-  scrollFade = true,
-  compact,
-}) {
-  // Let the page own both scrolling and focus on phones.
-  if (compact)
-    return (
-      <div className="ml-list" role="group" {...viewportProps}>
-        {children}
-      </div>
-    )
-  const mergedContentProps = disableContentFit
-    ? { ...contentProps, style: { minWidth: 0, ...contentProps?.style } }
-    : contentProps
-  return (
-    <ScrollAreaPrimitive.Root className="ml-list">
-      <ScrollAreaPrimitive.Viewport
-        className={scrollFade ? 'ml-viewport ml-fade' : 'ml-viewport'}
-        {...viewportProps}
-      >
-        <ScrollAreaPrimitive.Content {...mergedContentProps}>{children}</ScrollAreaPrimitive.Content>
-      </ScrollAreaPrimitive.Viewport>
-      <ScrollAreaPrimitive.Scrollbar className="ml-scrollbar">
-        <ScrollAreaPrimitive.Thumb className="ml-thumb" />
-      </ScrollAreaPrimitive.Scrollbar>
-    </ScrollAreaPrimitive.Root>
-  )
-}
-
-// Lobe UI src/SearchBar/SearchBar.tsx
 const SearchBar = memo(function SearchBar({ value, onInputChange, onSearch, onStep, inputReference }) {
   const [showTag, setShowTag] = useState(true)
   useEffect(() => {
@@ -251,7 +183,15 @@ const SearchBar = memo(function SearchBar({ value, onInputChange, onSearch, onSt
 // Lobe UI src/List/ListRow.tsx
 const ListRow = memo(function ListRow({ item, active, grid, onSelect }) {
   const { id, name, size, format, referenced, dimensions } = item
-  const leading = <FileTypeIcon filetype={format} size={grid ? 52 : 40} />
+  const leading = (
+    <FileTypeIcon
+      aria-hidden="true"
+      className="ml-file"
+      color={colors[format]}
+      filetype={format}
+      size={grid ? 52 : 40}
+    />
+  )
   const labelNode = (
     <span className="ml-label" title={name}>
       {name}
@@ -450,7 +390,9 @@ function SearchList({ items, selected, onSelect, query, setQuery, filter, setFil
             {key === sort.key && (
               <ArrowUp
                 className="size-3 transition-transform"
-                style={{ transform: sort.dir === -1 ? 'rotate(180deg)' : undefined }}
+                style={{
+                  transform: sort.dir === -1 ? 'rotate(180deg)' : undefined,
+                }}
               />
             )}
           </Button>
@@ -481,10 +423,16 @@ function SearchList({ items, selected, onSelect, query, setQuery, filter, setFil
       ) : (
         <ScrollArea
           compact={compact}
-          viewportProps={{ ref: viewport, onKeyDown: step, 'aria-label': '模型文件列表' }}
+          viewportProps={{
+            ref: viewport,
+            onKeyDown: step,
+            'aria-label': '模型文件列表',
+          }}
         >
           {layout === 'grid' ? (
-            <Grid>{rows}</Grid>
+            <Grid as="ul" gap={8} rows={2} maxItemWidth={136} className="ml-grid">
+              {rows}
+            </Grid>
           ) : compact ? (
             <ul className="ml-rows">{rows}</ul>
           ) : (
@@ -642,14 +590,25 @@ async function importFiles(api, tasks, existing, signal, report) {
     const body = new FormData()
     body.append('file', task.file)
     try {
-      const { model } = await api('/api/models', { method: 'POST', body, signal })
+      const { model } = await api('/api/models', {
+        method: 'POST',
+        body,
+        signal,
+      })
       if (signal.aborted) break
-      report(task.key, { status: known.has(model.id) ? 'duplicate' : 'done', modelId: model.id, file: null })
+      report(task.key, {
+        status: known.has(model.id) ? 'duplicate' : 'done',
+        modelId: model.id,
+        file: null,
+      })
       known.add(model.id)
       imported.push(model.id)
     } catch (error) {
       if (signal.aborted) break
-      report(task.key, { status: 'failed', problem: error.message || '上传未完成' })
+      report(task.key, {
+        status: 'failed',
+        problem: error.message || '上传未完成',
+      })
       if (error.status === 401) break
     }
   }
@@ -847,7 +806,10 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
     if (busy) return
     setBusy('delete')
     try {
-      const result = await api('/api/models/' + m.id, { method: 'DELETE', body: { confirmId: m.id } })
+      const result = await api('/api/models/' + m.id, {
+        method: 'DELETE',
+        body: { confirmId: m.id },
+      })
       select(null)
       setEntries((old) => old.filter((e) => e.modelId !== m.id))
       setAsking(null)
@@ -951,9 +913,9 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
               event.target.value = ''
             }}
           />
-          <Button
-            variant="ghost"
-            size="icon-lg"
+          <ActionIcon
+            icon={RefreshCw}
+            title="刷新模型库"
             aria-label="刷新模型库"
             disabled={!!busy}
             loading={busy === 'refresh'}
@@ -962,18 +924,29 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
               await refresh().catch(() => {})
               setBusy('')
             }}
-          >
-            <RefreshCw />
-          </Button>
-          <Button
-            size="lg"
+          />
+          {!!models.length && (
+            <LobeButton
+              variant="outline"
+              icon={Shapes}
+              className="ml-workshop"
+              aria-label="创意工坊"
+              title="创意工坊"
+              disabled={!!busy}
+              onClick={() => navigate('workshop')}
+            >
+              <span>创意工坊</span>
+            </LobeButton>
+          )}{' '}
+          <LobeButton
+            variant="primary"
+            icon={Upload}
             disabled={!!busy}
             loading={busy === 'upload'}
             onClick={() => input.current.click()}
           >
-            <Upload />
             导入模型
-          </Button>
+          </LobeButton>
         </div>
       </header>
       <ImportReport
@@ -994,10 +967,14 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
         <div className="ml-center">
           <h2>{busy === 'upload' ? '导入模型' : '还没有模型'}</h2>
           {dropzone}
-          <Button variant="outline" size="lg" disabled={busy === 'upload'} onClick={() => ask()}>
-            <MessagesSquare />
-            从对话开始
-          </Button>
+          <div className="ml-start">
+            <LobeButton icon={Shapes} disabled={!!busy} onClick={() => navigate('workshop')}>
+              逛创意工坊
+            </LobeButton>
+            <LobeButton icon={MessagesSquare} disabled={!!busy} onClick={() => ask()}>
+              从对话开始
+            </LobeButton>
+          </div>
           <Usage usage={usage} />
         </div>
       ) : (
@@ -1035,18 +1012,26 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
               <>
                 {compact ? (
                   <PreviewHeader
-                    onBackClick={closePreview}
-                    center={model.name}
+                    safeArea={false}
+                    className="ml-preview-header"
+                    styles={{
+                      left: { flex: '0 0 44px' },
+                      right: { flex: '0 0 44px' },
+                      center: { minWidth: 0 },
+                    }}
+                    left={<ActionIcon aria-label="返回文件列表" icon={ChevronLeft} onClick={closePreview} />}
+                    center={
+                      <h2 className="truncate" title={model.name}>
+                        {model.name}
+                      </h2>
+                    }
                     right={
-                      <Button
-                        variant="ghost"
-                        size="icon-lg"
+                      <ActionIcon
+                        icon={Upload}
                         disabled={!!busy}
                         aria-label="导入模型"
                         onClick={() => input.current?.click()}
-                      >
-                        <Upload />
-                      </Button>
+                      />
                     }
                   />
                 ) : (
@@ -1063,7 +1048,9 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                 </div>
                 <div className="ml-title">
                   {!compact && <h2>{model.name}</h2>}
-                  <Tag name={model.format} />
+                  <Tag size="small" className="records-tag" style={{ '--tag-base': colors[model.format] }}>
+                    {model.format.toUpperCase()}
+                  </Tag>
                   {compact && (
                     <span className="ml-detail">
                       #{model.id.slice(0, 8)} · {time.format(new Date(model.createdAt))}
@@ -1093,29 +1080,34 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                   </div>
                 </dl>
                 <div className="ml-actions">
-                  <Button
-                    size="lg"
+                  <LobeButton
+                    size="large"
+                    variant="primary"
+                    icon={Printer}
                     disabled={busy === 'upload'}
                     onClick={() => {
                       setInitial({ model })
                       navigate('submit')
                     }}
                   >
-                    <Printer />
                     设置打印
-                  </Button>
-                  <Button size="lg" variant="outline" disabled={busy === 'upload'} onClick={() => ask(model)}>
-                    <MessagesSquare />
-                    带入新对话
-                  </Button>
-                  <Button
-                    size="lg"
-                    variant="outline"
-                    render={<a href={'/api/models/' + model.id + '/download'} download={model.name} />}
+                  </LobeButton>
+                  <LobeButton
+                    size="large"
+                    icon={MessagesSquare}
+                    disabled={busy === 'upload'}
+                    onClick={() => ask(model)}
                   >
-                    <Download />
+                    带入新对话
+                  </LobeButton>
+                  <LobeButton
+                    size="large"
+                    icon={Download}
+                    href={'/api/models/' + encodeURIComponent(model.id) + '/download'}
+                    download={model.name}
+                  >
                     下载
-                  </Button>
+                  </LobeButton>
                   {!model.referenced && (
                     <Button
                       size="lg"
@@ -1134,7 +1126,8 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                 </div>
                 <p className="ml-note">
                   {compact && '原件仅你和管理员可见。'}
-                  {model.referenced && '任务已引用，原件需保留。'}设置打印后仍需确认提交。
+                  {model.referenced && '任务已引用，原件需保留。'}
+                  设置打印后仍需确认提交。
                 </p>
               </>
             ) : (
@@ -1152,7 +1145,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                   dropzone
                 )}
                 {(!compact || new Set(models.map((m) => m.format)).size > 1) && (
-                  <Grid rows={3} maxItemWidth={84} className="ml-formats">
+                  <Grid as="ul" gap={8} rows={3} maxItemWidth={84} className="ml-grid ml-formats">
                     {Object.keys(colors).map((format) => {
                       const count = models.filter((item) => item.format === format).length
                       const active = query === 'type:' + format
@@ -1167,10 +1160,19 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                             onClick={() => {
                               setFilter('全部')
                               setQuery(active ? '' : 'type:' + format)
-                              if (compact) library.current?.scrollIntoView({ block: 'start' })
+                              if (compact)
+                                library.current?.scrollIntoView({
+                                  block: 'start',
+                                })
                             }}
                           >
-                            <FileTypeIcon filetype={format} size={34} />
+                            <FileTypeIcon
+                              aria-hidden="true"
+                              className="ml-file"
+                              color={colors[format]}
+                              filetype={format}
+                              size={34}
+                            />
                             <span>
                               {format.toUpperCase()}
                               <small>{count} 份</small>

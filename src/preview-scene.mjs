@@ -43,6 +43,18 @@ export function readGeometry(bytes) {
   return geo
 }
 
+async function libraryBytes(id, signal) {
+  const res = await fetch('/api/models/' + encodeURIComponent(id) + '/preview', {
+    credentials: 'same-origin',
+    mode: 'same-origin',
+    redirect: 'error',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+    cache: 'no-store',
+  })
+  if (!res.ok) throw Error('预览未生成')
+  return res.arrayBuffer()
+}
+
 export async function mount(el, model, signal, lost) {
   if (!el) throw Error()
   const canvas = document.createElement('canvas')
@@ -73,15 +85,10 @@ export async function mount(el, model, signal, lost) {
     canvas.remove()
   }
   try {
-    const res = await fetch('/api/models/' + encodeURIComponent(model.id) + '/preview', {
-      credentials: 'same-origin',
-      mode: 'same-origin',
-      redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]),
-      cache: 'no-store',
-    })
-    if (!res.ok) throw Error('预览未生成')
-    const bytes = await res.arrayBuffer()
+    const bytes =
+      typeof model.readWorkshopBytes === 'function'
+        ? await model.readWorkshopBytes(signal)
+        : await libraryBytes(model.id, signal)
     signal.throwIfAborted()
     const geometry = readGeometry(bytes)
     const material = new MeshStandardMaterial({

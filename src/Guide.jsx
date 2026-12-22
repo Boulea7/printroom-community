@@ -1,3 +1,5 @@
+import GuideCard from '@lobehub/ui/es/GuideCard/GuideCard'
+import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import { useRef, useState } from 'react'
 import { IconButton } from './upstream/affect/icon-button'
 import { useCopyFeedback } from './upstream/arc/use-copy-feedback'
@@ -20,7 +22,6 @@ import {
   Terminal,
   Wrench,
   Upload,
-  X,
   MessageCircle,
 } from 'lucide-react'
 import { Button } from './upstream/beautiful/raw/components/atoms/Button'
@@ -103,49 +104,6 @@ function TopicPicker({ topics, topic, matches, term, checked, onSelect }) {
   )
 }
 
-// Lobe UI src/GuideCard/GuideCard.tsx · MIT, see ./upstream/lobe/LICENSE
-// Use the topic symbol as cover and keep the article heading addressable from the search field.
-function GuideCard({
-  cover,
-  title,
-  desc,
-  children,
-  variant = 'filled',
-  shadow = false,
-  closable = false,
-  onClose,
-  afterClose,
-}) {
-  const [show, setShow] = useState(true)
-  if (!show) return null
-  return (
-    <section className="guide-card" data-variant={variant} data-shadow={shadow}>
-      {closable && (
-        <IconButton
-          label="关闭提示"
-          size="sm"
-          className="guide-card-close"
-          icon={<X />}
-          onClick={(e) => {
-            setShow(false)
-            onClose?.(e)
-            afterClose?.()
-          }}
-        />
-      )}
-      {cover && (
-        <div className="guide-card-cover" aria-hidden="true">
-          {cover}
-        </div>
-      )}
-      <div className="guide-card-content">
-        {title && <div className="guide-card-title">{title}</div>}
-        {desc && <div className="guide-card-desc">{desc}</div>}
-        {children}
-      </div>
-    </section>
-  )
-}
 // The workspace state setter is stable across routes. Keep only the first-upload checklist
 // in this app instance, never operator checks or anything in persistent browser storage.
 const uploadChecks = new WeakMap()
@@ -158,12 +116,13 @@ function Steps({ topic, steps, onChange, onUpload }) {
         <span aria-live="polite">
           {steps.length} / {checks.length}
         </span>
-        <IconButton
-          label="重置本清单"
-          size="sm"
+        <ActionIcon
+          title="重置本清单"
+          aria-label="重置本清单"
+          size={{ size: 16, blockSize: 36 }}
           disabled={!steps.length}
           onClick={() => onChange([])}
-          icon={<RotateCcw />}
+          icon={RotateCcw}
         />
       </div>
       <Progress
@@ -210,7 +169,10 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
     const key = device.id + t.id
     setChecked((prev) => ({ ...prev, [key]: steps }))
     if (t.id === 'start' && setInitial)
-      uploadChecks.set(setInitial, { ...uploadChecks.get(setInitial), [key]: steps })
+      uploadChecks.set(setInitial, {
+        ...uploadChecks.get(setInitial),
+        [key]: steps,
+      })
   }
   const term = normalize(query)
   const matches = topics.filter(
@@ -243,7 +205,10 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
         <SearchField
           className="guide-search"
           onSearch={() => heading.current?.focus()}
-          labels={{ ariaLabel: '搜索指南', placeholder: '搜索首层、取件、TPU…' }}
+          labels={{
+            ariaLabel: '搜索指南',
+            placeholder: '搜索首层、取件、TPU…',
+          }}
           maxLength={180}
           query={query}
           setQuery={setQuery}
@@ -315,13 +280,17 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
         ) : (
           <article key={topic.id}>
             <GuideCard
-              cover={<TopicIcon />}
+              className="guide-card"
+              closable={false}
               title={
                 <h2 ref={heading} tabIndex={-1}>
+                  <span className="guide-card-cover" aria-hidden="true">
+                    <TopicIcon />
+                  </span>
                   {topic.heading}
                 </h2>
               }
-              desc={topic.intro}
+              desc={<div className="guide-card-desc">{topic.intro}</div>}
             />
             {topic.id === 'filament' && <QuickPick data={data} term={term} go={go} device={device} />}
             {topic.checks && (
@@ -378,21 +347,34 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
             {topic.prompt && (
               <GuideCard
                 variant="outlined"
+                className="guide-card"
                 closable
+                closeIconProps={{
+                  'aria-label': '关闭提示',
+                  title: '关闭提示',
+                  size: { size: 16, blockSize: 36 },
+                }}
                 afterClose={() => heading.current?.focus({ preventScroll: true })}
-                cover={<MessageCircle />}
-                title="向助手提问"
-                desc={topic.prompt}
-              >
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  className="guide-question"
-                  onClick={() => go(['', 'chat', { chatDraft: { text: topic.prompt } }])}
-                >
-                  用这个示例提问 <ArrowRight size={14} />
-                </Button>
-              </GuideCard>
+                title={
+                  <div className="guide-card-title">
+                    <MessageCircle size={18} aria-hidden />
+                    向助手提问
+                  </div>
+                }
+                desc={
+                  <>
+                    <div className="guide-card-desc">{topic.prompt}</div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="guide-question"
+                      onClick={() => go(['', 'chat', { chatDraft: { text: topic.prompt } }])}
+                    >
+                      用这个示例提问 <ArrowRight size={14} />
+                    </Button>
+                  </>
+                }
+              />
             )}
             {topic.links && (
               <div className="guide-links">

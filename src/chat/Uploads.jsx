@@ -11,7 +11,11 @@ import {
 } from '../upstream/coss/ui/dialog'
 import { Progress } from '../upstream/coss/ui/progress'
 import { Radio, RadioGroup } from '../upstream/coss/ui/radio-group'
-import { FileTypeIcon, ActionIconGroup, UploadInput, matchesAccept, modelAccept } from './AttachmentPromptBar'
+import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
+import FileTypeIcon from '@lobehub/ui/es/FileTypeIcon/FileTypeIcon'
+import SearchBar from '@lobehub/ui/es/SearchBar/SearchBar'
+import Upload from '@lobehub/ui/es/Upload/Upload'
+import { matchesAccept, modelAccept } from './AttachmentPromptBar'
 import './Uploads.css'
 const ModelViewer = lazy(() => import('../ModelViewer'))
 
@@ -99,7 +103,9 @@ export function useUploads({
       return value
     } catch (err) {
       setError(
-        controller.signal.aborted ? '已取消上传。可检查模型库，或重试。' : err.message || '上传失败，请重试。',
+        controller.signal.aborted
+          ? '已取消上传。可检查模型库，或重试。'
+          : err.message || '上传失败，请重试。',
       )
       return null
     } finally {
@@ -110,7 +116,7 @@ export function useUploads({
   }
   async function run(id) {
     if (request.current) return
-    const pending = items.filter((item) => item.file && (id == null || item.id === id))
+    const pending = items.filter((item) => item.file && !item.model && (id == null || item.id === id))
     if (!pending.length) return
     const controller = new AbortController()
     request.current = controller
@@ -124,6 +130,7 @@ export function useUploads({
         update(item, { status: 'uploading', error: '' })
         try {
           const value = await uploadModel(api, item.file, controller.signal)
+          controller.signal.throwIfAborted()
           addModel(value)
           // Drop successful file handles. The server deduplicates matching geometry files per user.
           update(item, { status: 'ready', model: value, file: null })
@@ -161,7 +168,14 @@ export function useUploads({
   return {
     items,
     visible,
-    select: (id) => setItems((old) => old.map((item) => ({ ...item, selected: item.id === id }))),
+    select: (id) => {
+      if (request.current) return
+      setItems((old) =>
+        old.some((item) => item.id === id && item.model)
+          ? old.map((item) => ({ ...item, selected: item.id === id }))
+          : old,
+      )
+    },
     show,
     restore,
     running,
@@ -196,11 +210,18 @@ function geometryOf(model) {
     : ''
 }
 
-function FileRow({ item, batch, duplicate, reused, togglePreview, opened }) {
+const formats = new Map([
+  ['stl', '#3f6bd7'],
+  ['obj', '#12836c'],
+  ['3mf', '#8052c4'],
+])
+
+function FileRow({ item, batch, duplicate, showModified, reused, togglePreview, opened }) {
   const { id, name, status, size, model, error, selected } = item
   const ready = status === 'ready'
   const label = duplicate ? name + ' · 文件 ' + id : name
   const geometry = geometryOf(model)
+  const extension = name.split('.').pop().toLowerCase()
   const Row = ready ? 'label' : 'div'
   const actions = []
   if (error && item.file)
@@ -230,7 +251,13 @@ function FileRow({ item, batch, duplicate, reused, togglePreview, opened }) {
             aria-label={'选择 ' + label + (geometry ? ' · ' + geometry : '')}
           />
         )}
-        <FileTypeIcon name={name} size={36} />
+        <FileTypeIcon
+          className="upl-format"
+          aria-hidden="true"
+          filetype={formats.has(extension) ? extension : 'file'}
+          color={formats.get(extension) || '#737786'}
+          size={36}
+        />
         <span className="upl-meta">
           <strong title={label}>
             {duplicate && <span className="upl-duplicate">#{id}</span>}
@@ -252,9 +279,12 @@ function FileRow({ item, batch, duplicate, reused, togglePreview, opened }) {
                 ? Math.ceil(size / 1024) + ' KiB'
                 : (size / 1048576).toFixed(2) + ' MiB'}
           </small>
-          {duplicate && !ready && item.modified > 0 && Number.isFinite(new Date(item.modified).getTime()) && (
-            <small>修改于 {modifiedAt.format(item.modified)}</small>
-          )}
+          {showModified &&
+            !ready &&
+            item.modified > 0 &&
+            Number.isFinite(new Date(item.modified).getTime()) && (
+              <small>修改于 {modifiedAt.format(item.modified)}</small>
+            )}
           {error && <small className="upl-error">{error}</small>}
           {model && model.name !== name && <small>库中名称 {model.name}</small>}
           {duplicate && model && (
@@ -275,13 +305,11 @@ function FileRow({ item, batch, duplicate, reused, togglePreview, opened }) {
             预览
           </Button>
         )}
-        <ActionIconGroup
-          items={actions}
-          size="middle"
-          variant="borderless"
-          role="group"
-          aria-label={label + ' 的操作'}
-        />
+        <div className="upl-row-actions" role="group" aria-label={label + ' 的操作'}>
+          {actions.map(({ key, label: title, ...props }) => (
+            <ActionIcon key={key} title={title} size={{ size: 16, blockSize: 40 }} {...props} />
+          ))}
+        </div>
       </div>
     </div>
   )
@@ -290,21 +318,45 @@ function FileRow({ item, batch, duplicate, reused, togglePreview, opened }) {
 export function Uploads({ batch, previous, clearPreview }) {
   const [previewId, setPreviewId] = useState(null)
   const preview = batch.items.find((i) => i.id === previewId)?.model
+  const [query, setQuery] = useState('')
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const counts = new Map()
+  const modified = new Map()
   // Equal names/sizes never imply equal content. Only link server-confirmed IDs.
   const firstByModel = new Map()
   for (const item of batch.items) {
     counts.set(item.name, (counts.get(item.name) || 0) + 1)
+    if (!modified.has(item.name)) modified.set(item.name, item.modified)
+    else if (modified.get(item.name) !== item.modified) modified.set(item.name, null)
     if (item.model?.id && !firstByModel.has(item.model.id)) firstByModel.set(item.model.id, item.id)
   }
   const sameName = [...counts.values()].some((n) => n > 1)
   const selected = batch.items.find((i) => i.selected)?.id
   const select = batch.select
   const [confirm, setConfirm] = useState(null)
-  const input = useRef(null)
   const { items, running } = batch
   const saved = items.filter((i) => i.model)
-  const picked = saved.find((i) => i.id === selected)?.model
+  const shown = !terms.length
+    ? items
+    : items.filter((item) => {
+        const text = [
+          item.name,
+          '#' + item.id,
+          item.model?.name,
+          item.model?.id,
+          geometryOf(item.model),
+          item.model?.dimensions?.join('x'),
+          labels[item.status],
+          item.error,
+        ]
+          .join(' ')
+          .toLowerCase()
+        return terms.every((term) =>
+          /^#\d+$/.test(term) ? '#' + item.id === term : text.includes(term.replace(/[×*]/g, 'x')),
+        )
+      })
+  // Filtering only changes visibility. Do not let a hidden selection replace the attachment.
+  const picked = shown.find((i) => i.id === selected)?.model
   const pending = items.filter((i) => i.file)
   const failed = items.filter((i) => i.error)
   const current = items.find((i) => i.status === 'uploading')
@@ -357,31 +409,51 @@ export function Uploads({ batch, previous, clearPreview }) {
                       items.length +
                       (failed.length ? ' · ' + failed.length + ' 个未完成' : '')}
                 </span>
-                <UploadInput
-                  inputRef={input}
+                {/* Keep rejected files visible. Lobe Upload otherwise drops non-matching files silently. */}
+                <Upload
+                  multiple
                   disabled={running}
                   className="upl-picker"
-                  aria-label="继续选择文件"
-                  onFiles={batch.stageFiles}
-                />
-                <Button size="sm" variant="ghost" disabled={running} onClick={() => input.current.click()}>
-                  <Plus />
+                  aria-label="继续添加"
+                  onFiles={(files) => {
+                    setQuery('')
+                    batch.stageFiles(files)
+                  }}
+                >
+                  <Plus size={16} aria-hidden="true" />
                   继续添加
-                </Button>
+                </Upload>
               </div>
               <Progress aria-label="已入库模型数" value={saved.length} max={Math.max(1, items.length)} />
+              {(items.length > 3 || query) && (
+                <SearchBar
+                  aria-label="筛选本次添加的文件"
+                  placeholder="搜索文件名、编号或尺寸"
+                  value={query}
+                  onInputChange={setQuery}
+                  enableShortKey={false}
+                  className="upl-search"
+                />
+              )}
+              {terms.length > 0 && (
+                <p className="upl-hint" role="status">
+                  {shown.length ? '匹配 ' + shown.length + ' 个文件' : '没有匹配的文件'}
+                  {pending.length > 0 ? '，上传将包含全部待上传文件。' : ''}
+                </p>
+              )}
               <RadioGroup
                 className="upl-list"
                 aria-label="本次对话的模型"
                 value={picked ? selected : null}
                 onValueChange={select}
               >
-                {items.map((item) => (
+                {shown.map((item) => (
                   <FileRow
                     key={item.id}
                     item={item}
                     batch={batch}
                     duplicate={counts.get(item.name) > 1}
+                    showModified={modified.get(item.name) === null}
                     reused={
                       item.model && firstByModel.get(item.model.id) !== item.id
                         ? firstByModel.get(item.model.id)
@@ -454,11 +526,13 @@ export function Uploads({ batch, previous, clearPreview }) {
                   </Button>
                   {!!pending.length && (
                     <Button variant={saved.length ? 'outline' : 'default'} onClick={() => batch.run()}>
-                      {pending.every((i) => i.status === 'failed')
-                        ? '重试上传'
-                        : saved.length || failed.length
-                          ? '上传剩余'
-                          : '上传'}{' '}
+                      {terms.length
+                        ? '全部上传'
+                        : pending.every((i) => i.status === 'failed')
+                          ? '重试上传'
+                          : saved.length || failed.length
+                            ? '上传剩余'
+                            : '上传'}{' '}
                       {pending.length} 个
                     </Button>
                   )}

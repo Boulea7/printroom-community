@@ -41,7 +41,8 @@ import { Alert, AlertDescription, AlertTitle } from './upstream/coss/ui/alert'
 import { Avatar, AvatarFallback } from './upstream/coss/ui/avatar'
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './upstream/coss/ui/select'
 import { Tabs, TabsList, TabsTab, TabsPanel } from './upstream/coss/ui/tabs'
-import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription } from './upstream/coss/ui/empty'
+import Empty from '@lobehub/ui/es/Empty/Empty'
+import DeliveryNotice from '@lobehub/ui/es/Alert/Alert'
 import {
   AlertDialog,
   AlertDialogPopup,
@@ -274,28 +275,23 @@ function ListRow({ actions, active, ...props }) {
     </li>
   )
 }
-// Lobe UI src/Empty/Empty.tsx (MIT), configurable icon / text / action slots with coss Empty.
-function EmptyState({ icon: Icon, title, description, action }) {
-  const titleNode = title && <EmptyTitle>{title}</EmptyTitle>
-  const descriptionNode = description && <EmptyDescription>{description}</EmptyDescription>
-  const actionNode = action && (
-    <Button variant="outline" size="sm" disabled={action.disabled} onClick={action.onClick}>
-      {action.label}
-    </Button>
-  )
+function EmptyState({ icon, title, description, action }) {
   return (
-    <Empty className="st-empty">
-      <EmptyHeader>
-        {Icon && (
-          <EmptyMedia>
-            <Icon aria-hidden size={22} />
-          </EmptyMedia>
-        )}
-        {titleNode}
-        {descriptionNode}
-      </EmptyHeader>
-      {actionNode}
-    </Empty>
+    <Empty
+      className="st-empty"
+      icon={icon}
+      iconSize={22}
+      title={title}
+      description={description}
+      descriptionProps={{ color: 'var(--muted)' }}
+      action={
+        action && (
+          <Button variant="outline" size="sm" disabled={action.disabled} onClick={action.onClick}>
+            {action.label}
+          </Button>
+        )
+      }
+    />
   )
 }
 function NewPassword() {
@@ -794,6 +790,16 @@ function Profile(props) {
             )
           }}
         >
+          {!data.emailEnabled && (
+            <DeliveryNotice
+              role="note"
+              id="st-delivery-status"
+              icon={Mail}
+              type="secondary"
+              variant="soft"
+              title={status}
+            />
+          )}
           <FormKitField
             label="通知邮箱"
             desc={user.email && !changed ? '清空邮箱并保存即可解绑。' : undefined}
@@ -801,6 +807,7 @@ function Profile(props) {
             <Input
               type="email"
               name="email"
+              aria-describedby={!data.emailEnabled ? 'st-delivery-status' : undefined}
               ref={props.emailInput}
               readOnly={!!busy}
               value={email}
@@ -827,9 +834,11 @@ function Profile(props) {
                 busy={!!busy}
                 disabled={!email.trim()}
               />
-              <p role="status" id="st-delivery-status">
-                {status}
-              </p>
+              {data.emailEnabled && (
+                <p role="status" id="st-delivery-status">
+                  {status}
+                </p>
+              )}
             </div>
             <SubmitFooter
               dirty={dirty}

@@ -109,42 +109,65 @@
   padding-block-end: 12px;
 }
 .ph-field {
-  display: flex;
   margin-inline: 16px;
-  gap: 8px;
-  align-items: center;
-  color: var(--muted);
-  background: var(--soft);
-  border: 1px solid transparent;
-  border-radius: 12px;
-  padding-inline: 12px 6px;
-  transition: border-color 0.15s;
 }
-.ph-field:focus-within {
-  border-color: var(--control-line);
+.ph-field > div {
+  width: 100%;
 }
-.ph-search .ph-field input {
-  min-height: 40px;
-  padding-inline: 0;
-  margin: 0;
-  border: 0;
-  background: transparent;
+/* Lobe SearchBar owns the field. Keep the global input ring off its nested
+   text node and use the Lobe focus token on the entire filled control. */
+.ph-field input:focus-visible {
   box-shadow: none;
-  min-width: 0;
-  flex: 1;
   outline: none;
 }
-.ph-clear,
+.ph-field [data-variant='filled']:has(input:focus-visible) {
+  outline: 2px solid var(--lobe-focus-ring-color);
+  outline-offset: 1px;
+}
+.ph-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+  margin: 10px 16px 0;
+}
+.ph-filters button {
+  min-width: 0;
+  font-size: 13px;
+}
+.ph-filters button span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.ph-choice {
+  max-width: min(320px, 90vw);
+  overflow-wrap: anywhere;
+}
+.ph-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  max-height: 96px;
+  overflow: auto;
+}
+.ph-tags button {
+  max-width: 100%;
+}
+.ph-tags button span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ph-group svg {
+  display: inline-block;
+  vertical-align: -1px;
+}
 .ph-empty > span:first-child {
   display: grid;
   place-items: center;
   border-radius: 100%;
   width: 30px;
   height: 30px;
-}
-.ph-clear:hover {
-  color: var(--text);
-  background: var(--line);
 }
 .ph-scroll {
   overflow-y: auto;
@@ -218,6 +241,21 @@
   white-space: nowrap;
 }
 @media (max-width: 600px) {
+  .ph-match > small:not(.ph-group) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .ph-result [data-thread-id]:has(mark) {
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: 2px 8px;
+  }
+  .ph-result [data-thread-id]:has(mark) > small {
+    grid-column: 2;
+  }
   .ph-search .ph-field input,
   .ph-editor input {
     font-size: 16px;
@@ -333,12 +371,9 @@
   .ph-search .ph-scroll {
     max-height: min(42dvh, 320px);
   }
-  .ph-search .ph-field input {
-    min-height: 42px;
+  .ph-filters button {
+    min-height: 38px;
   }
-}
-.ph-field .chat-hotkey {
-  margin-inline-end: 5px;
 }
 
 .ph-edit-field {
@@ -346,7 +381,6 @@
   align-items: center;
   gap: 8px;
 }
-.ph-field [data-slot='input-control'],
 .ph-edit-field [data-slot='input-control'] {
   flex: 1;
   min-width: 0;

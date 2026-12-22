@@ -1,4 +1,4 @@
-/* Layout for assistant-ui's elements and Beautiful UI UserBubble */
+/* Lobe UI ChatItem stable BEM slots. assistant-ui owns the message runtime. */
 .pt-message {
   min-width: 0;
   width: 100%;
@@ -7,14 +7,102 @@
   color: var(--text);
   overflow-wrap: anywhere;
 }
-.pt-question [data-slot='user-bubble'] > div {
-  max-width: min(100%, 36rem);
+
+.pt-message .lobe-chat-item {
+  padding: 0;
+  margin: 0;
+  max-width: 100%;
+}
+.pt-message :is(.lobe-chat-chat-item__body, .lobe-chat-chat-item__content, .lobe-chat-chat-item__message) {
   min-width: 0;
+  overflow: visible;
+}
+.pt-question .lobe-chat-chat-item__title:empty {
+  display: none;
+}
+.pt-question .lobe-chat-chat-item__body {
+  max-width: min(88%, 36rem);
+}
+.pt-question [data-editing] .lobe-chat-chat-item__body {
+  max-width: 100%;
+}
+.pt-question .lobe-chat-chat-item__message {
+  align-self: flex-end;
   color: var(--text);
-  background: color-mix(in srgb, var(--text) 6%, transparent);
-  font-size: 1em;
-  border-radius: 20px;
-  font-weight: 400;
+  background: var(--lobe-color-fill-tertiary, var(--soft));
+  border-color: transparent;
+  padding: 10px 16px;
+  border-radius: 18px;
+  line-height: 1.6;
+}
+.pt-question [data-slot='user-bubble'] {
+  white-space: pre-wrap;
+}
+.pt-question [data-editing] .lobe-chat-chat-item__message {
+  background: var(--chat-main);
+  border-color: var(--line);
+  box-shadow: 0 2px 12px #00000008;
+}
+.pt-answer :is(.lobe-chat-chat-item__body, .lobe-chat-chat-item__content, .lobe-chat-chat-item__message) {
+  width: 100%;
+}
+.pt-answer .lobe-chat-chat-item__body {
+  flex: 1;
+}
+.pt-answer .lobe-chat-chat-item__avatar {
+  margin-block-start: 0;
+}
+.pt-answer .lobe-chat-chat-item__title {
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin-block: 5px 0;
+}
+.pt-working,
+.pt-edit-footer,
+.pt-feedback,
+.pt-versions {
+  display: flex;
+  align-items: center;
+}
+.pt-working {
+  gap: 10px;
+}
+.pt-edit-footer {
+  gap: 8px;
+  margin-block-start: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.pt-edit-footer span,
+.pt-versions {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.pt-edit-footer span {
+  margin-inline-end: auto;
+}
+.pt-edit textarea {
+  font-size: 16px;
+}
+.pt-feedback button,
+.pt-versions button {
+  width: 32px;
+  height: 32px;
+  color: inherit;
+}
+.pt-feedback [aria-pressed='true'] {
+  color: var(--text);
+  background: var(--soft);
+}
+.pt-versions button:is(:disabled, [aria-disabled='true']) {
+  opacity: 0.45;
+}
+.pt-versions {
+  gap: 2px;
+  white-space: nowrap;
 }
 .pt-file {
   display: flex;
@@ -63,36 +151,9 @@
 }
 /*! Horizon AI Template Free, app/page.tsx and src/components/MessageBox.tsx.
  * MIT © 2023 Horizon UI. Full notice in Thread.Horizon.LICENSE. */
-.pt-answer {
-  display: grid;
-  grid-template-columns: var(--chat-item-avatar-size) minmax(0, 1fr);
-  column-gap: 12px;
-  align-items: start;
-}
-.pt-agent {
-  display: contents;
-}
-.pt-agent-mark {
-  grid-row: 1 / span 2;
-  display: flex;
-  flex: none;
-  justify-content: center;
-  align-items: center;
-  border-radius: 50%;
-  width: var(--chat-item-avatar-size);
-  height: var(--chat-item-avatar-size);
-}
 .pt-response {
   min-width: 0;
   width: 100%;
-  grid-column: 2;
-}
-.pt-provider {
-  display: block;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 550;
-  margin: 0 0 4px;
 }
 .pt-answer .pt-message-box {
   width: 100%;
@@ -217,23 +278,14 @@
   inset: 24px 0 34px;
 }
 @media (hover: hover) and (pointer: fine) and (min-width: 769px) {
-  .pt-question[data-placement='right'] {
-    display: flex;
-    flex-direction: row-reverse;
-    align-items: center;
-    gap: 6px;
-  }
-  .pt-question [data-slot='user-bubble'] {
-    display: contents;
-  }
-  .pt-question .pt-actions {
+  .pt-question .pt-actions:not([data-versions]) {
     flex: none;
     margin: 0;
     opacity: 0;
     transition: opacity 0.15s ease;
   }
-  .pt-question:hover .pt-actions,
-  .pt-question:focus-within .pt-actions,
+  .pt-question:hover .pt-actions:not([data-versions]),
+  .pt-question:focus-within .pt-actions:not([data-versions]),
   .pt-question .pt-actions:has([data-popup-open]) {
     opacity: 1;
   }
@@ -253,31 +305,41 @@
   .pt-question .pt-actions {
     margin: 0 -9px 0 0;
   }
-  .pt-question [data-slot='user-bubble'] {
-    padding-left: 2.5rem;
+
+  .pt-feedback button,
+  .pt-versions button {
+    width: 38px;
+    height: 42px;
   }
 }
 @media (max-width: 768px) {
-  .pt-answer {
-    display: flex;
-    flex-direction: column;
-    gap: 10px;
+  .pt-answer .lobe-chat-item {
+    display: block;
+    position: relative;
   }
-  .pt-agent {
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  .pt-answer .lobe-chat-chat-item__avatar {
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 0;
   }
-  .pt-agent-mark {
-    width: 32px;
-    height: 32px;
-  }
-  .pt-agent-mark .bcp-avatar {
-    scale: 0.94;
-  }
-
-  .pt-provider {
+  .pt-answer .lobe-chat-chat-item__title {
+    padding-inline-start: 40px;
+    line-height: 32px;
     margin: 0;
+  }
+  .pt-question .lobe-chat-chat-item__body {
+    max-width: 92%;
+  }
+  .pt-question .lobe-chat-chat-item__message {
+    width: auto;
+    max-width: 100%;
+    padding: 9px 14px;
+  }
+  .pt-question [data-editing] .lobe-chat-chat-item__message {
+    width: 100%;
+  }
+  .pt-question .lobe-chat-chat-item__content {
+    max-width: 100%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -377,6 +439,7 @@
   font-weight: 500;
 }
 .pt-message .pt-source-actions {
+  display: flex;
   flex-shrink: 0;
   align-self: center;
 }
@@ -448,17 +511,8 @@
   }
 }
 
-/* Lobe UI src/chat/ChatItem/components/Title.tsx · MIT. */
-.pt-message .pt-provider {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 13px;
-  color: var(--text);
-  min-width: 0;
-}
-.pt-provider .pt-route {
+.pt-answer .pt-route {
+  margin-block-end: 6px;
   font-size: 12px;
   color: var(--muted);
   font-weight: 400;
@@ -473,11 +527,11 @@
   width: 16px;
   height: 16px;
 }
-.pt-response .pt-actions .pt-sources-toggle {
+.pt-answer .pt-actions .pt-sources-toggle {
   margin-inline-start: 10px;
   position: relative;
 }
-.pt-response .pt-actions .pt-sources-toggle::after {
+.pt-answer .pt-actions .pt-sources-toggle::after {
   content: '';
   position: absolute;
   inset-inline-start: -6px;
@@ -485,23 +539,20 @@
   width: 1px;
   background: var(--line);
 }
-.pt-response .pt-actions .pt-sources-toggle .pt-related {
+.pt-answer .pt-actions .pt-sources-toggle .pt-related {
   display: inline;
 }
 .pt-message .pt-file {
   padding-bottom: 4px;
 }
 @media (max-width: 768px), (pointer: coarse) {
-  .pt-answer {
-    gap: 6px;
-  }
   .pt-more.ctb-menu [data-slot='menu-item'] {
     min-height: 44px;
   }
   .pt-answer .pt-actions {
     margin-top: 1px;
   }
-  .pt-response .pt-actions .pt-sources-toggle {
+  .pt-answer .pt-actions .pt-sources-toggle {
     min-height: 42px;
   }
   .pt-answer .pt-follow {
@@ -517,16 +568,16 @@
   }
 }
 @media (max-width: 355px) {
-  .pt-response .pt-actions .pt-sources-toggle .pt-related {
+  .pt-answer .pt-actions .pt-sources-toggle .pt-related {
     display: none;
   }
-  .pt-response .pt-actions .pt-sources-toggle {
+  .pt-answer .pt-actions .pt-sources-toggle {
     padding-inline: 2px;
   }
-  .pt-response .pt-follow {
+  .pt-answer .pt-follow {
     gap: 4px;
   }
-  .pt-response .pt-follow button {
+  .pt-answer .pt-follow button {
     padding-inline: 8px;
   }
 }

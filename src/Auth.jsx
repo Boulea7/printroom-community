@@ -10,7 +10,15 @@ import { Form } from './upstream/coss/ui/form'
 import { Input } from './upstream/coss/ui/input'
 import { InputGroup, InputGroupAddon, InputGroupInput } from './upstream/coss/ui/input-group'
 import { Label } from './upstream/coss/ui/label'
-import { Select, SelectTrigger, SelectPopup, SelectItem, SelectValue } from './upstream/coss/ui/select'
+import {
+  Select,
+  SelectGroup,
+  SelectGroupLabel,
+  SelectTrigger,
+  SelectPopup,
+  SelectItem,
+  SelectValue,
+} from './upstream/coss/ui/select'
 import { Separator } from './upstream/coss/ui/separator'
 import { Spinner } from './upstream/coss/ui/spinner'
 import { Tooltip, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
@@ -22,6 +30,7 @@ import { defaultCatalog } from './catalog.mjs'
 import {
   ArrowLeft,
   ArrowRight,
+  Boxes,
   ChevronLeft,
   ChevronRight,
   CircleAlert,
@@ -358,8 +367,58 @@ function useKeyboardArea(formNode, invalid) {
   return open
 }
 
-export default function Auth({ api, onLogin, toggleTheme, catalog, destination }) {
-  const toChat = destination === 'chat'
+const entryPoints = [
+  { value: 'home', label: '工作台', icon: LayoutGrid, purpose: '上传模型，选择耗材，跟进打印进度。' },
+  { value: 'chat', label: '对话', icon: MessageCircle, purpose: '向打印助手描述想法，或上传模型继续调整。' },
+  {
+    value: 'workshop',
+    label: '创意工坊',
+    icon: Boxes,
+    purpose: '在创意工坊挑选模型，预览后再设置打印参数。',
+  },
+]
+
+// As in the coss model picker, keep the selected route visible while the form stays mounted.
+function EntryPicker({ current, disabled }) {
+  const Icon = current.icon
+  const choices = entryPoints.includes(current) ? entryPoints : [current, ...entryPoints]
+  return (
+    <Select
+      items={choices}
+      value={current.value}
+      disabled={disabled}
+      onValueChange={(value) => {
+        if (entryPoints.some((item) => item.value === value)) window.location.hash = value
+      }}
+    >
+      <SelectTrigger className="pr-auth-destination" aria-label={'登录后进入' + current.label}>
+        <Icon aria-hidden="true" />
+        <SelectValue />
+      </SelectTrigger>
+      <SelectPopup align="end" alignItemWithTrigger={false} sideOffset={8} className="pr-auth-entries">
+        <SelectGroup>
+          <SelectGroupLabel>登录后进入</SelectGroupLabel>
+          {choices.map(({ value, label, icon: EntryIcon }) => (
+            <SelectItem key={value} value={value} label={label}>
+              <span className="flex items-center gap-2">
+                <EntryIcon aria-hidden="true" />
+                {label}
+              </span>
+            </SelectItem>
+          ))}
+        </SelectGroup>
+      </SelectPopup>
+    </Select>
+  )
+}
+
+export default function Auth({ api, onLogin, toggleTheme, catalog, destination = 'home', destinationLabel }) {
+  const entry = entryPoints.find((item) => item.value === destination) || {
+    value: destination,
+    label: destinationLabel || '原页面',
+    icon: ArrowRight,
+    purpose: '登录后继续前往' + (destinationLabel || '原页面') + '。',
+  }
   const [callback] = useState(() => new URLSearchParams(window.location.search).get('googleError'))
   const [registering, setRegistering] = useState(callback === 'invite' || callback === 'taken')
   const [google, setGoogle] = useState('loading')
@@ -551,15 +610,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
             <img alt="" src="/mark.svg" />
             Printroom
           </span>
-          <a
-            className="pr-auth-destination"
-            href={toChat ? '#home' : '#chat'}
-            aria-label={toChat ? '登录后打开工作台' : '登录后进入对话'}
-            title={toChat ? '切换登录后的去向为工作台' : '切换登录后的去向为对话'}
-          >
-            {toChat ? <LayoutGrid aria-hidden="true" /> : <MessageCircle aria-hidden="true" />}
-            {toChat ? '工作台' : '进入对话'}
-          </a>
+          <EntryPicker current={entry} disabled={!!busy} />
           {toggleTheme && (
             <IconButton
               className="pr-auth-theme"
@@ -595,9 +646,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                   ? google === 'on'
                     ? '先填写邀请码，再用密码或 Google 注册。'
                     : '使用管理员提供的邀请码创建账号。'
-                  : toChat
-                    ? '继续与打印助手对话，或上传模型。'
-                    : '上传模型，选择耗材，跟进打印进度。'}
+                  : entry.purpose}
               </p>
             </div>
 
@@ -631,6 +680,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                         required
                         autoComplete="off"
                         autoCapitalize="none"
+                        autoCorrect="off"
                         spellCheck={false}
                         maxLength={128}
                         placeholder="粘贴邀请码"
@@ -654,6 +704,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination }
                       defaultValue={restored.username}
                       autoComplete="username"
                       autoCapitalize="none"
+                      autoCorrect="off"
                       spellCheck={false}
                       maxLength={32}
                       placeholder={registering ? '设置用户名' : '输入用户名'}

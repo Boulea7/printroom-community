@@ -1,6 +1,12 @@
 # Printroom CLI 与本地 Agent
 
-在可信设备安装 Node.js 22.18 或更高版本。在网站用邀请码注册账号，登录后下载 `/api/downloads/printroom.tgz`。站点样例为占位域名，请替换成实际地址。
+**从 GitHub Releases 下载。** 在本项目公开仓库的同一个版本下，把 `printroom.tgz`、`printroom-mcp.tgz`、`printroom-skill.zip` 和 `SHA256SUMS` 下载到同一空白临时目录，保留原文件名。进入该目录运行以下命令，核对三个包均显示 `OK` 后再安装或解压。校验失败时先检查版本和文件是否完整。
+
+```sh
+shasum -a 256 -c SHA256SUMS
+```
+
+**安装 CLI。** 在可信设备安装 Node.js 22.18 或更高版本。在网站用邀请码注册账号。若未从 GitHub 下载，也可登录后下载 `/api/downloads/printroom.tgz`。站点样例为占位域名，请替换成实际地址。
 
 ```sh
 npm install -g ./printroom.tgz

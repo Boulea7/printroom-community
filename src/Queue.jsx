@@ -1,3 +1,5 @@
+import Statistic from '@lobehub/ui/es/Statistic/Statistic'
+import QueueBadge from '@lobehub/ui/es/Badge/Badge'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { writeClipboard } from './upstream/arc/use-copy-feedback'
 import { Button } from './upstream/coss/ui/button'
@@ -154,18 +156,7 @@ function when(j, online) {
       : '等待估算'
 }
 
-// Lobe UI src/Statistic/Statistic.tsx · MIT. Keep explicit unknown values separate from zero.
-function Statistic({ title, value, formatter, suffix }) {
-  return (
-    <div className="pq-metric">
-      {title != null && <span>{title}</span>}
-      <div className="pq-stat-value">
-        <span>{formatter ? formatter(value) : value}</span>
-        {suffix != null && <span className="pq-stat-affix">{suffix}</span>}
-      </div>
-    </div>
-  )
-}
+const queueStatisticSlots = { title: 'pq-stat-title', value: 'pq-stat-value' }
 
 function waitStatistic(value) {
   if (!Number.isFinite(value) || value < 0) return '待估算'
@@ -185,32 +176,6 @@ function waitStatistic(value) {
         </>
       )}
     </>
-  )
-}
-
-// Lobe UI src/Badge/Badge.tsx · MIT. Standalone count and status branches.
-const statusColor = {
-  default: 'var(--muted)',
-  processing: 'var(--green)',
-  success: 'var(--green)',
-  warning: 'var(--orange)',
-  error: 'var(--red)',
-}
-function QueueBadge({ status = 'default', text, count, overflowCount = 99 }) {
-  if (text != null) {
-    const dotColor = statusColor[status]
-    return (
-      <span className="pq-status" data-status={status}>
-        <span className="pq-status-dot" aria-hidden="true" style={{ '--lobe-badge-color': dotColor }} />
-        <span>{text}</span>
-      </span>
-    )
-  }
-  if (!count) return null
-  return (
-    <span className="pq-count" data-size="small" title={String(count)}>
-      {count > overflowCount ? overflowCount + '+' : count}
-    </span>
   )
 }
 
@@ -302,6 +267,8 @@ function Overview({ printer = {}, deviceInfo, active, waiting, line = [], waitMi
         </div>
       </div>
       <Statistic
+        className="pq-metric"
+        classNames={queueStatisticSlots}
         title={
           <>
             <Timer aria-hidden />
@@ -312,6 +279,8 @@ function Overview({ printer = {}, deviceInfo, active, waiting, line = [], waitMi
         suffix="项"
       />
       <Statistic
+        className="pq-metric"
+        classNames={queueStatisticSlots}
         title={
           <>
             <Clock3 aria-hidden />
@@ -1348,7 +1317,12 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                   <Icon />
                   {name}
                   {['held', 'delivery'].includes(key) && pools[key].length > 0 && (
-                    <QueueBadge count={pools[key].length} />
+                    <QueueBadge
+                      className="pq-count"
+                      size="small"
+                      title={String(pools[key].length)}
+                      count={pools[key].length}
+                    />
                   )}
                 </SegmentedControlItem>
               ))}
@@ -1501,6 +1475,7 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                       </span>
                     </div>
                     <QueueBadge
+                      className="pq-status"
                       status={
                         j.status === 'failed'
                           ? 'error'

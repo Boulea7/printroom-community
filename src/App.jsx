@@ -11,16 +11,19 @@ import {
 } from 'react'
 import { CircleAlert, RefreshCw, X } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
+import { useMediaQuery } from './upstream/coss/hooks/use-media-query'
 import { ToastProvider, toastManager } from './upstream/coss/ui/toast'
 import { Spinner } from './upstream/affect/spinner'
 import { defaultCatalog } from './catalog.mjs'
 import { clearChatSession } from './chat-history.mjs'
 import { api as request } from './api.mjs'
 
+const LobeRoot = lazy(() => import('./ui/LobeRoot'))
 const RoomShell = lazy(() => import('./RoomShell'))
 const Auth = lazy(() => import('./Auth'))
 const pages = {
   home: [lazy(() => import('./Home')), '工作台'],
+  workshop: [lazy(() => import('./Workshop')), '创意工坊'],
   models: [lazy(() => import('./ui/ModelLibrary')), '模型库'],
   queue: [lazy(() => import('./Queue')), '打印队列'],
   materials: [lazy(() => import('./Materials')), '耗材库'],
@@ -82,7 +85,7 @@ function useTheme() {
   const [theme, setTheme] = useState(() => preference() || (systemTheme.matches ? 'dark' : 'light'))
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = theme
-    document.querySelector('meta[name=theme-color]').content = theme === 'dark' ? '#212121' : '#ffffff'
+    document.querySelector('meta[name=theme-color]').content = theme === 'dark' ? '#0e0e0e' : '#ffffff'
   }, [theme])
   useEffect(() => {
     const sync = () => setTheme(preference() || (systemTheme.matches ? 'dark' : 'light'))
@@ -151,7 +154,8 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
   const current = useRef()
   const main = useRef()
   const modelCache = useRef({ models: [], syncedAt: 0 })
-  const scope = page === 'queue' ? 'queue' : ['chat', 'submit', 'models'].includes(page) ? 'models' : 'active'
+  const scope =
+    page === 'queue' ? 'queue' : ['chat', 'submit', 'models', 'workshop'].includes(page) ? 'models' : 'active'
   const navigate = useCallback((id) => {
     if (Object.hasOwn(pages, id)) location.hash = id
   }, [])
@@ -344,13 +348,16 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
 
 function Login({ catalog, onLogin, toggleTheme }) {
   const destination = useSyncExternalStore(subscribeRoute, path)
+  const destinationLabel = pages[destination]?.[1] ?? pages.home[1]
   useLayoutEffect(() => {
-    document.title = destination === 'chat' ? '登录后进入对话 · Printroom' : 'Printroom · 共享打印'
-  }, [destination])
+    document.title =
+      destination === 'home' ? 'Printroom · 共享打印' : '登录后进入' + destinationLabel + ' · Printroom'
+  }, [destination, destinationLabel])
   return (
     <Auth
       catalog={catalog}
       destination={destination}
+      destinationLabel={destinationLabel}
       api={authRequest}
       onLogin={onLogin}
       toggleTheme={toggleTheme}
@@ -361,6 +368,7 @@ function Login({ catalog, onLogin, toggleTheme }) {
 export default function App() {
   useEffect(() => installGlobalFocusRing(), [])
   const theme = useTheme()
+  const mobile = useMediaQuery('max-md')
   const [catalog, setCatalog] = useState(defaultCatalog)
   const [session, setSession] = useState(undefined)
   const [problem, setProblem] = useState('')
@@ -434,14 +442,20 @@ export default function App() {
         ) : session === undefined ? (
           <Loading />
         ) : session ? (
-          <ToastProvider key={session.historyId || session.id} position="bottom-center" limit={3}>
-            <Workspace
-              catalog={catalog}
-              session={session}
-              onLogout={onLogout}
-              replaceSession={replaceSession}
-              {...theme}
-            />
+          <ToastProvider
+            key={session.historyId || session.id}
+            position={mobile ? 'top-center' : 'bottom-center'}
+            limit={3}
+          >
+            <LobeRoot>
+              <Workspace
+                catalog={catalog}
+                session={session}
+                onLogout={onLogout}
+                replaceSession={replaceSession}
+                {...theme}
+              />
+            </LobeRoot>
           </ToastProvider>
         ) : (
           <Login catalog={catalog} onLogin={onLogin} toggleTheme={theme.toggleTheme} />

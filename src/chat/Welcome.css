@@ -1,0 +1,191 @@
+/* Dashboard geometry around Lobe UI's Flexbox, List and chat input. */
+.prc-main .pw-home {
+  --pw-edge: clamp(20px, 2.5vw, 40px);
+  width: min(1050px, 100% - 2 * var(--pw-edge));
+  flex: none;
+  flex-direction: column;
+  align-self: center;
+  container-type: inline-size;
+  padding-block: 12px max(32px, env(safe-area-inset-bottom));
+}
+.prc-chat[data-empty='true'] .pw-home .prc-dock {
+  margin: 0;
+  width: 100%;
+  padding: 0;
+  z-index: 1;
+}
+.pw-home .prc-note {
+  font-size: 12px;
+  padding: 8px 0 0;
+  text-align: start;
+}
+.pw-home :is(h1, h2) {
+  margin: 0;
+  white-space: nowrap;
+}
+.pw-home .pw-hello {
+  position: relative;
+  min-height: 142px;
+  isolation: isolate;
+}
+.pw-home .pw-name {
+  gap: 26px;
+  padding-bottom: 26px;
+  flex-direction: column;
+}
+.pw-home h1 {
+  font-size: 23px;
+  line-height: 1.4;
+  letter-spacing: -0.025em;
+}
+.pw-home .pw-friend {
+  position: absolute;
+  inset-inline-end: 28px;
+  bottom: 0;
+  gap: 30px;
+  pointer-events: none;
+}
+.pw-home .pw-portrait {
+  display: block;
+  width: clamp(92px, 29cqw, 148px);
+  height: auto;
+  flex: none;
+}
+.pw-home .pw-speech {
+  transform: translateY(14px);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  padding: 8px 14px;
+  border-radius: 14px;
+  color: var(--muted);
+  line-height: 1.5;
+}
+.pw-home .pw-brief,
+.pw-home .pw-topics {
+  color: var(--muted);
+  flex-direction: column;
+}
+.pw-home .pw-brief {
+  margin-top: 9px;
+}
+.pw-home .pw-brief > button {
+  text-align: start;
+  color: var(--muted);
+  align-self: flex-start;
+  white-space: normal;
+  height: auto;
+  min-height: 26px;
+  line-height: 1.6;
+  font-size: 13px;
+}
+.pw-home .pw-brief > button:hover {
+  color: var(--text);
+}
+.pw-home .pw-topics {
+  margin-top: 24px;
+}
+.pw-home .pw-topics ul {
+  margin: 0 -10px;
+  padding: 0;
+  width: auto;
+}
+.pw-home .pw-item {
+  align-items: flex-start;
+  padding: 10px;
+  gap: 12px;
+  border-radius: 10px;
+  min-height: 66px;
+  text-align: start;
+}
+.pw-home :is(.pw-title, .pw-description) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  line-height: 1.5;
+}
+.pw-home .pw-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--text);
+}
+.pw-home .pw-description,
+.pw-home .pw-extra {
+  color: var(--muted);
+  font-size: 13px;
+}
+.pw-home .pw-leading {
+  display: inline-flex;
+  justify-content: center;
+  min-width: 24px;
+  padding-top: 1px;
+}
+.pw-leading img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.pw-symbol {
+  color: var(--muted);
+}
+.pw-symbol-0 {
+  color: #e56423;
+}
+.pw-symbol-2 {
+  color: #399675;
+}
+.pw-symbol-3 {
+  color: #6789df;
+}
+@container (max-width: 680px) {
+  .pw-home .pw-speech {
+    display: none;
+  }
+  .pw-home .pw-friend {
+    inset-inline-end: 12px;
+  }
+}
+@media (max-width: 768px) {
+  .prc-main .pw-home {
+    --pw-edge: 16px;
+    padding-top: 8px;
+  }
+  .pw-home .pw-portrait {
+    max-width: 110px;
+  }
+  .pw-home .pw-hello {
+    min-height: 102px;
+  }
+  .pw-home .pw-name {
+    gap: 14px;
+    padding-bottom: 18px;
+  }
+  .pw-home h1 {
+    font-size: 20px;
+  }
+  .pw-home .pw-topics {
+    margin-top: 18px;
+  }
+  .pw-home .pw-extra {
+    font-size: 12px;
+  }
+  .pw-home .pw-item {
+    gap: 9px;
+  }
+  .pw-home .pw-brief > button {
+    min-height: 36px;
+  }
+  .pw-home .pw-brief {
+    gap: 0;
+  }
+}
+@container (max-width: 330px) {
+  .pw-home .pw-friend {
+    inset-inline-end: 2px;
+  }
+  .pw-home h1 {
+    font-size: 18px;
+  }
+}
+.prc-chat[data-keyboard] .pw-home .pw-hello {
+  display: none;
+}

@@ -4,7 +4,7 @@
  * replace demo sources. assistant-ui handles navigation, coss handles focus.
  */
 import { lazy, Suspense, useState, useCallback, useMemo } from 'react'
-import { ChevronRight, Eye } from 'lucide-react'
+import { ChevronRight, Eye, Plus } from 'lucide-react'
 import { Menu } from '@base-ui/react/menu'
 import { formatFileSize } from '../upstream/arc/file-dropzone'
 import { Button } from '../upstream/coss/ui/button'
@@ -61,31 +61,8 @@ export function AttachmentTrigger({ disabled, uploading }) {
       className="pc2-btn pc2-plus flex shrink-0 items-center justify-center rounded-full transition-colors duration-150 active:scale-[0.94]"
       disabled={disabled}
     >
-      {uploading ? (
-        <Spinner />
-      ) : (
-        <Icon size={16} strokeWidth={2}>
-          <path d="M6 9l6 6 6-6" />
-        </Icon>
-      )}
+      {uploading ? <Spinner /> : <Plus aria-hidden="true" />}
     </Menu.Trigger>
-  )
-}
-
-export function UploadButton({ disabled, onClick }) {
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      className="pc2-upload flex shrink-0 items-center gap-1 rounded-full font-medium transition-colors duration-150"
-      onClick={onClick}
-      disabled={disabled}
-    >
-      <Icon size={16}>
-        <path d="m21.4 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />
-      </Icon>
-      上传文件
-    </Button>
   )
 }
 
@@ -245,7 +222,8 @@ export function useAttachmentPreview(chat) {
             <AlertDialogHeader>
               <AlertDialogTitle>换用模型库中的文件？</AlertDialogTitle>
               <AlertDialogDescription className="break-all">
-                每次只能使用一个模型。选择「{replacement.name}」后，「{chat.file.name}」将从草稿移除，不会上传。
+                每次只能使用一个模型。选择「{replacement.name}」后，「
+                {chat.file.name}」将从草稿移除，不会上传。
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -300,7 +278,7 @@ export function FileTypeIcon({ name = '', size = 32 }) {
   const iconColor = FORMAT_COLORS.get(filetype) || '#737786'
   return (
     <svg
-      className="lobe-file-type-icon"
+      className="pr-attachment-file-type-icon"
       height={size}
       width={size}
       style={{ width: size, height: size }}
@@ -328,7 +306,11 @@ export function FileTypeIcon({ name = '', size = 32 }) {
 
 // Lobe UI src/ActionIcon/ActionIcon.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
 // coss tooltip/button host keeps the tooltip and keyboard accessible name in sync.
-const buttonVariant = { borderless: 'ghost', filled: 'secondary', outlined: 'outline' }
+const buttonVariant = {
+  borderless: 'ghost',
+  filled: 'secondary',
+  outlined: 'outline',
+}
 export function ActionIcon({
   active,
   className = '',
@@ -349,7 +331,7 @@ export function ActionIcon({
       aria-label={popupTriggerLabel}
       disabled={disabled || loading}
       type="button"
-      className={'lobe-action-icon ' + className}
+      className={'pr-attachment-action-icon ' + className}
       data-active={active || undefined}
       data-size={size}
       variant={buttonVariant[variant]}
@@ -378,7 +360,7 @@ export function ActionIconGroup({
   )
   return (
     <div
-      className={'lobe-action-icon-group inline-flex items-center ' + className}
+      className={'pr-attachment-action-icon-group inline-flex items-center ' + className}
       data-variant={variant}
       data-horizontal={horizontal}
       {...rest}
@@ -394,7 +376,11 @@ export function ActionIconGroup({
             title={label}
             side={tooltipPlacement}
             onClick={(event) => {
-              onActionClick?.({ domEvent: event, key: String(key), keyPath: [String(key)] })
+              onActionClick?.({
+                domEvent: event,
+                key: String(key),
+                keyPath: [String(key)],
+              })
               onClick?.(event)
             }}
             {...actionIconProps}

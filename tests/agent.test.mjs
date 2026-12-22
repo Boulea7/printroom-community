@@ -980,3 +980,139 @@ test('Optional Codex channel pin rejects stale CLI and API selections before sen
   assert.equal(apiCalls, 2)
   assert.equal(cli.calls.length, 2)
 })
+
+const streamHeaders = { accept: 'application/x-ndjson' }
+const cliAsk = { message: '建议一款耗材', provider: 'codex', codexMode: 'cli' }
+const streamAsk = (app, payload, headers = {}) =>
+  app.inject({ method: 'POST', url: '/api/chat', headers: { ...streamHeaders, ...headers }, payload })
+const frames = (response) => response.body.trimEnd().split('\n').map(JSON.parse)
+
+test('Opt-in chat preserves JSON preflight and emits only real stages and the validated JSON result', async (t) => {
+  const cli = mockCli()
+  const { app, post } = await setup(t, cli)
+  for (const [payload, headers, status] of [
+    [cliAsk, { anonymous: 'yes' }, 401],
+    [{ ...cliAsk, codexMode: 'api' }, {}, 409],
+    [{ ...cliAsk, message: '' }, {}, 400],
+    [{ ...cliAsk, modelId: 'other' }, {}, 404],
+    [{ ...cliAsk, message: '查询打印成本' }, {}, 200],
+    [{ ...cliAsk, message: '排队多久？' }, {}, 200],
+  ]) {
+    const response = await streamAsk(app, payload, headers)
+    assert.equal(response.statusCode, status)
+    assert.match(response.headers['content-type'], /^application\/json/)
+  }
+  assert.equal(cli.calls.length, 0)
+  const render = cli.agentCli.codexExec
+  cli.agentCli.codexExec = async (...args) => ({ ...(await render(...args)), kind: 'edit', scale: 1.5 })
+  const payload = { ...cliAsk, message: '把这个模型缩放到 150%', modelId: 'm1' }
+  const result = (await post(payload.message, payload)).json()
+  const response = await streamAsk(app, payload)
+  assert.match(response.headers['content-type'], /^application\/x-ndjson/)
+  assert.match(response.headers['cache-control'], /no-store/)
+  assert.doesNotMatch(response.body, /private-|PRINTROOM_/)
+  assert.deepEqual(frames(response), [
+    ...['planning', 'validating', 'modeling', 'saving'].map((stage) => ({ type: 'stage', stage })),
+    { type: 'result', result },
+  ])
+  assert.equal(cli.calls.length, 2)
+})
+
+test('Stream errors are terminal and never contain raw diagnostics or invalid model output', async (t) => {
+  const cli = mockCli()
+  const { app, ctx } = await setup(t, cli)
+  cli.agentCli.codexExec = async () => ({ reply: 'private-unvalidated' })
+  const invalid = await streamAsk(app, cliAsk)
+  assert.deepEqual(
+    frames(invalid).map((frame) => frame.stage || frame.type),
+    ['planning', 'validating', 'error'],
+  )
+  assert.equal(frames(invalid).at(-1).status, 503)
+  assert.doesNotMatch(invalid.body, /private-/)
+  cli.agentCli.codexExec = async () => {
+    throw Object.assign(Error('private-log'), { code: 'AUTH' })
+  }
+  const failure = await streamAsk(app, cliAsk)
+  assert.match(frames(failure).at(-1).error, /登录/)
+  assert.doesNotMatch(failure.body, /private-/)
+  ctx.transform = async () => {
+    throw Object.assign(Error('private-path'), { statusCode: 422 })
+  }
+  const geometry = await streamAsk(app, { message: '生成 90x45x30 的收纳盒，壁厚2' })
+  assert.deepEqual(
+    frames(geometry).map((frame) => frame.stage || frame.type),
+    ['modeling', 'error'],
+  )
+  assert.equal(frames(geometry).at(-1).status, 422)
+  assert.doesNotMatch(geometry.body, /private-/)
+})
+
+async function readFirstStageAndCancel(app, payload, stage) {
+  const origin = await app.listen({ port: 0, host: '127.0.0.1' })
+  const response = await fetch(origin + '/api/chat', {
+    method: 'POST',
+    headers: { ...streamHeaders, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(3000),
+  })
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+  let text = ''
+  while (!text.includes('\n')) {
+    const { value, done } = await reader.read()
+    assert.equal(done, false)
+    text += value
+  }
+  assert.deepEqual(JSON.parse(text), { type: 'stage', stage })
+  await reader.cancel()
+}
+
+for (const mode of ['cli', 'api']) {
+  test(
+    'Chat disconnect cancels ' + mode + ' before completion and releases the user slot',
+    { timeout: 6000 },
+    async (t) => {
+      const cli = mockCli({ PRINTROOM_OPENAI_API_KEY: 'test-only' })
+      if (mode === 'api') cli.actor.role = 'member'
+      const cancelled = Promise.withResolvers()
+      let calls = 0
+      function wait(signal) {
+        calls++
+        return new Promise((_, reject) => {
+          signal.addEventListener(
+            'abort',
+            () => {
+              reject(signal.reason)
+              cancelled.resolve()
+            },
+            { once: true },
+          )
+        })
+      }
+      cli.agentCli.codexExec = (_, __, ___, signal) => wait(signal)
+      const { app, post } = await setup(t, { ...cli, agentFetch: (_, options) => wait(options.signal) })
+      await readFirstStageAndCancel(app, { ...cliAsk, codexMode: mode }, 'planning')
+      await cancelled.promise
+      await new Promise((resolve) => setImmediate(resolve))
+      assert.equal((await post('推荐耗材')).statusCode, 200)
+      assert.equal(calls, 1)
+    },
+  )
+}
+
+test('Disconnect during geometry prevents a subsequent draft save', { timeout: 6000 }, async (t) => {
+  const { app, ctx, post } = await setup(t)
+  const closed = Promise.withResolvers()
+  const finish = Promise.withResolvers()
+  let saves = 0
+  app.server.once('request', (_, res) => res.once('close', closed.resolve))
+  ctx.transform = async () => finish.promise
+  ctx.saveModel = async () => {
+    saves++
+  }
+  await readFirstStageAndCancel(app, { message: '生成 90x45x30 的收纳盒，壁厚2' }, 'modeling')
+  await closed.promise
+  finish.resolve({ filename: 'test.stl', buffer: Buffer.alloc(1) })
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(saves, 0)
+  assert.equal((await post('推荐耗材')).statusCode, 200)
+})

@@ -14,14 +14,15 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { filaments, filamentTiers } from './filaments.mjs'
-import { SegmentedControl } from './ui/SegmentedControl'
+import Segmented from '@lobehub/ui/es/Segmented/Segmented'
+import Empty from '@lobehub/ui/es/Empty/Empty'
 import { Button } from './upstream/beautiful/raw/components/atoms/Button'
 import { EntityChip } from './upstream/beautiful/raw/components/atoms/EntityChip'
 import { EmptyState } from './upstream/affect/empty-state'
 import { StatusDot } from './upstream/arc/status-dot'
 import { Button as FormButton } from './upstream/coss/ui/button'
 import { Tooltip, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
-import { IconButton } from './upstream/affect/icon-button'
+import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import { ValuePill } from './upstream/beautiful/raw/components/atoms/ValuePill'
 import { FilterMenu } from './guides/FilterMenu'
 import { Badge } from './upstream/coss/ui/badge'
@@ -322,7 +323,13 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
                       !materials.some(
                         (m) => m.id === editor.slots[n] && m.available && m.diameter === diameters[n - 1],
                       )
-                        ? [{ value: editor.slots[n], label: '库存已变，请重选', disabled: true }]
+                        ? [
+                            {
+                              value: editor.slots[n],
+                              label: '库存已变，请重选',
+                              disabled: true,
+                            },
+                          ]
                         : []),
                       ...materials
                         .filter((m) => m.available && m.diameter === diameters[n - 1])
@@ -331,7 +338,12 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
                           label: itemLabel(m) + ' · ' + grams(m.grams) + (m.verified ? '' : '（待核）'),
                         })),
                     ]}
-                    onChange={(value) => setEditor({ ...editor, slots: { ...editor.slots, [n]: value } })}
+                    onChange={(value) =>
+                      setEditor({
+                        ...editor,
+                        slots: { ...editor.slots, [n]: value },
+                      })
+                    }
                   />
                 </label>
               ))}
@@ -621,7 +633,10 @@ function InventoryManager({ api, notify, refresh, data }) {
             pack: '带盘',
           }
         : { name: '', category: '', count: 1 }
-    setDraft({ kind, item: item ?? { ...blank, active: true, verified: false } })
+    setDraft({
+      kind,
+      item: item ?? { ...blank, active: true, verified: false },
+    })
   }
   async function submit(e) {
     e.preventDefault()
@@ -629,7 +644,10 @@ function InventoryManager({ api, notify, refresh, data }) {
     setBusy(true)
     setError('')
     try {
-      const updated = await api('/api/admin/inventory', { method: 'POST', body: draft })
+      const updated = await api('/api/admin/inventory', {
+        method: 'POST',
+        body: draft,
+      })
       setCatalog(updated)
       setDraft(null)
       notify('库存已保存')
@@ -648,7 +666,10 @@ function InventoryManager({ api, notify, refresh, data }) {
         const numeric = ['diameter', 'grams', 'rolls', 'count'].includes(key)
         setDraft({
           ...draft,
-          item: { ...draft.item, [key]: numeric && value !== '' ? Number(value) : value },
+          item: {
+            ...draft.item,
+            [key]: numeric && value !== '' ? Number(value) : value,
+          },
         })
       },
     }
@@ -797,9 +818,17 @@ function InventoryManager({ api, notify, refresh, data }) {
                       线径（mm）
                       <Choice
                         label="线径（mm）"
-                        items={[1.75, 2.85].map((value) => ({ value, label: String(value) }))}
+                        items={[1.75, 2.85].map((value) => ({
+                          value,
+                          label: String(value),
+                        }))}
                         value={draft.item.diameter}
-                        onChange={(value) => setDraft({ ...draft, item: { ...draft.item, diameter: value } })}
+                        onChange={(value) =>
+                          setDraft({
+                            ...draft,
+                            item: { ...draft.item, diameter: value },
+                          })
+                        }
                       />
                     </label>
                     <label className="field">
@@ -811,7 +840,12 @@ function InventoryManager({ api, notify, refresh, data }) {
                           label: value,
                         }))}
                         value={draft.item.pack}
-                        onChange={(value) => setDraft({ ...draft, item: { ...draft.item, pack: value } })}
+                        onChange={(value) =>
+                          setDraft({
+                            ...draft,
+                            item: { ...draft.item, pack: value },
+                          })
+                        }
                       />
                     </label>
                     <label className="field">
@@ -841,7 +875,12 @@ function InventoryManager({ api, notify, refresh, data }) {
                       { label: '已核对', value: true },
                     ]}
                     value={draft.item.verified}
-                    onChange={(value) => setDraft({ ...draft, item: { ...draft.item, verified: value } })}
+                    onChange={(value) =>
+                      setDraft({
+                        ...draft,
+                        item: { ...draft.item, verified: value },
+                      })
+                    }
                   />
                 </label>
                 <label className="field">
@@ -853,7 +892,12 @@ function InventoryManager({ api, notify, refresh, data }) {
                       { label: '停用', value: false },
                     ]}
                     value={draft.item.active}
-                    onChange={(value) => setDraft({ ...draft, item: { ...draft.item, active: value } })}
+                    onChange={(value) =>
+                      setDraft({
+                        ...draft,
+                        item: { ...draft.item, active: value },
+                      })
+                    }
                   />
                 </label>
               </div>
@@ -888,9 +932,16 @@ function InventoryManager({ api, notify, refresh, data }) {
 // IDs are the inventory labels in both the popover and its removable summary.
 const groups = [
   { id: 'verification', label: '实物', options: ['已核对', '待核对'] },
-  { id: 'pack', label: '包装', options: ['带盘', '补充装', '混合包装', '待核盘'] },
+  {
+    id: 'pack',
+    label: '包装',
+    options: ['带盘', '补充装', '混合包装', '待核盘'],
+  },
   { id: 'diameter', label: '线径', options: ['1.75 mm', '2.85 mm'] },
-].map((g) => ({ ...g, options: g.options.map((label) => ({ id: label, label })) }))
+].map((g) => ({
+  ...g,
+  options: g.options.map((label) => ({ id: label, label })),
+}))
 
 function fitsFacets(m, facets) {
   const values = {
@@ -977,7 +1028,11 @@ export default function Materials(props) {
   const chips = groups.flatMap((g) =>
     (facets[g.id] || []).map((label) => ({
       label,
-      remove: () => setFacets((prev) => ({ ...prev, [g.id]: prev[g.id].filter((v) => v !== label) })),
+      remove: () =>
+        setFacets((prev) => ({
+          ...prev,
+          [g.id]: prev[g.id].filter((v) => v !== label),
+        })),
     })),
   )
   if (type) chips.unshift({ label: type, remove: () => setType('') })
@@ -1030,7 +1085,14 @@ export default function Materials(props) {
     setInitial((prev) => ({
       ...prev,
       chatDraft: { text },
-      ...(items.length ? { settings: { ...prev?.settings, materialIds: items.map((m) => m.id) } } : {}),
+      ...(items.length
+        ? {
+            settings: {
+              ...prev?.settings,
+              materialIds: items.map((m) => m.id),
+            },
+          }
+        : {}),
     }))
     navigate('chat')
   }
@@ -1039,7 +1101,10 @@ export default function Materials(props) {
     setInitial({
       ...initial,
       draft: { ...initial?.draft, durationMin: '' },
-      settings: { ...initial?.settings, materialIds: selected.map((m) => m.id) },
+      settings: {
+        ...initial?.settings,
+        materialIds: selected.map((m) => m.id),
+      },
     })
     navigate('submit')
   }
@@ -1072,19 +1137,24 @@ export default function Materials(props) {
         </div>
         <div className="mat-header-actions">
           {props.user?.role === 'admin' && data.inventoryMode === 'local' && <InventoryManager {...props} />}
-          <IconButton
-            label="刷新库存"
+          <ActionIcon
+            title="刷新库存"
+            aria-label="刷新库存"
+            size={{ size: 18, blockSize: 40 }}
             disabled={busy}
             aria-busy={busy}
             onClick={reload}
-            icon={<RefreshCw className={busy ? 'mat-spin' : ''} />}
+            icon={RefreshCw}
+            spin={busy}
           />
         </div>
       </div>
       <Slots key={device.id} {...props} select={select} selected={selected} />
       <div className="mat-between mat-sources">
-        <SegmentedControl
+        <Segmented
           label="按装载状态筛选"
+          className="mat-source-switch"
+          size="large"
           value={source}
           options={['全库存', '实机上盘', '手动登记', '已选']}
           onChange={(next) => {
@@ -1130,7 +1200,10 @@ export default function Materials(props) {
         </ToggleGroup>
         <div className="mat-search-wrap">
           <SearchField
-            labels={{ ariaLabel: '搜索耗材', placeholder: '搜索颜色、品牌或线径' }}
+            labels={{
+              ariaLabel: '搜索耗材',
+              placeholder: '搜索颜色、品牌或线径',
+            }}
             query={query}
             setQuery={setQuery}
             onSearch={() => grid.current?.querySelector('button:not(:disabled)')?.focus()}
@@ -1252,10 +1325,12 @@ export default function Materials(props) {
         })}
       </div>
       {!shown.length && (
-        <EmptyState
+        <Empty
           aria-label="库存结果"
           role="status"
-          icon={<PackageOpen />}
+          variant="dashed"
+          actionProps={{ className: 'mat-empty-actions' }}
+          icon={PackageOpen}
           title={
             !connected
               ? '库存连接已中断'
@@ -1269,7 +1344,7 @@ export default function Materials(props) {
                       ? '还没选择颜色'
                       : '没有匹配的耗材'
           }
-          text={
+          description={
             !connected
               ? '请联系机主核对账本连接。原登记保持不变。'
               : !materials.length
@@ -1377,8 +1452,14 @@ export default function Materials(props) {
               onAction={askPalette}
               actions={[
                 selected.length > 1
-                  ? { id: '问搭配', action: '请对比这些材料的用途和搭配注意事项。' }
-                  : { id: '问用途', action: '请介绍这款材料的用途、进料要求和打印注意事项。' },
+                  ? {
+                      id: '问搭配',
+                      action: '请对比这些材料的用途和搭配注意事项。',
+                    }
+                  : {
+                      id: '问用途',
+                      action: '请介绍这款材料的用途、进料要求和打印注意事项。',
+                    },
               ]}
             />
             <Button variant="primary" className="btn primary" onClick={submit}>

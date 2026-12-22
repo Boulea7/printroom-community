@@ -4,16 +4,21 @@
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ComposerPrimitive as C, useAui, WebSpeechDictationAdapter } from '@assistant-ui/react'
+import ChatInputAreaInner from '@lobehub/ui/es/chat/ChatInputArea/components/ChatInputAreaInner'
+import ChatInputActionBar from '@lobehub/ui/es/chat/ChatInputArea/components/ChatInputActionBar'
+import LobeButton from '@lobehub/ui/es/Button/Button'
+import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
+import { AssistantMenu } from './Toolbar'
 import { Menu } from '@base-ui/react/menu'
 import { Popover } from '@base-ui/react/popover'
 import {
-  ArrowUp,
+  SendHorizontal,
+  Store,
   Box,
   Check,
   ChevronRight,
-  AtSign,
-  ArrowBigUp,
-  CornerDownLeft,
+  Infinity as AgentIcon,
+  ChevronDown,
   Mic,
   Paperclip,
   Files,
@@ -27,11 +32,9 @@ import { Button } from '../upstream/coss/ui/button'
 import { Input } from '../upstream/coss/ui/input'
 import {
   AttachmentChip,
-  ActionIconGroup,
   FileTypeIcon,
   UploadInput,
   AttachmentTrigger,
-  UploadButton,
   parseToken,
   summary,
   useAttachmentPreview,
@@ -49,6 +52,43 @@ function matchSlash(text, char, cursor) {
     ? { query: token.query, offset: 0, endOffset: cursor }
     : null
 }
+// Keep assistant-ui's listbox inside the visible chat pane, including when
+// the on-screen keyboard changes the viewport without resizing the page.
+function positionCommands(menu) {
+  if (!menu) return
+  const form = menu.closest('.pc2-form')
+  const pane = menu.closest('.prc-main')
+  if (!form || !pane) return
+  const viewport = window.visualViewport
+  const update = () => {
+    const bounds = pane.getBoundingClientRect()
+    const anchor = form.getBoundingClientRect()
+    const top = viewport?.offsetTop ?? 0
+    const bottom = top + (viewport?.height ?? window.innerHeight)
+    // Leave 9px each for the anchor gap and the edge of the pane.
+    const above = anchor.top - Math.max(top, bounds.top) - 18
+    const below = Math.min(bottom, bounds.bottom) - anchor.bottom - 18
+    const welcome = !!form.closest('[data-welcome]')
+    // Flip only if the preferred side cannot show even two options.
+    const down = welcome ? below >= 124 || below >= above : above < 124 && below > above
+    menu.dataset.side = down ? 'bottom' : 'top'
+    menu.style.setProperty('--pc2-room', Math.max(0, Math.floor(down ? below : above)) + 'px')
+  }
+  update()
+  const observer = new ResizeObserver(update)
+  observer.observe(form)
+  observer.observe(pane)
+  pane.addEventListener('scroll', update)
+  viewport?.addEventListener('resize', update)
+  viewport?.addEventListener('scroll', update)
+  return () => {
+    observer.disconnect()
+    pane.removeEventListener('scroll', update)
+    viewport?.removeEventListener('resize', update)
+    viewport?.removeEventListener('scroll', update)
+  }
+}
+
 function QuickCommands({ chat }) {
   const signature = JSON.stringify(chat.commands.map(([, label, prompt]) => [label, prompt]))
   const adapter = useMemo(() => {
@@ -67,6 +107,7 @@ function QuickCommands({ chat }) {
   }, [signature])
   return (
     <C.TriggerPopover
+      ref={positionCommands}
       char="/"
       matcher={matchSlash}
       adapter={adapter}
@@ -114,12 +155,18 @@ function ModelMentions({ chat, chooseModel }) {
         chat.models
           .filter((m) => m.name.toLowerCase().includes(query.toLowerCase()))
           .slice(0, 12)
-          .map((m) => ({ type: 'model', id: m.id, label: m.name, description: summary(m) })),
+          .map((m) => ({
+            type: 'model',
+            id: m.id,
+            label: m.name,
+            description: summary(m),
+          })),
     }),
     [chat.models],
   )
   return (
     <C.TriggerPopover
+      ref={positionCommands}
       char="@"
       matcher={matchModel}
       adapter={adapter}
@@ -175,16 +222,49 @@ function AttachMenu({ chat, disabled, chooseModel }) {
         aria-label="选择模型文件"
         onFiles={chat.stageFiles}
       />
+      <Menu.Root>
+        <Menu.Trigger
+          disabled={disabled}
+          aria-label="打印助手快捷提示"
+          render={<LobeButton variant="ghost" className="pc2-mode" icon={AgentIcon} />}
+        >
+          <span>助手</span>
+          <ChevronDown size={14} />
+        </Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner
+            className="pc2-layer"
+            side="top"
+            align="start"
+            sideOffset={10}
+            collisionPadding={12}
+          >
+            <Menu.Popup className="pc2-menu" finalFocus={false}>
+              {chat.commands.map(([Icon, label, prompt]) => (
+                <Menu.Item className="pc2-item" key={label} onClick={() => chat.append(prompt)}>
+                  <Icon />
+                  {label}
+                </Menu.Item>
+              ))}
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
       <div className="pc2-upload-split" role="group" aria-label="模型附件">
-        <UploadButton disabled={disabled} onClick={() => upload.current?.click()} />
         <Menu.Root>
           <AttachmentTrigger disabled={disabled} uploading={chat.busy === 'upload'} />
           <Menu.Portal>
-            <Menu.Positioner className="pc2-layer" side="top" align="start" sideOffset={10} collisionPadding={12}>
+            <Menu.Positioner
+              className="pc2-layer"
+              side="top"
+              align="start"
+              sideOffset={10}
+              collisionPadding={12}
+            >
               <Menu.Popup className="pc2-menu" finalFocus={false}>
                 <Menu.Item className="pc2-item" onClick={() => upload.current?.click()}>
                   <Paperclip />
-                  从本机选择<small>STL · OBJ · 3MF</small>
+                  上传文件<small>STL · OBJ · 3MF</small>
                 </Menu.Item>
                 <Menu.Item
                   className="pc2-item"
@@ -196,6 +276,10 @@ function AttachMenu({ chat, disabled, chooseModel }) {
                   <Box />
                   我的模型<small>@ · {chat.models.length}</small>
                   <ChevronRight />
+                </Menu.Item>
+                <Menu.Item className="pc2-item" onClick={() => chat.navigate('workshop')}>
+                  <Store />
+                  创意工坊<small>浏览模型</small>
                 </Menu.Item>
                 {chat.uploadCount > 0 && (
                   <Menu.Item className="pc2-item" onClick={chat.openUploads}>
@@ -221,32 +305,6 @@ function AttachMenu({ chat, disabled, chooseModel }) {
           </Menu.Portal>
         </Menu.Root>
       </div>
-      <ActionIconGroup
-        disabled={disabled}
-        variant="borderless"
-        role="group"
-        aria-label="对话工具"
-        className="pc2-shortcuts"
-        items={[
-          {
-            key: 'library',
-            icon: AtSign,
-            label: '引用模型（@）',
-            active: library,
-            onClick: () => {
-              setQuery('')
-              setLibrary(true)
-            },
-          },
-          {
-            key: 'commands',
-            icon: Slash,
-            label: '快捷提示（/）',
-            disabled: !!chat.text,
-            onClick: () => chat.pick('/'),
-          },
-        ]}
-      />
       <Popover.Root open={library} onOpenChange={setLibrary}>
         <Popover.Trigger
           type="button"
@@ -256,7 +314,13 @@ function AttachMenu({ chat, disabled, chooseModel }) {
           className="pc2-anchor"
         />
         <Popover.Portal>
-          <Popover.Positioner side="top" align="start" className="pc2-layer" sideOffset={12} collisionPadding={12}>
+          <Popover.Positioner
+            side="top"
+            align="start"
+            className="pc2-layer"
+            sideOffset={12}
+            collisionPadding={12}
+          >
             <Popover.Popup className="pc2-menu pc2-library">
               <Popover.Title>我的模型</Popover.Title>
               <label className="pc2-search">
@@ -332,7 +396,11 @@ function Voice({ chat, onListening, listening, disabled, setInterim }) {
     setAsk(false)
     if (session.current || disabled) return
     try {
-      const adapter = new WebSpeechDictationAdapter({ language: 'zh-CN', continuous: true, interimResults: true })
+      const adapter = new WebSpeechDictationAdapter({
+        language: 'zh-CN',
+        continuous: true,
+        interimResults: true,
+      })
       const active = adapter.listen()
       session.current = active
       const before = chat.text
@@ -383,7 +451,13 @@ function Voice({ chat, onListening, listening, disabled, setInterim }) {
         <Mic />
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner className="pc2-layer" side="top" align="end" sideOffset={10} collisionPadding={12}>
+        <Popover.Positioner
+          className="pc2-layer"
+          side="top"
+          align="end"
+          sideOffset={10}
+          collisionPadding={12}
+        >
           <Popover.Popup className="pc2-menu pc2-voice">
             <Popover.Title>中文听写</Popover.Title>
             <Popover.Description>
@@ -407,7 +481,14 @@ function Voice({ chat, onListening, listening, disabled, setInterim }) {
 // Lobe UI src/chat/ChatInputArea/components/ChatInputAreaInner.tsx · MIT © 2023 LobeHub.
 // Preserve the IME guard even on keyboards missing KeyboardEvent.isComposing.
 // assistant-ui still owns Enter, Shift+Enter and touch submission policy.
-function RuntimeInput({ value: _, onKeyDown: __, onCompositionStart, onCompositionEnd, ...props }) {
+function RuntimeInput({
+  value: _,
+  onKeyDown: __,
+  className,
+  onCompositionStart,
+  onCompositionEnd,
+  ...props
+}) {
   const isChineseInput = useRef(false)
   return (
     <C.Input
@@ -428,53 +509,41 @@ function RuntimeInput({ value: _, onKeyDown: __, onCompositionStart, onCompositi
       unstable_insertNewlineOnTouchEnter
       unstable_focusOnThreadSwitched={false}
       unstable_focusOnScrollToBottom={false}
-      maxRows={8}
-      minRows={1}
+      // ChatInputAreaInner's loading flag only skips its own Enter handler.
+      // assistant-ui owns the single submission path, including / and @.
+      render={<ChatInputAreaInner className="pc2-textarea" autoSize={{ minRows: 1, maxRows: 8 }} loading />}
     />
   )
 }
-function RuntimeSend({ onClick: _, style: __, children: ___, fileOnly, running, cancelUpload, ...props }) {
-  if (cancelUpload)
-    return (
-      <TooltipIconButton
-        {...props}
-        type="button"
-        disabled={false}
-        aria-label="取消上传"
-        tooltip="取消上传"
-        onClick={cancelUpload}
-      >
-        <Square fill="currentColor" />
-      </TooltipIconButton>
-    )
-  if (running)
-    return (
-      <C.Cancel {...props} type="button" disabled={false} render={<TooltipIconButton tooltip="停止生成" />}>
-        <Square fill="currentColor" />
-      </C.Cancel>
-    )
-  if (fileOnly)
-    return (
-      <TooltipIconButton {...props} type="submit" tooltip="发送">
-        <ArrowUp />
-      </TooltipIconButton>
-    )
-  return (
-    <C.Send {...props} type="button" render={<TooltipIconButton tooltip="发送" />}>
-      <ArrowUp />
-    </C.Send>
+// Lobe's ChatSendButton renders a second hint bar and has no disabled state.
+// Use the same library's ActionIcon with the assistant-ui send/cancel slots.
+function RuntimeSend({ fileOnly, running, cancelUpload, disabled }) {
+  const label = cancelUpload ? '取消上传' : running ? '停止生成' : '发送'
+  const control = (
+    <ActionIcon
+      data-slot="composer-send"
+      aria-label={label}
+      title={label}
+      icon={running ? Square : SendHorizontal}
+      {...(cancelUpload && { onClick: cancelUpload })}
+    />
   )
-}
-
-// Lobe UI src/chat/ChatInputArea/components/ChatInputActionBar.tsx · MIT © 2023 LobeHub.
-// Use the chat shell's mobile breakpoint and ChatComposer's dedicated send slot.
-function ChatInputActionBar({ mobile, leftAddons, rightAddons }) {
-  return (
-    <div className="lobe-chat-input-action-bar" data-mobile={mobile || undefined}>
-      <div className="lobe-chat-input-action-bar-left">{leftAddons}</div>
-      <div className="lobe-chat-input-action-bar-right">{rightAddons}</div>
-    </div>
-  )
+  if (cancelUpload) return control
+  // ActionIcon hardcodes type=button. A model with no accompanying text must
+  // reach the form's file-only handler instead of assistant-ui's text sender.
+  if (fileOnly && !running)
+    return (
+      <LobeButton
+        aria-label={label}
+        data-slot="composer-send"
+        variant="primary"
+        shape="circle"
+        htmlType="submit"
+        icon={SendHorizontal}
+        disabled={disabled}
+      />
+    )
+  return running ? <C.Cancel render={control} /> : <C.Send disabled={disabled} render={control} />
 }
 
 export default function Composer({ chat }) {
@@ -514,22 +583,11 @@ export default function Composer({ chat }) {
   }
   const actions = (
     <ChatInputActionBar
-      mobile={chat.mobile}
+      className="pc2-action-bar"
+      padding={0}
       leftAddons={<AttachMenu chat={chat} chooseModel={chooseModel} disabled={!!busy || listening} />}
       rightAddons={
         <>
-          {!chat.mobile && !busy && !listening && (
-            // Lobe UI src/chat/ChatInputArea/components/ChatSendButton.tsx · MIT © 2023 LobeHub.
-            <span className="pc2-send-hint" aria-hidden="true">
-              <CornerDownLeft />
-              发送<span>/</span>
-              <span>
-                <ArrowBigUp />
-                <CornerDownLeft />
-              </span>
-              换行
-            </span>
-          )}
           <Voice
             chat={chat}
             setInterim={setInterim}
@@ -537,12 +595,13 @@ export default function Composer({ chat }) {
             listening={listening}
             disabled={!!busy || text.length >= MAX_LENGTH}
           />
+          <AssistantMenu chat={chat} />
         </>
       }
     />
   )
   return (
-    <section className="pc2" aria-label="消息输入">
+    <section data-welcome={chat.empty || undefined} className="pc2" aria-label="消息输入">
       <C.Root
         className="pc2-form"
         onSubmit={(e) => {
@@ -570,7 +629,7 @@ export default function Composer({ chat }) {
                     ? '想怎样调整这个模型？'
                     : chat.mobile
                       ? '描述需求，或上传模型…'
-                      : '描述打印需求，输入 @ 引用模型，/ 查看快捷提示'
+                      : '描述想法，输入 @ 引用模型、/ 查看快捷提示'
             }
             attachment={
               <>
@@ -603,16 +662,6 @@ export default function Composer({ chat }) {
         </C.TriggerPopoverRoot>
       </C.Root>
       {dialog}
-      {chat.empty && !busy && (
-        <div className="pc2-choices" aria-label="快捷提示">
-          {chat.choices.map(([Icon, label, prompt]) => (
-            <Button variant="ghost" key={label} onClick={() => chat.pick(prompt)} disabled={listening}>
-              <Icon />
-              {label}
-            </Button>
-          ))}
-        </div>
-      )}
     </section>
   )
 }

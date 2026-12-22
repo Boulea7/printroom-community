@@ -1,11 +1,29 @@
 /*! Printroom data adapters. See src/upstream/{beautiful,coss,affect}/ for MIT component sources. */
-import { forwardRef, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowRight, Box, ChevronDown, Download, FileBox, PanelRightOpen, Settings2, X } from 'lucide-react'
+import { forwardRef, lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowUpRight,
+  ArrowRight,
+  Box,
+  ChevronDown,
+  Download,
+  FileBox,
+  PanelRightOpen,
+  Settings2,
+  X,
+} from 'lucide-react'
 import { ContextCards, EntityChip } from '../upstream/beautiful/Chat'
 import { AssistantAvatar } from '../chat/AssistantAvatar'
 import { Spinner } from '../upstream/affect/spinner'
 import { Button } from '../upstream/coss/ui/button'
-import { Card } from '../upstream/coss/ui/card'
+import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
+import Block from '@lobehub/ui/es/Block/Block'
+import LobeButton from '@lobehub/ui/es/Button/Button'
+import EntityCard from '@lobehub/ui/es/EntityCard/EntityCard'
+import LayoutToc from '@lobehub/ui/es/Layout/components/LayoutToc'
+import Tag from '@lobehub/ui/es/Tag/Tag'
+import ChatHeader from '@lobehub/ui/es/chat/ChatHeader/ChatHeader'
+import ChatItem from '@lobehub/ui/es/chat/ChatItem/ChatItem'
+import { ScrollArea } from '@lobehub/ui/es/ScrollArea/ScrollArea'
 import { Checkbox } from '../upstream/coss/ui/checkbox'
 import { Select, SelectItem, SelectTrigger, SelectValue, SelectPopup } from '../upstream/coss/ui/select'
 import { Table, TableHeader, TableBody, TableHead, TableRow, TableCell } from '../upstream/coss/ui/table'
@@ -284,17 +302,21 @@ export function Attachment({
           </div>
         </>
       )}
-      {onDock && docked && <span className="bcp-preview-label">右侧预览中</span>}
+      {onDock && docked && (
+        <Tag size="small" color="success" className="bcp-preview-label">
+          右侧预览中
+        </Tag>
+      )}
       {onDock && model.id && (
-        <TooltipIconButton
-          tooltip={docked ? '返回内联预览' : '在右侧预览'}
+        <ActionIcon
+          icon={PanelRightOpen}
+          aria-label={docked ? '返回内联预览' : '在右侧预览'}
+          title={docked ? '返回内联预览' : '在右侧预览'}
           aria-pressed={docked}
           aria-description={model.name}
           className="bcp-dock-button"
           onClick={onDock}
-        >
-          <PanelRightOpen size={17} />
-        </TooltipIconButton>
+        />
       )}
       {download && model.id && (
         <TooltipIconButton
@@ -425,16 +447,22 @@ export function DraftCard({
   const widthLabel = Number.isFinite(width) && width > 0 ? '宽 ' + Number(width.toFixed(2)) + ' mm' : ''
   const confirmLabel = model ? ['确认打印参数', widthLabel].filter(Boolean).join(' · ') : '采纳参数'
 
-  const summary = [
+  const highlights = [
     selectedKeys.has('materialIds') && selected[0]?.material,
     selectedKeys.has('layerHeight') && settings.layerHeight + ' mm',
     selectedKeys.has('infill') && '填充 ' + settings.infill + '%',
     selectedKeys.has('copies') && settings.copies + ' 份',
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  ].filter(Boolean)
+  const count = '已选 ' + included.length + ' 项'
+  const summary = included.length === rows.length && highlights.length ? highlights.join(' · ') : count
+  const compact =
+    selectedKeys.has('layerHeight') && included.length === rows.length
+      ? '层高 ' + settings.layerHeight + ' mm'
+      : count
   return (
-    <Card
+    <Block
+      variant="outlined"
+      gap={0}
       className="bcp-draft bcp-panel relative overflow-hidden bui-theme"
       data-previewed={docked || undefined}
     >
@@ -511,34 +539,35 @@ export function DraftCard({
             icon={Settings2}
             className="bcp-summary"
             label={details ? '收起参数' : '查看参数'}
-            chip={included.length === rows.length ? summary : '已选 ' + included.length + ' 项'}
+            chip={
+              <>
+                <span className="bcp-full">{summary.length <= 33 ? summary : compact}</span>
+                <span className="bcp-compact">{compact}</span>
+              </>
+            }
+            title={summary}
             open={details}
             onClick={() => setDetails(!details)}
           />
         )}
-        <Button
+        <LobeButton
+          variant="primary"
+          icon={ArrowRight}
+          iconPosition="end"
           className="bcp-confirm"
           aria-label={confirmLabel}
           aria-description={model?.id ? [model.name, '#' + model.id.slice(0, 8)].join(' · ') : model?.name}
-          size="sm"
+          size="middle"
           disabled={busy || missing || (!model && !included.length)}
           onClick={submit}
         >
-          {model ? '确认打印参数' : '采纳参数'}
-          {widthLabel && <span className="bcp-confirm-size">· {widthLabel}</span>}
-          <ArrowRight size={16} />
-        </Button>
+          <span>
+            {model ? '确认打印参数' : '采纳参数'}
+            {widthLabel && <span className="bcp-confirm-size"> · {widthLabel}</span>}
+          </span>
+        </LobeButton>
       </div>
-    </Card>
-  )
-}
-
-// Lobe UI src/Layout/components/LayoutToc.tsx · MIT © 2023 LobeHub. Use an aside for the preview slot.
-function LayoutToc({ tocWidth, style, children, ...rest }) {
-  return (
-    <aside className="bcp-side" style={tocWidth ? { width: tocWidth, ...style } : style} {...rest}>
-      {children}
-    </aside>
+    </Block>
   )
 }
 
@@ -552,6 +581,9 @@ function previewVersions(messages) {
     const output = turn.model
     if (output?.id && !versions.has(output.id))
       versions.set(output.id, { model: output, label: '结果 ' + ++number })
+    // Suggestions describe the output, never the input of a transform.
+    const version = versions.get((output || (!turn.missingModel && source))?.id)
+    if (version && turn.settings?.materialIds?.length) version.materialIds = turn.settings.materialIds
   }
   return [...versions.values()]
 }
@@ -575,28 +607,16 @@ function hasOpenOverlay() {
   })
 }
 
-// Lobe UI src/Layout/Layout.tsx · MIT © 2023 LobeHub. Right slot uses the file, never a mutable print draft.
-export function PreviewPanel({ id, messages, volume, onChange, onClose, actions, paused }) {
-  const list = useMemo(() => previewVersions(messages), [messages])
-  const active = list.find((item) => item.model.id === id)
-  const pickerTrigger = useRef(null)
-  const options = useMemo(
-    () =>
-      list.map(({ model, label }) => ({
-        value: model.id,
-        label: label + ' · ' + fileSizeText(model) + ' · ' + model.name,
-      })),
-    [list],
-  )
+function usePanelFocus(onClose, pickerTrigger, topicId) {
   const title = useRef(null)
   useEffect(() => {
     title.current?.focus({ preventScroll: true })
-  }, [])
+  }, [topicId])
   useEffect(() => {
     const close = (event) => {
       if (
         event.key !== 'Escape' ||
-        pickerTrigger.current?.getAttribute('aria-expanded') === 'true' ||
+        pickerTrigger?.current?.getAttribute('aria-expanded') === 'true' ||
         event.repeat ||
         event.defaultPrevented ||
         event.isComposing ||
@@ -609,11 +629,44 @@ export function PreviewPanel({ id, messages, volume, onChange, onClose, actions,
     // Inspect the open state before the Select consumes Escape and restores trigger focus.
     document.addEventListener('keydown', close, true)
     return () => document.removeEventListener('keydown', close, true)
-  }, [onClose])
+  }, [onClose, pickerTrigger])
+  return title
+}
+
+// Lobe UI src/Layout/Layout.tsx · MIT © 2023 LobeHub. Right slot uses the file, never a mutable print draft.
+export function PreviewPanel({ id, messages, materials = [], volume, onChange, onClose, actions, paused }) {
+  const list = useMemo(() => previewVersions(messages), [messages])
+  const active = list.find((item) => item.model.id === id)
+  const pickerTrigger = useRef(null)
+  const options = useMemo(
+    () =>
+      list.map(({ model, label }) => ({
+        value: model.id,
+        label: label + ' · ' + fileSizeText(model) + ' · ' + model.name,
+      })),
+    [list],
+  )
+  const title = usePanelFocus(onClose, pickerTrigger)
   if (!active) return null
-  const { model } = active
+  const { model, materialIds = [] } = active
+  const suggested = materialIds.map((id) => materials.find((m) => m.id === id))
+  const first = suggested[0]
+  const unavailable = suggested.some((m) => !m?.available)
+  const color = unavailable ? undefined : first?.hex
+  const previewLabel = unavailable
+    ? '建议耗材暂不可用，显示默认示意色'
+    : color
+      ? [
+          suggested.length > 1 ? '首色示意' : '建议色',
+          first.material,
+          first.color,
+          !first.verified && '待验收',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : '默认示意色'
   return (
-    <LayoutToc aria-label="模型版本预览" tocWidth="100%">
+    <LayoutToc className="bcp-side" role="complementary" aria-label="模型版本预览" tocWidth="100%">
       <div className="bcp-side-header">
         <h2 tabIndex={-1} ref={title}>
           模型预览
@@ -650,23 +703,143 @@ export function PreviewPanel({ id, messages, volume, onChange, onClose, actions,
       <div className="bcp-side-view">
         {!paused && (
           <Suspense fallback={<Working label="正在加载预览" />}>
-            <ModelViewer key={id} model={model} volume={volume} />
+            <ModelViewer key={id} model={model} volume={volume} color={color} />
           </Suspense>
         )}
       </div>
       <footer aria-live="polite">
-        <strong>
-          <bdi>{model.name}</bdi>
-        </strong>
-        <span>
-          {fileSizeText(model)}
-          {Number.isSafeInteger(model.triangles)
-            ? ' · ' + model.triangles.toLocaleString('zh-CN') + ' 面'
-            : ''}{' '}
-          · #{id.slice(0, 8)}
-        </span>
-        <small>按文件原尺寸预览，切换版本不改变对话附件。</small>
+        <EntityCard
+          className="bcp-metadata"
+          layout="horizontal"
+          width="100%"
+          title={<bdi title={model.name}>{model.name}</bdi>}
+          description={
+            <span>
+              {fileSizeText(model)}
+              {Number.isSafeInteger(model.triangles)
+                ? ' · ' + model.triangles.toLocaleString('zh-CN') + ' 面'
+                : ''}{' '}
+              · #{id.slice(0, 8)}
+            </span>
+          }
+          meta={
+            <span className="bcp-panel-meta">
+              <span>
+                {color && <i aria-hidden style={{ backgroundColor: color }} />}
+                {previewLabel}
+              </span>
+              <span>按文件原尺寸预览，切换版本不改变附件或选料。</span>
+            </span>
+          }
+        />
       </footer>
+    </LayoutToc>
+  )
+}
+
+// Lobe ChatItem's render slot intentionally bypasses Markdown and its media loaders.
+// This snapshot never mounts a second thread runtime, draft editor or viewer.
+const TopicTurn = memo(function TopicTurn({ entry, sources }) {
+  const user = entry.role === 'user'
+  const model = entry.model || (!entry.missingModel && entry.sourceModel)
+  const label =
+    entry.provider === 'codex'
+      ? { cli: '本机 Codex', api: 'Codex API' }[entry.codexMode] || 'Codex'
+      : sources?.[entry.provider] || '打印助手'
+  const text = typeof entry.content === 'string' ? entry.content : ''
+  return (
+    <ChatItem
+      className="bcp-topic-turn"
+      aria-label={user ? '我的问题' : '助手回复'}
+      placement={user ? 'right' : 'left'}
+      variant={user ? 'bubble' : 'docs'}
+      showAvatar={!user}
+      showTitle={!user}
+      avatarProps={{ size: 28 }}
+      avatar={
+        user
+          ? { title: '我' }
+          : { title: label, avatar: <AssistantAvatar size={28} provider={entry.provider} /> }
+      }
+      renderMessage={() => (
+        <>
+          {text && (
+            <div className="bcp-topic-text" dir="auto">
+              {text}
+            </div>
+          )}
+          {model ? (
+            <div className="bcp-topic-file">
+              <Box aria-hidden size={14} />
+              <bdi>{model.name}</bdi>
+              <span>{fileSizeText(model)}</span>
+            </div>
+          ) : (
+            (entry.missingModel || entry.missingSourceModel) && <span className="bcp-note">原附件不可用</span>
+          )}
+        </>
+      )}
+    />
+  )
+})
+
+export function TopicPanel({ row, close, open, sources, busy }) {
+  const title = usePanelFocus(close, null, row.id)
+  const name = row.title || '未命名话题'
+  const messages = row.messages.filter((turn) => turn.role === 'assistant' || turn.role === 'user')
+  return (
+    <LayoutToc className="bcp-side bcp-topic" role="complementary" aria-label="话题对照" tocWidth="100%">
+      <ChatHeader
+        className="bcp-topic-header"
+        height={52}
+        paddingInline={14}
+        gap={8}
+        gaps={{ left: 8, right: 4 }}
+        styles={{ left: { paddingInline: 0, minWidth: 0 }, right: { overflow: 'visible' } }}
+        left={
+          <>
+            <Tag size="small">只读</Tag>
+            <h2 tabIndex={-1} ref={title} title={name}>
+              <bdi>{name}</bdi>
+            </h2>
+          </>
+        }
+        right={
+          <>
+            <LobeButton
+              variant="ghost"
+              icon={ArrowUpRight}
+              size="small"
+              onClick={() => open()}
+              disabled={busy}
+              title={busy ? '请等待当前回复完成' : '打开该话题'}
+            >
+              打开该话题
+            </LobeButton>
+            <ActionIcon icon={X} aria-label="关闭话题对照" title="关闭话题对照" onClick={() => close()} />
+          </>
+        }
+      />
+      <ScrollArea
+        key={row.id}
+        disableContentFit
+        className="bcp-topic-scroll"
+        viewportProps={{
+          role: 'region',
+          'aria-label': '只读消息',
+          tabIndex: 0,
+          className: 'bcp-topic-viewport',
+        }}
+        contentProps={{ className: 'bcp-topic-list' }}
+      >
+        {messages.length ? (
+          messages.map((entry, index) => (
+            <TopicTurn key={entry.key || index} entry={entry} sources={sources} />
+          ))
+        ) : (
+          <p className="bcp-note">这个话题还没有消息。</p>
+        )}
+      </ScrollArea>
     </LayoutToc>
   )
 }

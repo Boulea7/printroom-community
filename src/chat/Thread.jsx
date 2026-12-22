@@ -2,7 +2,7 @@
  * components/react/assistant-ui/elements/{thread.aui,markdown-text,tooltip-icon-button}.tsx
  * hooks/use-copy-to-clipboard.ts
  * Local changes: Chinese labels, no remote image fetches, coss primitives,
- * Beautiful UI UserBubble and Printroom's draft, retry and branch handlers.
+ * Lobe UI ChatItem and Printroom's draft, retry and branch handlers.
  *
 MIT License
 
@@ -49,7 +49,10 @@ import {
   FileBox,
   Download,
   Paperclip,
-  CornerDownRight,
+  ChevronLeft,
+  ChevronRight,
+  ThumbsUp,
+  ThumbsDown,
   GitBranch,
   Ellipsis,
   Pencil,
@@ -57,7 +60,13 @@ import {
   Volume2,
   Square,
 } from 'lucide-react'
-import { UserBubble } from '../upstream/beautiful/Chat'
+import ChatItem from '@lobehub/ui/es/chat/ChatItem/ChatItem'
+import LoadingDots from '@lobehub/ui/es/chat/LoadingDots/LoadingDots'
+import FollowUp from '@lobehub/ui/es/FollowUp/FollowUp'
+import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
+import TooltipGroup from '@lobehub/ui/es/Tooltip/TooltipGroup'
+import TextArea from '@lobehub/ui/es/Input/TextArea'
+import LobeButton from '@lobehub/ui/es/Button/Button'
 import { Button } from '../upstream/coss/ui/button'
 import { Card } from '../upstream/coss/ui/card'
 import { Menu, MenuTrigger, MenuItem, MenuPopup } from '../upstream/coss/ui/menu'
@@ -68,7 +77,7 @@ import {
   AssistantAvatar,
   TooltipIconButton as SharedTooltipIconButton,
 } from '../ui/ChatParts'
-import { ActionIconGroup, FileTypeIcon } from './AttachmentPromptBar'
+import { FileTypeIcon } from './AttachmentPromptBar'
 import './Thread.css'
 
 const ChatContext = createContext(null)
@@ -270,7 +279,9 @@ function CodeBlock({ language, code }) {
         ) : (
           <div
             className="pt-listing relative"
-            style={{ '--gutter': Math.max(3, String(lines.length).length + 2) + 'ch' }}
+            style={{
+              '--gutter': Math.max(3, String(lines.length).length + 2) + 'ch',
+            }}
           >
             {lines.map((line, i) => (
               <div key={i} className="grid items-start">
@@ -431,7 +442,11 @@ const defaultComponents = memoizeMarkdownComponents({
 function quoteText(text, provider, codexMode) {
   if (!text) return
   window.getSelection()?.removeAllRanges()
-  window.dispatchEvent(new CustomEvent('printroom:quote', { detail: { text, provider, codexMode } }))
+  window.dispatchEvent(
+    new CustomEvent('printroom:quote', {
+      detail: { text, provider, codexMode },
+    }),
+  )
 }
 function QuoteSelection() {
   const [quote, setQuote] = useState(null)
@@ -453,7 +468,13 @@ function QuoteSelection() {
         const left = Math.max(70, Math.min(window.innerWidth - 70, rect.left + rect.width / 2))
         const top = rect.top > 64 ? rect.top - 48 : Math.min(window.innerHeight - 50, rect.bottom + 8)
         const origin = el.closest('.pt-message')?.dataset
-        setQuote({ text, left, top, provider: origin?.provider || 'local', codexMode: origin?.codexMode })
+        setQuote({
+          text,
+          left,
+          top,
+          provider: origin?.provider || 'local',
+          codexMode: origin?.codexMode,
+        })
       })
     }
     const escape = (e) => {
@@ -520,7 +541,10 @@ function replySources(entry) {
   ].filter(Boolean)
 }
 
-const importedAt = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium', timeStyle: 'short' })
+const importedAt = new Intl.DateTimeFormat('zh-CN', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+})
 function sourceInfo({ model, id }, compare) {
   // The open model's dimensions and face count already appear above.
   // Show geometry here only to compare a distinct input against its result.
@@ -544,34 +568,36 @@ function SourceActions({ source }) {
   const model = source.model
   if (!model?.id) return null
   const selected = model.id === chat.selectedId && !chat.staged
+  const attachLabel = selected ? '正在使用' : chat.staged ? '请先处理待上传文件' : '用于下一条消息'
+  const downloadLabel = '下载' + source.role + '文件'
+  // ActionIconGroup 6.32 shares one accessibility label across every item.
+  // Its original TooltipGroup and ActionIcon primitives allow a distinct name per action.
   return (
-    <ActionIconGroup
-      role="group"
-      aria-label={source.role + '文件操作'}
-      variant="borderless"
-      className="pt-source-actions"
-      items={[
-        {
-          key: 'attach',
-          icon: selected ? CheckIcon : Paperclip,
-          label: selected ? '正在使用' : chat.staged ? '请先处理待上传文件' : '用于下一条消息',
-          active: selected,
-          disabled: !!chat.busy || selected || chat.staged,
-          onClick: () => chat.useSource(model),
-        },
-        {
-          key: 'download',
-          icon: Download,
-          label: '下载' + source.role + '文件',
-          onClick: () => {
+    <TooltipGroup>
+      <div role="group" aria-label={source.role + '文件操作'} className="pt-source-actions">
+        <ActionIcon
+          size="small"
+          icon={selected ? CheckIcon : Paperclip}
+          aria-label={attachLabel}
+          title={attachLabel}
+          active={selected}
+          disabled={!!chat.busy || selected || chat.staged}
+          onClick={() => chat.useSource(model)}
+        />
+        <ActionIcon
+          size="small"
+          icon={Download}
+          aria-label={downloadLabel}
+          title={downloadLabel}
+          onClick={() => {
             const link = document.createElement('a')
             link.href = '/api/models/' + encodeURIComponent(model.id) + '/download'
             link.download = model.name || ''
             link.click()
-          },
-        },
-      ]}
-    />
+          }}
+        />
+      </div>
+    </TooltipGroup>
   )
 }
 
@@ -637,10 +663,66 @@ function ReplySources({ entry }) {
   )
 }
 
-function MessageActions({ entry, index }) {
+// Project the external store's branch state through the same Previous / Number / Next
+// controls used in assistant-ui BranchPicker. Indices here are 1-based.
+function Versions({ version, busy }) {
+  if (!version || version.count < 2) return null
+  const { index, count, prev, next, disabled } = version
+  return (
+    <div role="group" aria-label="切换版本" className="pt-versions">
+      <ActionIcon
+        icon={ChevronLeft}
+        aria-label="上一版本"
+        title="上一版本"
+        disabled={busy || disabled || index <= 1}
+        onClick={prev}
+      />
+      <span aria-live="polite" aria-atomic="true">
+        {index} / {count}
+      </span>
+      <ActionIcon
+        icon={ChevronRight}
+        aria-label="下一版本"
+        title="下一版本"
+        disabled={busy || disabled || index >= count}
+        onClick={next}
+      />
+    </div>
+  )
+}
+
+// A private review mark belongs only to the currently mounted answer.
+function Feedback() {
+  const [vote, setVote] = useState('')
+  return (
+    <div className="pt-feedback" role="group" aria-label="评价回复，仅标记当前页面">
+      {[
+        [ThumbsUp, '有帮助'],
+        [ThumbsDown, '需改进'],
+      ].map(([icon, label]) => (
+        <ActionIcon
+          key={label}
+          icon={icon}
+          aria-label={label}
+          title={label + ' · 只在当前页面标记'}
+          aria-pressed={vote === label}
+          active={vote === label}
+          size="small"
+          onClick={() => setVote(vote === label ? '' : label)}
+        />
+      ))}
+      <span role="status" className="sr-only">
+        {vote && '已在当前页面标记为' + vote}
+      </span>
+    </div>
+  )
+}
+
+function MessageActions({ entry, index, onEdit }) {
   const chat = useContext(ChatContext)
   const question = entry.role === 'user'
   const busy = Boolean(chat.busy)
+  const version = chat.versionAt(index)
   const copied = useAuiState((s) => s.message.isCopied)
   const speaking = useAuiState((s) => s.message.speech != null)
   const speakable = useAuiState((s) => s.thread.capabilities.speech)
@@ -649,8 +731,10 @@ function MessageActions({ entry, index }) {
       hideWhenRunning
       autohide="never"
       className="pt-actions"
+      data-versions={version?.count > 1 || undefined}
       aria-label={question ? '问题操作' : '回复操作'}
     >
+      <Versions version={version} busy={busy} />
       <ActionBarPrimitive.Copy asChild>
         <TooltipIconButton tooltip={copied ? '已复制' : question ? '复制问题' : '复制回复'}>
           <AuiIf condition={(s) => s.message.isCopied}>
@@ -665,11 +749,12 @@ function MessageActions({ entry, index }) {
         {copied ? '已复制' : ''}
       </span>
       {question ? (
-        <TooltipIconButton tooltip="编辑问题" disabled={busy} onClick={() => chat.edit(entry)}>
+        <TooltipIconButton tooltip="编辑问题" disabled={busy} onClick={onEdit}>
           <Pencil />
         </TooltipIconButton>
       ) : (
         <>
+          <Feedback />
           {chat.messages[index - 1]?.role === 'user' && (
             <TooltipIconButton tooltip="重新生成" disabled={busy} onClick={() => chat.retry(index)}>
               <RefreshCwIcon />
@@ -730,47 +815,135 @@ function MessageActions({ entry, index }) {
   )
 }
 
-// Lobe UI src/chat/ChatItem/ChatItem.tsx · MIT. Docs at left, bubble at right, actions below on narrow screens.
-function ChatItem({ placement = 'left', variant = 'bubble', avatarSize = 34, children, className, ...rest }) {
+// Adapted from Lobe UI src/chat/MessageInput/MessageInput.tsx (MIT).
+// Use its TextArea branch on both surfaces; print prompts don't need the code editor.
+function QuestionEditor({ entry, index, cancel, finish }) {
+  const chat = useContext(ChatContext)
+  const [value, setValue] = useState(entry.content)
+  const input = useRef(null)
+  const hint = useId()
+  const disabled =
+    Boolean(chat.busy) || !value.trim() || value.length > 2000 || value.trim() === entry.content.trim()
+  function confirm() {
+    if (!disabled) chat.revise(index, value.trim())
+  }
+  useEffect(() => {
+    input.current?.focus()
+    input.current?.setSelectionRange(value.length, value.length)
+  }, [])
   return (
-    <MessagePrimitive.Root asChild>
-      <article
-        className={'pt-message bui-theme ' + className}
-        data-placement={placement}
-        data-variant={variant}
-        style={{ '--chat-item-avatar-size': avatarSize + 'px' }}
-        {...rest}
-      >
-        {children}
-      </article>
-    </MessagePrimitive.Root>
+    <div className="pt-edit">
+      <TextArea
+        ref={input}
+        aria-label="编辑问题"
+        aria-describedby={hint}
+        autoSize={{ minRows: 2, maxRows: 10 }}
+        variant="borderless"
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.keyCode === 229) return
+          if (e.key === 'Escape') {
+            e.preventDefault()
+            e.stopPropagation()
+            cancel()
+          }
+          if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+            e.preventDefault()
+            e.stopPropagation()
+            confirm()
+          }
+        }}
+      />
+      <div className="pt-edit-footer">
+        <span id={hint}>
+          {value.length > 2000
+            ? '超出 ' + (value.length - 2000) + ' 字'
+            : '保留原版本 · ' + value.length + ' / 2000'}
+        </span>
+        <LobeButton
+          variant="ghost"
+          disabled={!!chat.busy || !value.trim() || value.length > 2000 || chat.staged}
+          onClick={() => {
+            chat.edit({ ...entry, content: value.trim() })
+            finish()
+          }}
+        >
+          转到输入框
+        </LobeButton>
+        <LobeButton variant="secondary" onClick={cancel}>
+          取消
+        </LobeButton>
+        <LobeButton
+          variant="primary"
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          disabled={disabled}
+          onClick={confirm}
+        >
+          确认修改
+        </LobeButton>
+      </div>
+    </div>
   )
 }
 
 function UserMessage({ entry, index, pending }) {
+  const chat = useContext(ChatContext)
+  const [editing, setEditing] = useState(false)
+  const root = useRef(null)
+  function cancel() {
+    setEditing(false)
+    requestAnimationFrame(() => root.current?.querySelector('[aria-label="编辑问题"]')?.focus())
+  }
+  function edit() {
+    if (entry.missingModel || (entry.modelId && !entry.model)) return chat.edit(entry)
+    setEditing(true)
+  }
   return (
-    <ChatItem
-      placement="right"
-      className="pt-question"
-      data-turn={entry.key}
-      data-provider={entry.provider}
-      data-codex-mode={entry.codexMode}
-      data-role="user"
-      aria-label="我的问题"
-    >
-      <UserBubble>
-        {(entry.model || entry.missingModel) && (
-          <span className="pt-file">
-            <FileTypeIcon name={entry.model?.name} size={24} />
-            <bdi>{entry.model?.name || '原附件不可用'}</bdi>
-          </span>
-        )}
-        <div dir="auto">
-          <MessagePrimitive.Parts />
-        </div>
-      </UserBubble>
-      {!pending && <MessageActions entry={entry} index={index} />}
-    </ChatItem>
+    <MessagePrimitive.Root asChild>
+      <article
+        ref={root}
+        className="pt-message bui-theme pt-question"
+        data-turn={entry.key}
+        data-provider={entry.provider}
+        data-codex-mode={entry.codexMode}
+        data-role="user"
+        aria-label="我的问题"
+      >
+        <ChatItem
+          avatar={{ title: '我' }}
+          showAvatar={false}
+          placement="right"
+          variant="bubble"
+          message={entry.content}
+          editing={editing}
+          actionsWrapWidth={96}
+          belowMessage={!pending && !editing && <MessageActions entry={entry} index={index} onEdit={edit} />}
+          renderMessage={() => (
+            <>
+              {(entry.model || entry.missingModel) && (
+                <span className="pt-file">
+                  <FileTypeIcon name={entry.model?.name} size={24} />
+                  <bdi>{entry.model?.name || '原附件不可用'}</bdi>
+                </span>
+              )}
+              {editing ? (
+                <QuestionEditor
+                  entry={entry}
+                  index={index}
+                  cancel={cancel}
+                  finish={() => setEditing(false)}
+                />
+              ) : (
+                <div dir="auto" data-slot="user-bubble">
+                  <MessagePrimitive.Parts />
+                </div>
+              )}
+            </>
+          )}
+        />
+      </article>
+    </MessagePrimitive.Root>
   )
 }
 /*! Adapted from Horizon AI Template Free (MIT © 2023 Horizon UI).
@@ -789,33 +962,6 @@ function MessageBoxChat({ output }) {
   )
 }
 
-// Lobe UI src/FollowUp/FollowUp.tsx · MIT. Suggestions only fill the composer, never send.
-const toItem = (item) => (typeof item === 'string' ? { label: item, message: item } : item)
-function FollowUp({ items, onFollowUp }) {
-  if (!items.length) return null
-  return (
-    <div className="pt-follow" role="group" aria-label="继续提问，选项会填入输入框">
-      {items.map((raw, index) => {
-        const item = toItem(raw)
-        const message = item.message ?? item.label
-        return (
-          <button
-            key={item.key ?? message}
-            type="button"
-            title={'填入输入框 · ' + message}
-            onClick={(event) => {
-              event.stopPropagation()
-              onFollowUp(message, item, index)
-            }}
-          >
-            <CornerDownRight size={14} aria-hidden="true" />
-            {item.label}
-          </button>
-        )
-      })}
-    </div>
-  )
-}
 function Suggestions({ entry, index }) {
   const chat = useContext(ChatContext)
   if (
@@ -833,11 +979,15 @@ function Suggestions({ entry, index }) {
     { label: '选择配色', message: '现在有哪些可用颜色？哪些已经上盘？' },
     { label: '估算排期', message: '这个模型预计打印多久？目前排队要等多久？' },
   ]
-  return <FollowUp items={suggestions} onFollowUp={chat.followUp} />
+  return (
+    <div role="group" aria-label="继续提问，选项会填入输入框">
+      <FollowUp classNames={{ items: 'pt-follow' }} items={suggestions} onFollowUp={chat.followUp} />
+    </div>
+  )
 }
 
 // Lobe UI src/chat/ChatItem/components/Title.tsx · MIT. Name each actual route, not the currently selected one.
-function MessageTitle({ entry, sources }) {
+function messageTitle(entry, sources) {
   const name =
     entry.provider === 'codex'
       ? entry.codexMode === 'cli'
@@ -846,12 +996,7 @@ function MessageTitle({ entry, sources }) {
           ? 'Codex API'
           : 'Codex'
       : sources?.[entry.provider] || entry.provider || '打印助手'
-  return (
-    <div className="pt-provider">
-      <span>{name}</span>
-      {entry.localReason && <span className="pt-route">{entry.localReason}</span>}
-    </div>
-  )
+  return name
 }
 
 // Only inspect earlier turns. The active composer and later edits cannot change a reply's origin.
@@ -878,38 +1023,51 @@ function AssistantMessage({ entry, index }) {
   const { apply, preview, setPreview, busy, data, sources, messages, dockId, dockModel } =
     useContext(ChatContext)
   return (
-    <ChatItem
-      variant="docs"
-      className="pt-answer"
-      data-provider={entry.provider}
-      data-codex-mode={entry.codexMode}
-      data-role="assistant"
-      aria-label="助手回复"
-    >
-      <div className="pt-agent">
-        <span className="pt-agent-mark" aria-hidden="true">
-          <AssistantAvatar provider={entry.provider} size={34} state="idle" />
-        </span>
-        <MessageTitle entry={entry} sources={sources} />
-      </div>
-      <div className="pt-response">
-        <MessageBoxChat output={entry.content} />
-        <DraftCard
-          inputLabel={inputLabel(entry, messages, index)}
-          dockId={dockId}
-          dockModel={dockModel}
-          volume={data.catalog?.active?.volume}
-          entry={entry}
-          materials={data.materials || []}
-          apply={apply}
-          preview={preview}
-          setPreview={setPreview}
-          busy={!!busy}
+    <MessagePrimitive.Root asChild>
+      <article
+        className="pt-message pt-answer bui-theme"
+        data-turn={entry.key}
+        data-provider={entry.provider}
+        data-codex-mode={entry.codexMode}
+        data-role="assistant"
+        aria-label="助手回复"
+      >
+        <ChatItem
+          variant="docs"
+          showTitle
+          avatarProps={{ size: 34 }}
+          avatar={{
+            avatar: <AssistantAvatar provider={entry.provider} size={34} />,
+            title: messageTitle(entry, sources),
+          }}
+          message={entry.content}
+          renderMessage={() => (
+            <div className="pt-response">
+              {entry.localReason && <div className="pt-route">{entry.localReason}</div>}
+              <MessageBoxChat output={entry.content} />
+              <DraftCard
+                inputLabel={inputLabel(entry, messages, index)}
+                dockId={dockId}
+                dockModel={dockModel}
+                volume={data.catalog?.active?.volume}
+                entry={entry}
+                materials={data.materials || []}
+                apply={apply}
+                preview={preview}
+                setPreview={setPreview}
+                busy={!!busy}
+              />
+            </div>
+          )}
+          belowMessage={
+            <>
+              <MessageActions entry={entry} index={index} />
+              <Suggestions entry={entry} index={index} />
+            </>
+          }
         />
-        <MessageActions entry={entry} index={index} />
-        <Suggestions entry={entry} index={index} />
-      </div>
-    </ChatItem>
+      </article>
+    </MessagePrimitive.Root>
   )
 }
 function ThreadMessage() {
@@ -928,17 +1086,32 @@ function ThreadMessage() {
             label={
               chat.busy === 'upload'
                 ? '正在上传模型'
-                : '等待 ' + (chat.sources?.[provider] || provider || '助手') + ' 响应'
+                : chat.progressLabel || '等待 ' + (chat.sources?.[provider] || provider || '助手') + ' 响应'
             }
           />
+          <LoadingDots size={4} gap={3} />
         </article>
       </MessagePrimitive.Root>
     )
   }
   const entry = chat.messages[index] ?? (index === chat.messages.length ? chat.pending : null)
   if (!entry || entry.role !== role || id !== 'turn-' + entry.key) return null
-  if (role === 'user') return <UserMessage entry={entry} index={index} pending={entry === chat.pending} />
-  return <AssistantMessage key={(chat.current || 'new') + ':' + entry.key} entry={entry} index={index} />
+  if (role === 'user')
+    return (
+      <UserMessage
+        key={(chat.current || 'new') + ':' + entry.key + ':' + entry.content}
+        entry={entry}
+        index={index}
+        pending={entry === chat.pending}
+      />
+    )
+  return (
+    <AssistantMessage
+      key={(chat.current || 'new') + ':' + entry.key + ':' + (entry.model?.id || entry.content)}
+      entry={entry}
+      index={index}
+    />
+  )
 }
 export default function Thread({ chat }) {
   return (

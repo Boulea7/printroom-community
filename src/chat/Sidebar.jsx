@@ -15,6 +15,14 @@ import {
   Option,
   Box,
   House,
+  Folder,
+  Compass,
+  Hash,
+  ListChecks,
+  Palette,
+  ChartNoAxesColumn,
+  BookOpen,
+  FolderPen,
   ChevronRight,
   Keyboard,
   Ellipsis,
@@ -23,6 +31,7 @@ import {
   Moon,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightOpen,
   Pencil,
   Pin,
   PinOff,
@@ -51,18 +60,20 @@ import {
   MenuTrigger,
   MenuPopup,
   MenuItem,
-  Tooltip,
-  TooltipTrigger,
-  TooltipContent,
 } from '../ui/coss'
+import LayoutSidebar from '@lobehub/ui/es/Layout/components/LayoutSidebar'
+import LayoutSidebarInner from '@lobehub/ui/es/Layout/components/LayoutSidebarInner'
+import List from '@lobehub/ui/es/List/index'
+import ListRow from '@lobehub/ui/es/List/ListRow'
+import ActionIcon from '@lobehub/ui/es/ActionIcon/index'
+import Avatar from '@lobehub/ui/es/Avatar/Avatar'
+import PrintMark from '../ui/PrintMark'
 import './Sidebar.css'
 
 const SIDEBAR_MOTION = {
-  expandedWidth: 256,
-  collapsedWidth: 56,
+  expandedWidth: 264,
+  collapsedWidth: 58,
   duration: 280,
-  copyDuration: 180,
-  copyOffset: 8,
   easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
 }
 
@@ -95,9 +106,7 @@ export const Hotkey = memo(function Hotkey({ keys }) {
   return (
     <Kbd
       className="chat-hotkey"
-      aria-label={keysGroup
-        .map((k) => (k === 'mod' ? (isAppleDevice ? 'Command' : 'Control') : k))
-        .join(' ')}
+      aria-label={keysGroup.map((k) => (k === 'mod' ? (isAppleDevice ? 'Command' : 'Control') : k)).join(' ')}
     >
       {keysGroup.map((key, index) => (
         <span key={index} aria-hidden="true">
@@ -108,57 +117,9 @@ export const Hotkey = memo(function Hotkey({ keys }) {
   )
 })
 
-function RailButton({ icon, label, active = false, count, onClick, disabled, collapsed, shortcut }) {
-  const trigger = (
-    <Button
-      variant="ghost"
-      aria-label={label}
-      disabled={disabled}
-      aria-keyshortcuts={
-        shortcut
-          ? ['Meta', 'Control'].map((mod) => [mod, ...shortcut.slice(1)].join('+')).join(' ')
-          : undefined
-      }
-      data-row
-      type="button"
-      onClick={onClick}
-      className={`sidebar-row relative z-10 mx-2 flex h-10 items-center rounded-[8px] px-2.5 text-left
-        transition-[width,background-color,color,transform,translate,scale] duration-150 active:scale-[0.98]
-        ${active ? 'bg-hover-2 group-hover/glide:bg-transparent' : ''}`}
-    >
-      <span
-        className={`flex size-5 shrink-0 items-center justify-center ${active ? 'text-ink' : 'text-ink-2'}`}
-      >
-        {icon}
-      </span>
-      <span
-        className={`sidebar-copy ml-2.5 min-w-0 flex-1 truncate text-[14px] font-medium ${active ? 'text-ink' : 'text-ink-2'}`}
-      >
-        {label}
-      </span>
-      {(count || shortcut) && (
-        <span className="sidebar-copy shrink-0 text-[12px] font-medium tabular-nums text-ink-3">
-          {count || <Hotkey keys={shortcut} />}
-        </span>
-      )}
-    </Button>
-  )
-  return collapsed ? (
-    <Tooltip>
-      <TooltipTrigger render={trigger} />
-      <TooltipContent side="right">
-        {label} {shortcut && <Hotkey keys={shortcut} />}
-      </TooltipContent>
-    </Tooltip>
-  ) : (
-    trigger
-  )
-}
-
 function groupRows(rows, today) {
   const date = new Date(today)
-  const start = (delta) =>
-    new Date(date.getFullYear(), date.getMonth(), date.getDate() - delta).getTime()
+  const start = (delta) => new Date(date.getFullYear(), date.getMonth(), date.getDate() - delta).getTime()
   const groups = [
     ['置顶', Infinity],
     ['今天', start(0)],
@@ -168,14 +129,29 @@ function groupRows(rows, today) {
     ['更早', -Infinity],
   ]
   const visible = rows.filter((row) => !row.archived)
-  return groups
-    .map(([label, since], i) => ({
-      label,
-      items: visible.filter((row) =>
-        i === 0 ? row.pinned : !row.pinned && row.updatedAt >= since && row.updatedAt < groups[i - 1][1],
-      ),
-    }))
-    .filter((group) => group.items.length)
+  const grouped = new Map()
+  const timeline = groups.map(([label]) => ({
+    key: 'date-' + label,
+    label,
+    items: [],
+  }))
+  for (const row of visible) {
+    if (row.pinned) timeline[0].items.push(row)
+    else if (row.project) {
+      if (!grouped.has(row.project))
+        grouped.set(row.project, {
+          key: 'project-' + row.project,
+          label: row.project,
+          project: true,
+          items: [],
+        })
+      grouped.get(row.project).items.push(row)
+    } else {
+      const index = groups.findIndex(([, since], i) => i > 0 && row.updatedAt >= since)
+      timeline[index < 0 ? timeline.length - 1 : index].items.push(row)
+    }
+  }
+  return [timeline[0], ...grouped.values(), ...timeline.slice(1)].filter((group) => group.items.length)
 }
 
 // Lobe UI src/ContextMenu/ContextMenuTrigger.tsx · MIT · delegate to the row's existing coss menu.
@@ -194,52 +170,6 @@ function ContextMenuTrigger({ children, open, showContextMenu }) {
   })
 }
 
-// Lobe UI src/List/ListRow.tsx · MIT · interactive compact rows with sibling actions and glide.
-const ListRow = memo(function ListRow({ item, active, onSelect, onRename, buttonRef, ...triggerProps }) {
-  const { actions, disabled, label, showAction } = item
-  const handleClick = (event) => {
-    if (disabled) {
-      event.preventDefault()
-      return
-    }
-    onSelect(item, event)
-  }
-  const labelNode = <span className="sidebar-copy truncate">{label}</span>
-  return (
-    <div
-      {...triggerProps}
-      data-row
-      data-active={active}
-      className="sidebar-row chat-recent relative z-10 mx-2 flex items-center"
-    >
-      <Button
-        variant="ghost"
-        type="button"
-        title={label}
-        ref={buttonRef}
-        disabled={disabled}
-        aria-current={active ? 'page' : undefined}
-        aria-keyshortcuts="F2"
-        className="chat-pick"
-        onClick={handleClick}
-        onKeyDown={(event) => {
-          if (event.key === 'F2' && !event.nativeEvent.isComposing) {
-            event.preventDefault()
-            onRename()
-          }
-        }}
-      >
-        <span className="chat-row-body">{labelNode}</span>
-      </Button>
-      {actions != null && (
-        <span className="chat-row-actions" data-show={showAction}>
-          {actions}
-        </span>
-      )}
-    </div>
-  )
-})
-
 function Recent({ chat, item, dismiss, show }) {
   const shortcut = (command) =>
     item.id === chat.current &&
@@ -249,6 +179,10 @@ function Recent({ chat, item, dismiss, show }) {
   const { id, title } = item
   const active = id === chat.current
   const buttonRef = useRef(null)
+  const transferFocus = useRef(false)
+  const inPanel = chat.comparing === id
+  const canCompare =
+    chat.canCompare && !chat.temporary && !chat.mobile && !chat.busy && !active && !inPanel && !item.archived
   const rename = () => show('rename', item, buttonRef)
   function update(kind) {
     if (chat.busy) return
@@ -262,6 +196,7 @@ function Recent({ chat, item, dismiss, show }) {
   const [point, setPoint] = useState(null)
   function showContextMenu(event) {
     const { clientX: x, clientY: y } = event
+    transferFocus.current = false
     setPoint(x || y ? { getBoundingClientRect: () => new DOMRect(x, y, 0, 0) } : null)
     setOpen(true)
   }
@@ -269,6 +204,7 @@ function Recent({ chat, item, dismiss, show }) {
     <Menu
       open={open}
       onOpenChange={(next) => {
+        if (next) transferFocus.current = false
         setOpen(next)
         if (!next) setPoint(null)
       }}
@@ -282,13 +218,28 @@ function Recent({ chat, item, dismiss, show }) {
       </MenuTrigger>
       <MenuPopup
         anchor={point || undefined}
+        finalFocus={() => !transferFocus.current}
         className="chat-rail-menu"
         align="start"
         side={point || chat.mobile ? 'bottom' : 'right'}
       >
+        {canCompare && (
+          <MenuItem
+            onClick={() => {
+              transferFocus.current = true
+              chat.compare(id, buttonRef.current)
+            }}
+          >
+            <PanelRightOpen />
+            在右侧对照
+          </MenuItem>
+        )}
         <MenuItem onClick={rename}>
           <Pencil />
           重命名{shortcut('rename')}
+        </MenuItem>
+        <MenuItem onClick={() => show('manage', item, buttonRef)}>
+          <FolderPen /> {item.project ? '更改项目' : '移入项目'}
         </MenuItem>
         <MenuItem onClick={() => update('pin')}>
           {item.pinned ? <PinOff /> : <Pin />}
@@ -317,16 +268,41 @@ function Recent({ chat, item, dismiss, show }) {
   )
   return (
     <ContextMenuTrigger open={open} showContextMenu={chat.busy ? null : showContextMenu}>
-      <ListRow
-        active={active}
-        item={{ label: title, disabled: !!chat.busy, actions, showAction: open || active }}
-        onSelect={() => {
-          chat.choose(id)
-          dismiss()
+      <ul
+        data-row
+        className="chat-recent"
+        aria-label={title}
+        title={title}
+        ref={(root) => {
+          buttonRef.current = root?.querySelector('button.chat-pick') ?? null
         }}
-        buttonRef={buttonRef}
-        onRename={rename}
-      />
+        onKeyDown={(event) => {
+          if (event.key === 'F2' && !event.nativeEvent.isComposing && !chat.busy) {
+            event.preventDefault()
+            rename()
+          }
+        }}
+      >
+        <ListRow
+          compact
+          glide
+          active={active}
+          classNames={{ item: 'chat-pick', actions: 'chat-row-actions' }}
+          item={{
+            key: id,
+            label: title,
+            extra: inPanel ? <span className="chat-panel-tag">对照中</span> : undefined,
+            disabled: !!chat.busy,
+            actions,
+            showAction: open || active,
+            marker: item.hasModel ? <Box size={16} className="chat-topic-model" /> : <Hash size={15} />,
+          }}
+          onSelect={() => {
+            chat.choose(id)
+            dismiss()
+          }}
+        />
+      </ul>
     </ContextMenuTrigger>
   )
 }
@@ -348,9 +324,7 @@ function Account({ chat, go, show }) {
           render={<Button variant="ghost" className="sidebar-row chat-account-btn" />}
           aria-label={'账号菜单 ' + name}
         >
-          <span className="chat-initial" aria-hidden="true">
-            {Array.from(name)[0]?.toUpperCase()}
-          </span>
+          <Avatar aria-hidden shape="circle" size={28} title={name} fallbackVariant="initials" />
           <span className="sidebar-copy min-w-0 flex-1 truncate text-left">{name}</span>
           <Ellipsis className="sidebar-copy" size={16} />
         </MenuTrigger>
@@ -399,6 +373,7 @@ function SidebarNav({ chat }) {
     chat.setAction({
       kind,
       id: item?.id,
+      project: item?.project,
       title: item?.title,
       returnFocus: mobile ? undefined : returnFocus,
     })
@@ -414,145 +389,186 @@ function SidebarNav({ chat }) {
   const search = ['mod', 'K']
   const create = ['mod', 'shift', 'O']
   const shortcut = mac ? '⇧ ⌘ S' : 'Ctrl ⇧ S'
+  const items = [
+    {
+      key: 'search',
+      label: '搜索对话',
+      icon: Search,
+      shortcut: search,
+      onClick: () => show('search'),
+    },
+    {
+      key: 'new',
+      label: '新对话',
+      avatar: <PrintMark size={19} aria-hidden />,
+      icon: SquarePen,
+      disabled: !!busy,
+      shortcut: create,
+      onClick: () => {
+        chat.newChat()
+        dismiss()
+      },
+    },
+    {
+      key: 'workshop',
+      label: '创意工坊',
+      icon: Compass,
+      onClick: () => go('workshop'),
+    },
+    { key: 'models', label: '模型库', icon: Box, onClick: () => go('models') },
+    {
+      key: 'queue',
+      label: '打印队列',
+      icon: ListChecks,
+      onClick: () => go('queue'),
+    },
+  ]
+  const archive = {
+    key: 'archive',
+    label: '归档对话',
+    icon: Archive,
+    onClick: () => show('archive'),
+  }
+  const workspace = {
+    key: 'home',
+    label: '返回工作台',
+    icon: House,
+    onClick: () => go('home'),
+  }
+  const tools = [
+    { key: 'materials', label: '耗材库', icon: Palette },
+    { key: 'metrics', label: '打印统计', icon: ChartNoAxesColumn },
+    { key: 'guide', label: '使用指南', icon: BookOpen },
+  ]
+  const current = chat.empty && !chat.temporary && !chat.current ? 'new' : null
+  const closeLabel = mobile ? '关闭侧栏' : '收起侧栏'
   return (
-    <aside
+    <LayoutSidebar
+      headerHeight={0}
       data-sidebar-collapsed={collapsed}
       aria-label="对话导航"
-      className="chat-rail bui-theme relative flex shrink-0 overflow-hidden transition-[width] h-full"
+      className="chat-rail bui-theme"
       style={{
-        width: mobile
-          ? '100%'
-          : collapsed
-            ? SIDEBAR_MOTION.collapsedWidth
-            : SIDEBAR_MOTION.expandedWidth,
+        width: mobile ? '100%' : collapsed ? SIDEBAR_MOTION.collapsedWidth : SIDEBAR_MOTION.expandedWidth,
         transitionDuration: SIDEBAR_MOTION.duration + 'ms',
         transitionTimingFunction: SIDEBAR_MOTION.easing,
-        '--sidebar-copy-duration': SIDEBAR_MOTION.copyDuration + 'ms',
-        '--sidebar-copy-offset': SIDEBAR_MOTION.copyOffset + 'px',
-        '--sidebar-easing': SIDEBAR_MOTION.easing,
       }}
     >
-      <div
-        className="flex min-h-0 shrink-0 flex-col"
-        style={{ width: mobile ? '100%' : SIDEBAR_MOTION.expandedWidth }}
-      >
-        <div className="relative mb-2.5 h-10 shrink-0">
+      <div className="chat-rail-top">
+        {!collapsed && (
           <Button
             variant="ghost"
-            type="button"
-            aria-hidden={collapsed}
-            tabIndex={collapsed ? -1 : 0}
-            onClick={() => go('home')}
-            className="sidebar-workspace-control absolute left-2 top-1 flex h-8 w-[164px] items-center rounded-[8px] px-2 text-left transition-[background-color,transform,translate,scale] duration-100 hover:bg-hover-2 active:scale-[0.99]"
+            aria-label="返回工作台"
+            onClick={workspace.onClick}
+            className="sidebar-workspace-control"
           >
-            <span className="sidebar-logo flex size-5 shrink-0 items-center justify-center text-ink">
-              <img src="/mark.svg" width="20" height="20" alt="" />
-            </span>
-            <span className="sidebar-copy ml-2.5 min-w-0 flex-1 truncate text-[14px] font-medium text-ink-2">
-              返回工作台
-            </span>
+            <img src="/mark.svg" width="24" height="24" alt="" /> Printroom
           </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            type="button"
-            ref={triggerRef}
-            aria-label={mobile ? '关闭侧栏' : '收起侧栏'}
-            aria-keyshortcuts={mobile ? undefined : 'Meta+Shift+S Control+Shift+S'}
-            title={mobile ? '关闭侧栏' : '收起侧栏 · ' + shortcut}
-            aria-hidden={collapsed}
-            tabIndex={collapsed ? -1 : 0}
-            onClick={toggle}
-            className="sidebar-collapse-control absolute right-2 top-1 flex size-8 items-center justify-center rounded-[8px] text-ink-3 transition-[opacity,background-color,color] duration-150 hover:bg-hover-2 hover:text-ink"
-          >
-            {mobile ? <X size={18} /> : <PanelLeftClose size={18} />}
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon"
-            type="button"
-            ref={expandRef}
-            aria-label="展开侧栏"
-            aria-keyshortcuts="Meta+Shift+S Control+Shift+S"
-            title={'展开侧栏 · ' + shortcut}
-            aria-hidden={!collapsed}
-            tabIndex={collapsed ? 0 : -1}
-            onClick={toggle}
-            className="sidebar-expand-control absolute left-2 top-0.5 flex size-9 items-center justify-center rounded-[8px] text-ink-3 transition-[opacity,background-color,color] duration-150 hover:bg-hover-2 hover:text-ink"
-          >
-            <PanelLeftOpen size={18} />
-          </Button>
-        </div>
-
-        <GlideGroup>
-          <RailButton
-            collapsed={collapsed}
-            icon={<SquarePen size={18} />}
-            label="新对话"
-            disabled={!!busy}
-            shortcut={!mobile && create}
-            onClick={() => {
-              chat.newChat()
-              dismiss()
-            }}
-          />
-          <RailButton
-            collapsed={collapsed}
-            icon={<Search size={18} />}
-            label="搜索对话"
-            shortcut={!mobile && search}
-            onClick={() => show('search')}
-          />
-          <RailButton
-            collapsed={collapsed}
-            icon={<Box size={18} />}
-            label="模型库"
-            onClick={() => go('models')}
-          />
-          {collapsed && (
-            <RailButton
-              collapsed
-              icon={<House size={18} />}
-              label="返回工作台"
-              onClick={() => go('home')}
+        )}
+        <ActionIcon
+          ref={collapsed ? expandRef : triggerRef}
+          aria-label={collapsed ? '展开侧栏' : closeLabel}
+          aria-keyshortcuts={mobile ? undefined : 'Meta+Shift+S Control+Shift+S'}
+          title={mobile ? undefined : (collapsed ? '展开侧栏' : closeLabel) + ' · ' + shortcut}
+          size={{ size: 17, blockSize: mobile ? 44 : 34 }}
+          icon={mobile ? X : collapsed ? PanelLeftOpen : PanelLeftClose}
+          onClick={toggle}
+        />
+      </div>
+      <LayoutSidebarInner headerHeight={0} className="chat-rail-scroll">
+        {collapsed ? (
+          <div className="chat-mini">
+            {[...items, archive, workspace].map(({ key, icon, label, onClick, disabled }) => (
+              <ActionIcon
+                key={key}
+                active={key === current}
+                icon={icon}
+                size={{ size: 18, blockSize: 40 }}
+                disabled={disabled}
+                aria-label={label}
+                title={label}
+                tooltipProps={{ placement: 'right' }}
+                onClick={onClick}
+              />
+            ))}
+          </div>
+        ) : (
+          <>
+            <List
+              compact
+              glide
+              aria-label="快捷入口"
+              className="chat-links"
+              activeKey={current}
+              items={items.map(({ shortcut, label, ...item }) => ({
+                ...item,
+                label,
+                extra:
+                  !mobile && shortcut ? (
+                    <span aria-hidden>
+                      <Hotkey keys={shortcut} />
+                    </span>
+                  ) : null,
+              }))}
             />
-          )}
-          <RailButton
-            collapsed={collapsed}
-            icon={<Archive size={18} />}
-            label="归档对话"
-            onClick={() => show('archive')}
-          />
-        </GlideGroup>
-
-        <div
-          className="sidebar-copy chat-rail-scroll mt-3 min-h-0 flex-1 overflow-y-auto"
-          inert={collapsed}
-        >
-          {groups.map(({ label, items }) => (
-            <Collapsible key={label} defaultOpen>
+            {groups.map(({ key, label, project, items }) => (
+              <Collapsible key={key} defaultOpen>
+                <div className="chat-group">
+                  <CollapsibleTrigger className="chat-group-label">
+                    {project ? <Folder size={14} /> : key === 'date-置顶' ? <Pin size={13} /> : null}
+                    <span className="truncate">{label}</span>
+                    <ChevronRight />
+                  </CollapsibleTrigger>
+                  {project && (
+                    <ActionIcon
+                      aria-label={'搜索项目 ' + label}
+                      title="在项目中搜索"
+                      icon={Search}
+                      size={{ size: 14, blockSize: 30 }}
+                      onClick={() => show('search', { project: label })}
+                    />
+                  )}
+                </div>
+                <CollapsiblePanel>
+                  <GlideGroup>
+                    {items.map((item) => (
+                      <Recent key={item.id} chat={chat} item={item} dismiss={dismiss} show={show} />
+                    ))}
+                  </GlideGroup>
+                </CollapsiblePanel>
+              </Collapsible>
+            ))}
+            {!groups.length && (
+              <div className="chat-rail-empty">
+                <h3>最近对话</h3>
+                <p>{chat.temporary ? '临时对话不会出现在这里。' : '开始对话后，可在这里继续。'}</p>
+              </div>
+            )}
+            <List compact glide className="chat-links chat-archive" items={[archive]} />
+            <Collapsible defaultOpen>
               <CollapsibleTrigger className="chat-group-label">
-                {label === '置顶' && <Pin size={13} />} {label} <ChevronRight />
+                打印工具
+                <ChevronRight />
               </CollapsibleTrigger>
               <CollapsiblePanel>
-                <GlideGroup>
-                  {items.map((item) => (
-                    <Recent key={item.id} chat={chat} item={item} dismiss={dismiss} show={show} />
-                  ))}
-                </GlideGroup>
+                <List
+                  compact
+                  glide
+                  className="chat-links"
+                  items={tools.map(({ key, label, icon: Icon }) => ({
+                    key,
+                    label,
+                    onClick: () => go(key),
+                    marker: <Icon className={'chat-tool-' + key} size={17} />,
+                  }))}
+                />
               </CollapsiblePanel>
             </Collapsible>
-          ))}
-          {!groups.length && (
-            <div className="sidebar-copy mx-2 px-2 py-2 text-[12.5px] text-ink-3">
-              <h3>最近对话</h3>
-              <p>{chat.temporary ? '临时对话不会出现在这里。' : '开始对话后，可在这里继续。'}</p>
-            </div>
-          )}
-        </div>
-        <Account chat={chat} go={go} show={show} />
-      </div>
-    </aside>
+          </>
+        )}
+      </LayoutSidebarInner>
+      <Account chat={chat} go={go} show={show} />
+    </LayoutSidebar>
   )
 }
 export default function Sidebar({ chat }) {

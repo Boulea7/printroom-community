@@ -10,6 +10,12 @@ test('only named source files may cross the release boundary', () => {
     'private/config.mjs',
     '../README.md',
     'public/inventory.json',
+    'public/workshop/user.stl',
+    'public/workshop/printmark.stl',
+    'public/workshop/user.webp',
+    'public/workshop/model.gcode',
+    'src/workshop/private.json',
+    'src/workshop/catalog.local.mjs',
     'public/printers/unreviewed.webp',
     '.env',
     '.git/config',
@@ -24,6 +30,7 @@ test('only named source files may cross the release boundary', () => {
     'src/upstream/lobe/unreviewed.tsx',
     'tests/chat-history.local.mjs',
     'tests/codex-owner.local.mjs',
+    'tests/agent-client.local.mjs',
     'docs/family.md',
   ]) {
     assert.throws(() => checkFile(name, Buffer.from('text')))
@@ -46,8 +53,22 @@ test('only named source files may cross the release boundary', () => {
     'tests/chat-draft.test.mjs',
     'tests/chat-history.test.mjs',
     'tests/codex-owner.test.mjs',
+    'tests/agent-client.test.mjs',
     'src/ui/ChatParts.jsx',
     'src/ui/ChatParts.css',
+    'src/Workshop.jsx',
+    'src/Workshop.css',
+    'src/workshop/LocalPreview.jsx',
+    'src/workshop/import.mjs',
+    'src/workshop/makerworld.mjs',
+    'src/chat/Welcome.jsx',
+    'src/chat/Welcome.css',
+    'src/chat/versions.mjs',
+    'src/ui/LobeRoot.jsx',
+    'src/ui/LobeRoot.css',
+    'src/ui/LobeMessageFallback.jsx',
+    'src/ui/PrintMark.jsx',
+    'src/ui/PrintMark.css',
     'src/ui/ModelLibrary.jsx',
     'src/ui/ModelLibrary.css',
     'server/studio-receipt.mjs',
@@ -62,6 +83,7 @@ test('only named source files may cross the release boundary', () => {
     'server/google.mjs',
     'docs/google.md',
     'docs/components.md',
+    'docs/workshop.md',
     'scripts/printer-gallery.py',
   ]) {
     checkFile(name, Buffer.from('public'))
@@ -149,10 +171,7 @@ test('login attribution only references the reviewed public GitHub revisions', (
   for (const name of ['LICENSE.primer', 'LICENSE.shadcn']) {
     const bytes = readFileSync(new URL(name, base))
     assert.match(bytes.toString(), /^MIT License/)
-    assert.throws(
-      () => checkFile('src/upstream/login/' + name, bytes, ['MIT License']),
-      /内容需人工检查/,
-    )
+    assert.throws(() => checkFile('src/upstream/login/' + name, bytes, ['MIT License']), /内容需人工检查/)
   }
 })
 
@@ -161,10 +180,32 @@ test('approved gallery names also require a valid WebP header and length', () =>
   checkFile('public/printers/a1-mini.webp', example)
   checkFile('docs/preview/chat.webp', example)
   checkFile('docs/preview/login.webp', example)
+  checkFile('docs/preview/workshop.webp', example)
   assert.throws(() => checkFile('docs/preview/login.webp', example.subarray(0, 16)))
   assert.throws(() => checkFile('docs/preview/unknown.webp', example))
   assert.throws(() => checkFile('public/printers/a1-mini.webp', example.subarray(0, 16)))
   assert.throws(() => checkFile('public/printers/uncatalogued.webp', example))
+})
+
+test('workshop models, images and provenance are individually pinned', () => {
+  const catalog = 'src/workshop/catalog.mjs'
+  const read = (path) => readFileSync(new URL('../' + path, import.meta.url))
+  const mascot = 'public/workshop/printmark.webp'
+  checkFile(mascot, read(mascot))
+  assert.throws(() => checkFile(mascot, read('public/h3c-studio.webp')), /上游文件/)
+  const bytes = read(catalog)
+  checkFile(catalog, bytes)
+  assert.throws(() => checkFile(catalog, Buffer.concat([bytes, Buffer.from(' ')])), /上游文件/)
+  for (const slug of ['bits', 'chess', 'cord', 'duo', 'flute', 'fold', 'gauge', 'lean', 'swirl']) {
+    for (const ext of ['stl', 'webp']) {
+      const path = 'public/workshop/' + slug + '.' + ext
+      assert.ok(bytes.includes(path.slice('public'.length)))
+      const payload = read(path)
+      checkFile(path, payload)
+      payload[payload.length - 1] ^= 1
+      assert.throws(() => checkFile(path, payload), /上游文件/)
+    }
+  }
 })
 
 test('restricted content stops export without repeating the matched value', () => {
@@ -186,6 +227,11 @@ test('preview never writes; export is separate and refuses unsafe targets', (t) 
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const dest = join(dir, 'fresh')
   const entries = new Map([['README.md', { bytes: Buffer.from('Printroom'), mode: 0o644 }]])
+  const path = 'public/workshop/duo.stl'
+  const model = readFileSync(new URL('../' + path, import.meta.url))
+  const asset = (bytes, mode) => new Map([[path, { bytes, mode }]])
+  assert.throws(() => syncSnapshot(dest, asset(model, 0o755)), /可执行文件/)
+  assert.throws(() => syncSnapshot(dest, asset(model.subarray(0, 84), 0o644)), /摘要/)
   const preview = syncSnapshot(dest, entries)
   assert.equal(preview.changed, 1)
   assert.equal(existsSync(dest), false)

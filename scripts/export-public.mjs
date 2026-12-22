@@ -27,33 +27,38 @@ const allow = new Set(
     'cli/.gitignore cli/README.md cli/package.json cli/pack-skill.mjs cli/printroom.mjs cli/client.mjs cli/LICENSE ' +
     'mcp/.gitignore mcp/main.mjs mcp/package.json mcp/package-lock.json mcp/pack.mjs mcp/LICENSE skills/printroom/SKILL.md ' +
     'scripts/printer-gallery.py scripts/reel.py scripts/agent-codex.mjs scripts/blender-worker.py scripts/bundle.mjs scripts/export-public.mjs scripts/h3c-studio.py scripts/printer-snapshot.mjs scripts/printer-studio.mjs ' +
-    'docs/preview/chat.webp docs/preview/login.webp public/mark.svg public/h3c-studio.glb public/h3c-studio.webp public/refill-black.png public/refill-white.png public/spool-black.png public/spool-white.png ' +
+    'docs/preview/chat.webp docs/preview/login.webp docs/preview/workshop.webp public/mark.svg public/h3c-studio.glb public/h3c-studio.webp public/refill-black.png public/refill-white.png public/spool-black.png public/spool-white.png ' +
     'scripts/sync-beautiful.mjs scripts/sync-coss.mjs src/RoomShell.jsx src/RoomShell.css src/ui/LICENSE.assistant-ui ' +
     'src/upstream/beautiful/ApprovalCard.tsx src/upstream/beautiful/Chat.tsx src/upstream/beautiful/theme.css src/upstream/beautiful/README.md ' +
     'src/chat-history.mjs src/ui/ChatParts.jsx src/ui/ChatParts.css src/ui/SegmentedControl.jsx src/ui/SegmentedControl.css ' +
     'server/studio-receipt.mjs src/StudioReceipt.jsx src/StudioReceipt.css ' +
+    'src/ui/LobeRoot.jsx src/ui/LobeRoot.css src/ui/LobeMessageFallback.jsx src/ui/PrintMark.jsx src/ui/PrintMark.css ' +
+    'src/workshop/import.mjs src/workshop/makerworld.mjs src/workshop/LocalPreview.jsx src/chat/versions.mjs ' +
     'src/ui/ModelLibrary.jsx src/ui/ModelLibrary.css ' +
     'src/ui/LICENSE.beautiful-ui src/ui/LICENSE.affect src/ui/LICENSE.arc ' +
     'src/guides/SearchField.jsx src/guides/SearchField.css src/guides/FilterTable.jsx src/guides/FilterMenu.tsx src/guides/RecommendationCard.tsx src/guides/SelectionActions.jsx ' +
     'src/ui/coss.jsx src/ui/LICENSE.coss src/catalog.mjs src/filaments.mjs src/estimate-cost.mjs src/api.mjs src/base.css src/main.jsx src/preview-canvas.mjs src/preview-model.css src/preview-scene.mjs src/preview-settings.mjs src/guides/QuickPick.jsx src/guides/topics.mjs'
   ).split(' '),
 )
-const names =
-  'agent app assets auth blender catalog google jobs mail metrics models printer start'.split(' ')
+const names = 'agent app assets auth blender catalog google jobs mail metrics models printer start'.split(' ')
 for (const module of names) allow.add('server/' + module + '.mjs')
-for (const component of 'App Auth Chat Guide Home Materials Metrics ModelViewer Printer3D Queue Reel Settings Submit'.split(
+for (const component of 'App Auth Chat Guide Home Materials Metrics ModelViewer Printer3D Queue Reel Settings Submit Workshop'.split(
   ' ',
 )) {
   allow.add('src/' + component + '.jsx')
   allow.add('src/' + component + '.css')
 }
-for (const doc of 'architecture operations accounts agent google catalog filaments components blender cli design inventory mail mcp metrics models printer product queue release server deployment'.split(
+for (const doc of 'architecture operations accounts agent google catalog filaments components blender cli design inventory mail mcp metrics models printer product queue release server deployment workshop'.split(
   ' ',
 ))
   allow.add('docs/' + doc + '.md')
 for (const suite of [
   ...names,
+  'agent-client',
   'chat-history',
+  'chat-versions',
+  'workshop-import',
+  'workshop-links',
   'chat-draft',
   'cli',
   'codex-owner',
@@ -79,13 +84,33 @@ function pin(path, sha) {
   pinned.set(path, sha)
   allow.add(path)
 }
-pin(
-  'src/chat/Thread.Horizon.LICENSE',
-  '07fe65d8e50b8c706b382dde3f1e9a83b28e8017388ada0d7ef43e8b3f0738ae',
-)
+pin('src/chat/Thread.Horizon.LICENSE', '07fe65d8e50b8c706b382dde3f1e9a83b28e8017388ada0d7ef43e8b3f0738ae')
 pin('src/ui/LICENSE.flowbite-icons', 'b3282d91fbf0ac51c848c7f18fc82b67a1ffbcfaada35af81cfa0fd8966101d3')
 pin('src/upstream/lobe/LICENSE', 'e30877f436714ad1d95afeecd22ab7c0f08d963ec20eacf1540995854f63beb5')
-pin('src/upstream/lobe/README.md', 'cad849a7098ef3f8cf2c126c469a74b498b94b183953e10f232ec47f891b2a78')
+pin('src/upstream/lobe/README.md', '0121d194a5d38a09a4085b28e01a155b95b90534540726efb557a396b87a94f7')
+// Every workshop model, its studio render and the catalog recording origin and
+// licensing are one reviewed set. Never export an operator's personal library.
+pin('src/workshop/catalog.mjs', 'af6fbe0b19c7b2fc20ad8041ad90e3815705b70439c3441258c2a6c19464ab61')
+pin('public/workshop/bits.stl', '9521fe9edee1d5e81df11c1a71b7b626b99e2b9d16f656070a2c4bef9f496bae')
+pin('public/workshop/bits.webp', '2083ada66c645fe1a1dab0c2045949fcc566989d69959088a6982fa4e278c4f4')
+pin('public/workshop/chess.stl', 'bc083af8346f707e98fb5cf3033dabd83721e5314486c452504a64ca9281f82c')
+pin('public/workshop/chess.webp', '2cb214b39be6c408a1b84eb04b6f3571c4f4557365f7a25f3130b5eae565804e')
+pin('public/workshop/cord.stl', '8fd082eda2c546780d5e8a561fd60c42f07ca20f8261e9d80bb3d42c28ab8986')
+pin('public/workshop/cord.webp', 'c4cdebd022aa2040067fa4396336b1826b6b4179a4d18fb8619727828e8c42f9')
+pin('public/workshop/duo.stl', '209f6f488bf475269fa02a7e652ae96d1ddb53c26b8826de0155ce7ef03c13a0')
+pin('public/workshop/duo.webp', '602814ebce1a5354eba8afecbcad16cb1448bd4280f145885f98edd1a67a7853')
+pin('public/workshop/flute.stl', '9a1e1a468111760ab85488978258996081ada12622c33bd2754402fde3ca627e')
+pin('public/workshop/flute.webp', '389e93d569ec8723a600d6e10666e9aecfcd44647eac6af4ec07da50a3b79c7e')
+pin('public/workshop/fold.stl', 'fdacdf4164445d31459d7453528b7c89c4a98dbf722e04d06100617645e4f14e')
+pin('public/workshop/fold.webp', 'c853d56fce659f4538224500c4c548e747002afa1606cf9d067e3817f0b6331a')
+pin('public/workshop/gauge.stl', '6f55d9c3ae58393e7144387085b627597d1eb5208078078132351d41dda57229')
+pin('public/workshop/gauge.webp', '769df34f4e4114ed2d4bd39db9029f7c7d11c0ea78ac0398608e23d8eee19732')
+pin('public/workshop/lean.stl', '1f33d00e366b2f51a440b5b0d5f8e3795ecec2deb5a338c90dc17d209fde0004')
+pin('public/workshop/lean.webp', '680da1d28bf29fcee42209549cc2158a5b66cf2acfb82b097f9875bf5a604048')
+pin('public/workshop/swirl.stl', '4ed9228f6547df30db2a9e5dc624df581d997df347f4b98ede7aa7f126859dd4')
+pin('public/workshop/swirl.webp', '228ccf9c116ce266ffeb3771f80fbb7b727141bcd473148c91c72d6c39502df9')
+// Original Printroom mascot. A UI illustration only, with no printable counterpart.
+pin('public/workshop/printmark.webp', 'be97976aacc213463b535ac516c498a0e3834f71d52f4be88f5be8224d5dac2f')
 allow.add('src/ui/PrinterViewIcons.jsx')
 allow.add('src/chat/AttachmentPromptBar.jsx')
 allow.add('src/chat/AttachmentPromptBar.css')
@@ -126,6 +151,7 @@ registry(
   /^(?:(?:ui|lib|hooks)\/[a-z-]+\.tsx?|theme\.css)$/,
 )
 for (const name of [
+  'Welcome',
   'Sidebar',
   'Thread',
   'Composer',
@@ -166,7 +192,7 @@ export function checkFile(name, bytes, blocked = []) {
   if (!allow.has(name)) throw Error('路径未纳入公开许可清单，请独立审阅')
   if (pinned.has(name) && pinned.get(name) !== digest(bytes))
     throw Error('上游文件与已核准版本不一致 ' + name)
-  const binary = /\.(png|webp|glb)$/.test(name)
+  const binary = /\.(png|webp|glb|stl)$/.test(name)
   if (binary) {
     const ok = name.endsWith('.png')
       ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
@@ -174,12 +200,14 @@ export function checkFile(name, bytes, blocked = []) {
         ? bytes.toString('ascii', 0, 4) === 'RIFF' &&
           bytes.toString('ascii', 8, 12) === 'WEBP' &&
           bytes.readUInt32LE(4) === bytes.length - 8
-        : bytes.toString('ascii', 0, 4) === 'glTF'
+        : name.endsWith('.stl')
+          ? bytes.length > 84 &&
+            bytes.subarray(0, 80).equals(Buffer.alloc(80)) &&
+            bytes.length === 84 + 50 * bytes.readUInt32LE(80)
+          : bytes.toString('ascii', 0, 4) === 'glTF'
     if (!ok) throw Error('非预期资产格式 ' + name)
   }
-  const text = binary
-    ? bytes.toString('latin1')
-    : new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  const text = binary ? bytes.toString('latin1') : new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   if (name === '.env.example') {
     const assigned = text
       .split(/\r?\n/)
@@ -269,8 +297,10 @@ export function syncSnapshot(dest, entries, apply = false) {
   const manifest = []
   for (const [path, { bytes, mode }] of entries) {
     if (!allow.has(path)) throw Error('路径不在清单')
+    if (path.startsWith('public/workshop/') && mode !== 0o644) throw Error('工坊模型和封面不能是可执行文件')
     const file = join(dest, path)
     const hash = digest(bytes)
+    if (pinned.has(path) && pinned.get(path) !== hash) throw Error('导出摘要不匹配 ' + path)
     const action = !existsSync(file)
       ? 'add'
       : hash === digest(readFileSync(file)) && (lstatSync(file).mode & 0o111) === (mode & 0o111)

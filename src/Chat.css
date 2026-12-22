@@ -2,14 +2,14 @@
 .prc-chat {
   --chat-width: 768px;
   --chat-pad: 24px;
-  --chat-rail: 256px;
-  --chat-sidebar: #f9f9f9;
+  --chat-rail: 264px;
+  --chat-sidebar: #f7f7f7;
   --chat-main: #fff;
   --text: #171717;
   --muted: #646464;
   --line: #e5e5e5;
   --soft: #f4f4f4;
-  background: var(--chat-main);
+  background: var(--chat-sidebar);
   color: var(--text);
   position: relative;
   isolation: isolate;
@@ -22,16 +22,16 @@
   transition: grid-template-columns 0.24s cubic-bezier(0.16, 1, 0.3, 1);
 }
 [data-theme='dark'] .prc-chat {
-  --chat-main: #212121;
-  --chat-sidebar: #171717;
-  --surface: #303030;
+  --chat-main: #0e0e0e;
+  --chat-sidebar: #000;
+  --surface: #1b1b1b;
   --text: #ececec;
   --muted: #b4b4b4;
-  --line: #424242;
-  --soft: #2f2f2f;
+  --line: #303030;
+  --soft: #222;
 }
 .prc-chat[data-collapsed='true'] {
-  --chat-rail: 56px;
+  --chat-rail: 58px;
 }
 .prc-main {
   display: flex;
@@ -42,20 +42,15 @@
   overscroll-behavior: contain;
   background: var(--chat-main);
 }
+@media (min-width: 769px) {
+  .prc-main {
+    border-start-start-radius: 18px;
+    border-end-start-radius: 18px;
+  }
+}
 .prc-chat[data-empty='true'] .prc-dock {
-  margin-block: auto;
-  padding-block: 32px clamp(44px, 11dvh, 135px);
-}
-.prc-hero {
-  text-align: center;
-  margin-bottom: 30px;
-}
-.prc-hero h1 {
-  font-size: clamp(26px, 2.25vw, 32px);
-  letter-spacing: -0.035em;
-  line-height: 1.35;
-  font-weight: 550;
-  margin: 0;
+  width: 100%;
+  padding: 0;
 }
 .prc-scroll {
   flex: 1;
@@ -132,9 +127,7 @@
     grid-column: 1;
     grid-row: 1;
   }
-  .prc-hero {
-    margin-bottom: 24px;
-  }
+
   .prc-thread {
     padding-block: 12px;
     gap: 12px;
@@ -149,19 +142,7 @@
     margin-bottom: 6px;
   }
 }
-@media (max-height: 560px) {
-  .prc-chat[data-empty='true'] .prc-dock {
-    padding-block: 12px;
-  }
-  .prc-hero {
-    margin-bottom: 12px;
-  }
-  .prc-hero h1 {
-    font-size: 22px;
-  }
-}
 .prc-chat[data-keyboard] .prc-note,
-.prc-chat[data-keyboard] .prc-hero,
 .prc-chat[data-keyboard] .pc2-choices {
   display: none;
 }
@@ -170,7 +151,6 @@
   padding-block: 6px;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .prc-hero,
   .prc-drop {
     animation: prc-enter 0.18s ease-out both;
   }
@@ -190,86 +170,9 @@
     transition: none;
   }
 }
-.prc-hero .bcp-avatar {
-  margin-bottom: 14px;
-}
-.prc-ask {
-  width: 100%;
-  display: flex;
-  justify-content: center;
-  margin-top: 16px;
-}
-.prc-ask-surface {
-  overflow: hidden;
-  max-width: 100%;
-  color: var(--muted);
-  border-radius: 18px;
-}
-.prc-ask-surface[data-folded='false'] {
-  width: min(480px, 100%);
-  border: 1px solid var(--line);
-  background: var(--surface);
-  box-shadow: var(--shadow);
-}
-.prc-ask-surface[data-folded='true'] {
-  border-radius: 999px;
-}
-.prc-ask-surface > button:hover {
-  color: var(--text);
-}
-.prc-ask-surface > button:focus-visible {
-  outline-offset: -3px;
-}
-.prc-ask-card {
-  padding: 10px 14px 14px;
-  text-align: left;
-}
-.prc-ask-card > div {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.prc-ask-card > div:first-child {
-  justify-content: space-between;
-}
-.prc-ask-card h2 {
-  font-size: 15px;
-  font-weight: 570;
-  color: var(--text);
-}
-.prc-ask-card p {
-  font-size: 13px;
-  margin: 4px 0 14px;
-  line-height: 1.6;
-}
-.prc-ask-card button {
-  font-size: 13px;
-  color: var(--text);
-}
 .prc-uploads {
   margin: 0 auto 10px;
   display: flex;
-}
-.prc-chat[data-keyboard] .prc-ask {
-  display: none;
-}
-@media (max-width: 520px) {
-  .prc-ask-card > div:last-child {
-    display: grid;
-    grid-template-columns: 1fr;
-  }
-  .prc-ask-card button {
-    min-height: 38px;
-  }
-  .prc-ask {
-    margin-top: 10px;
-  }
-}
-@media (max-height: 620px) {
-  .prc-hero .bcp-avatar {
-    display: none;
-  }
 }
 .prc-recover {
   padding: 0 24px 24px;
@@ -298,9 +201,6 @@
 }
 .prc-scroll:focus-visible {
   outline: 2px solid color-mix(in srgb, var(--muted) 50%, transparent);
-}
-.prc-hero .lobe-agent-avatar {
-  margin-inline: auto;
 }
 
 .prc-chat[data-keyboard] .prc-note[data-online='true'] {

@@ -1,19 +1,25 @@
 /* Printroom sizing and palette over the coss sidebar and its portaled sheet. */
 .room-shell,
 [data-sidebar='sidebar'][data-mobile] {
-  --room-side: #f9f9f9;
+  --room-side: #f7f7f7;
   --room-hover: #efefef;
   --room-current: #e8e8e8;
   --room-border: #0000000e;
 }
 [data-theme='dark'] :is(.room-shell, [data-sidebar='sidebar'][data-mobile]) {
-  --room-side: #171717;
+  --room-side: #000;
   --room-hover: #242424;
-  --room-current: #303030;
+  --room-current: #262626;
   --room-border: #ffffff0c;
+}
+.room-shell {
+  background: var(--room-side);
 }
 .room-main {
   background: var(--bg);
+  border-start-start-radius: 18px;
+  border-end-start-radius: 18px;
+  box-shadow: 0 0 0 1px var(--room-border);
   min-width: 0;
 }
 .room-skip {
@@ -28,7 +34,7 @@
   transform: none;
 }
 .room-sidebar {
-  border-color: var(--room-border);
+  border-inline-end: 0;
   height: 100dvh;
 }
 .room-sidebar [data-sidebar='sidebar'],
@@ -40,9 +46,11 @@
   max-width: min(88vw, 320px);
   padding: 0;
 }
-/* Lobe UI src/SideNav/style.ts · 58px collapsed rail, replace hard minimum height with a scrollable body. */
+/* Keep SideNav scrollable below its default 640px minimum height. */
 .room-rail,
-.room-rail-top,
+.room-rail .lobe-side-nav__top,
+.room-rail .lobe-side-nav__top-actions,
+.room-rail .lobe-side-nav__bottom-actions,
 .room-routes {
   display: flex;
   flex-direction: column;
@@ -50,15 +58,19 @@
   width: 100%;
 }
 .room-rail {
+  background: var(--room-side);
+  border-inline-end: 0;
   justify-content: space-between;
   height: 100%;
   padding-block: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-bottom));
 }
-.room-rail-top {
+.room-rail .lobe-side-nav__top,
+.room-rail .lobe-side-nav__top-actions {
   gap: 12px;
   flex: 1;
 }
 .room-top {
+  width: 100%;
   flex-direction: row;
   align-items: center;
   justify-content: center;
@@ -72,6 +84,7 @@
   height: auto;
 }
 .room-rail [data-sidebar='footer'] {
+  width: 100%;
   flex-shrink: 0;
   padding: 8px 9px 0;
   position: relative;
@@ -89,7 +102,8 @@
   .room-rail {
     padding-block: 4px;
   }
-  .room-rail-top {
+  .room-rail .lobe-side-nav__top,
+  .room-rail .lobe-side-nav__top-actions {
     gap: 2px;
   }
   .room-rail [data-sidebar='footer'] [data-sidebar='menu'] {
@@ -121,8 +135,6 @@
 }
 .room-routes [data-sidebar='group-label'] {
   font-weight: 500;
-}
-.room-routes [data-sidebar='group-label'] {
   padding-inline: 10px;
   color: var(--muted);
   font-size: 12px;
@@ -133,7 +145,7 @@
 :is(.room-routes, .room-bottom) [data-sidebar='menu-button'],
 .room-mobile [data-sidebar='trigger'],
 .room-mobile a:not(.room-brand) {
-  border-radius: 10px;
+  border-radius: 8px;
   height: 40px;
   gap: 10px;
   padding-inline: 10px;
@@ -178,17 +190,6 @@
   text-overflow: ellipsis;
   margin-right: auto;
   font-weight: 550;
-}
-/* Lobe UI src/Avatar/utils.ts · keep name-derived tints local to the account. */
-.room-initials [data-slot='avatar-fallback'] {
-  background: hsl(var(--room-hue) 42% 91%);
-  color: hsl(var(--room-hue) 45% 24%);
-  box-shadow: inset 0 0 0 1px #00000008;
-  font-weight: 600;
-}
-[data-theme='dark'] .room-initials [data-slot='avatar-fallback'] {
-  background: hsl(var(--room-hue) 22% 24%);
-  color: hsl(var(--room-hue) 60% 87%);
 }
 .room-account svg {
   color: var(--muted);
@@ -252,10 +253,54 @@
   }
 }
 
-.room-glide {
-  inset-inline: 0;
+.room-routes .lobe-list {
+  gap: 2px;
+}
+.room-routes .lobe-list__item,
+.room-routes .room-icon-link {
+  height: 40px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+}
+.room-routes .room-icon-link {
+  width: 40px;
+}
+.room-routes .lobe-list__item {
+  padding-inline: 10px;
+  gap: 10px;
+  text-decoration: none;
+  font-size: 14px;
+}
+.room-routes .lobe-list__marker {
+  justify-content: center;
+  width: 20px;
+}
+.room-routes .lobe-list__glide {
+  border-radius: 8px;
   background: var(--room-hover);
-  border-radius: 10px;
+}
+.room-routes [aria-current='page'] {
+  background: var(--room-current);
+  color: var(--text);
+  font-weight: 600;
+}
+.room-routes .lobe-list__item:focus-visible {
+  background: var(--room-hover);
+}
+.room-routes .lobe-hotkey,
+.room-account-menu .lobe-hotkey {
+  margin-inline-start: auto;
+  color: var(--muted);
+}
+@media (width < 800px) {
+  .room-main {
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .room-routes .lobe-list__item {
+    height: 44px;
+    font-size: 15px;
+  }
 }
 .room-routes [data-sidebar='menu-button'] {
   position: relative;
@@ -310,63 +355,6 @@
   padding-inline: 10px;
   border-radius: 9px;
   cursor: pointer;
-}
-/* Lobe UI src/Hotkey/style.ts */
-.room-hotkey {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-}
-.room-routes .room-hotkey,
-.room-account-menu .room-hotkey {
-  margin-inline-start: auto;
-}
-.room-hotkey > kbd {
-  display: inline-flex;
-  gap: 3px;
-  align-items: center;
-  justify-content: center;
-  height: 1.8em;
-  min-width: 1.8em;
-  padding-inline: 5px;
-  overflow: hidden;
-  border-radius: 6px;
-  font: 500 12px/1.1 var(--font-sans);
-  white-space: nowrap;
-  color: var(--muted);
-  background: color-mix(in srgb, var(--text) 4%, transparent);
-}
-.room-hotkey > kbd svg.lucide {
-  width: 13px;
-  height: 13px;
-}
-.room-tip .room-hotkey {
-  margin-inline-start: 4px;
-}
-.room-tip {
-  pointer-events: none;
-  border-color: var(--line);
-}
-/* Lobe UI src/ActionIcon/style.ts */
-.room-action {
-  color: var(--muted);
-  transition:
-    background-color 150ms var(--ease-out),
-    color 150ms var(--ease-out);
-}
-.room-action:hover:not(:active) {
-  color: var(--text-secondary);
-  background: var(--room-hover, var(--soft));
-}
-.room-action:active,
-.room-action[data-active='true'] {
-  color: var(--text);
-  background: var(--room-current, var(--line));
-}
-.room-action svg.lucide {
-  width: 20px;
-  height: 20px;
-  stroke-width: 2;
 }
 .room-routes [data-sidebar='menu-button']:not([data-active='true']) {
   color: var(--text-secondary);
@@ -444,8 +432,8 @@
     display: none;
   }
 }
-@media (hover: none) {
-  .room-glide {
+@media (hover: none), (prefers-reduced-motion: reduce) {
+  .room-routes .lobe-list__glide {
     display: none;
   }
 }

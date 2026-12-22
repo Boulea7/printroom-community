@@ -1,6 +1,6 @@
 # Printroom
 
-**v0.5.0 · [Open chat](http://127.0.0.1:38164/#chat) · [Model library](http://127.0.0.1:38164/#models)** after starting the local server.
+**v0.6.0 · [Open chat](http://127.0.0.1:38164/#chat) · [Workshop](http://127.0.0.1:38164/#workshop) · [Model library](http://127.0.0.1:38164/#models)** after starting the local server.
 
 [中文](README.md) · [Operations](docs/operations.md) · [CLI](docs/cli.md) · [MCP](docs/mcp.md) · [Architecture](docs/architecture.md)
 
@@ -14,7 +14,7 @@ Each site has **one active printer**. The default is a Bambu Lab H3C with AMS 3H
 
 [![Printroom sign-in and printer gallery](docs/preview/login.webp)](http://127.0.0.1:38164/)
 
-The interface combines [adapted Lobe UI source](src/upstream/lobe/README.md) with assistant-ui chat components. See the [implementation comparisons](docs/design.md#四种对话实现的取舍).
+The chat interface uses [Lobe UI 6.32.0 components](src/upstream/lobe/README.md) with the assistant-ui runtime. See the [implementation comparisons](docs/design.md#四种对话实现的取舍).
 
 ## Start on your computer
 
@@ -57,11 +57,19 @@ Browse [25 filament profiles](docs/filaments.md) in the guide. Check inventory f
 
 [Monthly reports](docs/metrics.md) group jobs by submission month and separate waiting, printing, pauses and bed clearance. Operators can compare estimates with recorded material, electricity, machine and labor costs. Members see their own timings and, if enabled by the operator, their own estimated totals.
 
+## Pick a model in the workshop
+
+[![Browse models in Printroom](docs/preview/workshop.webp)](http://127.0.0.1:38164/#workshop)
+
+Choose **创意工坊** at sign-in or in the sidebar. Preview any of nine bundled models in 3D. Use 设置打印 to configure a print, 带入对话 to prepare an unsent question, or 仅加入模型库 to save the file. These actions add a model to your library. Only a separate submission puts a job in the queue.
+
+**MakerWorld** lists 14 curated links covering China and global sites. Search the selection, add a model URL or open a regional search on MakerWorld. Check the creator’s terms, download an authorized file there and return to import it. This workflow uses links and manual imports without mirroring the live catalogue or accessing your MakerWorld account. [Sources and usage notes](docs/workshop.md).
+
 ## From chat to a print draft
 
 [![Printroom chat and print settings](docs/preview/chat.webp)](http://127.0.0.1:38164/#chat)
 
-1. Choose 进入对话 on the sign-in page or 对话 (Chat) in the left sidebar. On the dashboard, 进入对话 opens an unsent draft. 上传并设置打印 uploads a model for review. With a file attached, the button reads 用附件设置打印. On mobile, open navigation at the top left. Inside chat, the sidebar shows history, the model library and a link back to the dashboard.
+1. Choose 对话 on the sign-in page or 对话 (Chat) in the left sidebar. On the dashboard, the send icon opens an unsent draft. 上传模型 uploads a model for review. With a file attached, the button reads 用附件设置打印. On mobile, open navigation at the top left. Inside chat, the sidebar shows history, the model library and a link back to the dashboard.
 2. Type `/` in an empty composer for prompts, or `@` followed by a filename to attach one of your models. Use **+** to upload files. After a batch upload, choose one model for this chat. Compatible browsers offer opt-in Chinese dictation. Your browser may send audio to its speech service. [Voice and privacy details](docs/agent.md#输入和隐私).
 3. Try “用白色 PLA，层高 0.16，打两份” (two in white PLA at 0.16 mm), then “改成蓝色，再加一份” (switch to blue and add one). On the same model, adjustments preserve unchanged settings. Review the draft and visibility before submitting. Chats stay in the current tab by default. Saving recent chats in this browser for 30 days is optional.
 4. For supported H3C handoffs, the operator can [run a local Studio slice](docs/printer.md), refresh the receipt in the queue, check the settings and adopt the new time estimate. The estimate can feed a cost calculation. This neither consumes stock nor starts the printer.
@@ -70,7 +78,11 @@ Browse [25 filament profiles](docs/filaments.md) in the guide. Check inventory f
 
 When the selected model matches the latest reply, use a follow-up suggestion to draft a question about a test print, color choices or wait time. Review it before sending.
 
-**Compare two versions.** On wide screens, select 在右侧预览 on the model card to pin a preview using the original file dimensions. Switching preview versions leaves the chat attachment unchanged. Quote part of a reply or branch from a saved message before changing the material. Search with ⌘/Ctrl + K. Select an entire chat or just the latest answer for an editable text or Markdown export. Files and queue entries have separate visibility controls. See the [interaction guide and limits](docs/design.md#chatgpt-web-常见操作对照) and [component sources](docs/components.md).
+**Follow progress.** Online chat and model creation can show [processing stages](docs/agent.md#查看进度和停止等待). The complete answer appears after validation. If you stop waiting, check your library before retrying. A save already in progress may still finish.
+
+**Compare two versions.** In a regular chat on a wide screen, open another unarchived topic’s menu and choose 在右侧对照 to read it alongside the active chat. Only the main chat can send messages. Choose 打开该话题 to continue there. Alternatively, select 在右侧预览 on the model card to pin a preview using the original file dimensions. Switching preview versions leaves the chat attachment unchanged. Quote part of a reply or branch from a saved message before changing the material. Edit a question in place or regenerate an answer and switch versions on the message. Search by project, text or model name with ⌘/Ctrl + K.
+
+**Share a conversation.** Choose 分享 to review the current version or last reply. Check the automatic masking and remove any remaining personal details. Download a PNG of the reviewed text, save TXT, Markdown or JSON, or print to PDF through the browser. Exports omit the comparison panel and model files. Files and queue entries have separate visibility controls. See the [interaction guide and limits](docs/design.md#chatgpt-web-常见操作对照) and [component sources](docs/components.md).
 
 ## Terminal and agents
 

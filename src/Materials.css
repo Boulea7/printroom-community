@@ -351,14 +351,6 @@
 .mat-picked button:hover {
   border-color: var(--mat-ring);
 }
-.mat-spin {
-  animation: mat-turn 1s linear infinite;
-}
-@keyframes mat-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
 @keyframes mat-up {
   from {
     opacity: 0;
@@ -826,16 +818,6 @@
     align-items: stretch;
     gap: 12px;
   }
-  .mat-sources [role='group'] {
-    width: 100%;
-    max-width: 100%;
-  }
-  .mat-sources [role='group'] button {
-    min-height: 38px;
-    padding-inline: 4px;
-    font-size: 12px;
-    white-space: nowrap;
-  }
   .mat-search-wrap .mat-search {
     min-width: 0;
     flex: 1;
@@ -1179,9 +1161,6 @@
     flex: 1;
     min-width: 130px;
   }
-  .mat-header-actions .ui-icb {
-    flex: none;
-  }
   .mat-card:only-child {
     grid-template-columns: 32% minmax(0, 1fr);
     gap: 4px 12px;
@@ -1256,8 +1235,44 @@
   font-size: 12px;
   line-height: 1.5;
 }
-.mat-sources .pr-segments {
+.mat-sources .mat-source-switch {
   max-width: 100%;
+  width: fit-content;
+}
+.mat-sources > div {
+  min-width: 0;
+  gap: 0;
+}
+.mat-sources label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.mat-page .mat-empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+@media (max-width: 720px) {
+  .mat-sources > div,
+  .mat-sources .mat-source-switch {
+    width: 100%;
+  }
+  .mat-sources button[data-segmented-item] {
+    flex: 1;
+    min-height: 38px;
+    white-space: nowrap;
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+}
+@media (max-width: 360px) {
+  .mat-sources button[data-segmented-item] {
+    font-size: 12px;
+  }
 }
 .mat-search-wrap {
   margin-left: auto;

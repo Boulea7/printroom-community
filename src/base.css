@@ -56,10 +56,10 @@
   }
   :root[data-theme='dark'] {
     color-scheme: dark;
-    --bg: #212121;
-    --surface: #262626;
-    --soft: #303030;
-    --line: #404040;
+    --bg: #0e0e0e;
+    --surface: #1b1b1b;
+    --soft: #242424;
+    --line: #353535;
     --text: #f6f6f7;
     --text-secondary: #d7d7db;
     --muted: #b4b4bb;
@@ -357,6 +357,14 @@
 }
 [data-slot='toast-viewport'] {
   z-index: 200;
+}
+/* Leave both edges reachable for navigation and the modal close button. */
+[data-slot='toast-viewport'][data-position='top-center'] {
+  --toast-inset: max(64px, env(safe-area-inset-left), env(safe-area-inset-right));
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+}
+[data-slot='toast-viewport'][data-position='bottom-center'] {
+  bottom: max(var(--toast-inset), env(safe-area-inset-bottom, 0px));
 }
 @keyframes shell-entry {
   from {

@@ -417,39 +417,18 @@
   }
 }
 /* Lobe UI src/GuideCard/style.ts · MIT, see ./upstream/lobe/LICENSE */
-.guide-card {
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 16px;
-  overflow: hidden;
-  border-radius: var(--radius);
-  padding: 22px;
+.guide-layout .guide-card {
   margin-bottom: 20px;
-  --card-soft: color-mix(in srgb, var(--soft) 72%, var(--surface));
-  --card-faint: color-mix(in srgb, var(--soft) 29%, var(--surface));
-}
-.guide-card[data-variant='filled'] {
-  background: linear-gradient(to bottom, var(--card-faint), var(--card-soft));
   border: 1px solid var(--line);
-}
-[data-theme='dark'] .guide-card[data-variant='filled'] {
-  background: linear-gradient(to bottom, var(--card-soft), var(--card-faint));
 }
 .guide-card[data-variant='outlined'] {
-  border: 1px solid var(--line);
-  padding: 18px 46px 18px 18px;
+  padding-inline-end: 36px;
 }
-.guide-card[data-shadow='true'] {
-  box-shadow:
-    0 1px 0 -1px var(--line),
-    0 1px 2px -0.5px var(--line),
-    0 3px 6px -4px var(--line);
-}
-.guide-card .guide-card-close {
-  position: absolute;
-  inset-block-start: 8px;
-  inset-inline-end: 8px;
+.guide-card h2,
+.guide-card-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .guide-card-cover {
   display: grid;
@@ -467,20 +446,9 @@
   height: 23px;
   stroke-width: 1.65;
 }
-.guide-card-content {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  align-items: start;
-}
-.guide-card-title {
-  font-size: 16px;
-  font-weight: 600;
-}
-.guide-card-title h2 {
+.guide-card h2 {
   font-size: clamp(21px, 2vw, 26px);
-  margin: 4px 0 0;
+  margin: 0;
   font-weight: 630;
   letter-spacing: -0.02em;
 }
@@ -543,9 +511,6 @@
 .guide-check-footer .btn {
   white-space: nowrap;
 }
-.guide-card[data-variant='filled'] .guide-card-content {
-  padding-top: 1px;
-}
 @media (max-width: 640px) {
   .guide-steps label {
     padding-block: 7px;
@@ -593,10 +558,6 @@
   gap: clamp(24px, 4vw, 54px);
 }
 @media (max-width: 640px) {
-  .guide-card {
-    padding: 16px;
-    gap: 10px;
-  }
   .guide-card-cover {
     width: 34px;
     height: 34px;
@@ -606,15 +567,9 @@
     width: 19px;
     height: 19px;
   }
-  .guide-card-title h2 {
+  .guide-card h2 {
     margin: 1px 0 0;
     font-size: 20px;
-  }
-  .guide-card[data-variant='filled'] .guide-card-desc {
-    margin-left: -44px;
-  }
-  .guide-card[data-variant='outlined'] {
-    padding: 14px 38px 14px 14px;
   }
   .guide-steps {
     padding: 13px 15px;

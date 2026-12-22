@@ -1,3 +1,6 @@
+import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
+import WorkshopButton from '@lobehub/ui/es/Button/Button'
+import Descriptions from '@lobehub/ui/es/Descriptions/Descriptions'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
@@ -129,38 +132,6 @@ function SubmitFooter({ busy, warning, error, hint, connected, summary }) {
       </div>
       {hint && !warning && <p className="ps-caption">{hint}</p>}
     </footer>
-  )
-}
-
-// Lobe UI src/Descriptions/Descriptions.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
-function Descriptions({ items, column = 1, className = '', valueRender = (item) => item.children }) {
-  const columnCount = Math.max(1, Math.floor(column))
-  let cursor = 0
-  const placements = items.map((item) => {
-    const span = Math.min(Math.max(Math.floor(item.span ?? 1), 1), columnCount)
-    if (cursor + span > columnCount) cursor = 0
-    const start = cursor
-    cursor = (cursor + span) % columnCount
-    return { span, start }
-  })
-  return (
-    <dl
-      className={'ps-descriptions ' + className}
-      style={{ gridTemplateColumns: 'repeat(' + columnCount + ', auto minmax(0, 1fr))' }}
-    >
-      {items.map((item, index) => {
-        const { span, start } = placements[index]
-        return (
-          <div key={item.key ?? item.label}>
-            <dt style={{ gridColumn: start * 2 + 1 }}>{item.label}</dt>
-            <dd style={{ gridColumn: start * 2 + 2 + ' / span ' + (span * 2 - 1) }}>
-              {valueRender(item, index)}
-              {item.hint != null && <div className="ps-caption">{item.hint}</div>}
-            </dd>
-          </div>
-        )
-      })}
-    </dl>
   )
 }
 
@@ -309,7 +280,9 @@ function QuickSetup({ settings, change }) {
                 change({
                   ...structure,
                   ...(layer
-                    ? { layerHeight: Math.min(layer, Number((0.8 * settings.nozzle).toFixed(2))) }
+                    ? {
+                        layerHeight: Math.min(layer, Number((0.8 * settings.nozzle).toFixed(2))),
+                      }
                     : {}),
                 })
                 setOpen(false)
@@ -324,7 +297,11 @@ function QuickSetup({ settings, change }) {
 const layouts = ['横排', '纵排', '网格']
 const directions = ['保持朝向', '旋转 90°']
 function BatchEstimate({ dims, volume, copies }) {
-  const [layout, setLayout] = useState({ segment: 0, values: { gap: 5, edge: 10 }, type: directions[0] })
+  const [layout, setLayout] = useState({
+    segment: 0,
+    values: { gap: 5, edge: 10 },
+    type: directions[0],
+  })
   const {
     segment,
     values: { gap, edge },
@@ -342,8 +319,22 @@ function BatchEstimate({ dims, volume, copies }) {
     <div className="ps-batch bui-theme">
       <FineTuneCard
         fields={[
-          { key: 'gap', label: '间距', value: 5, min: 1, max: 100, suffix: 'mm' },
-          { key: 'edge', label: '留边', value: 10, min: 0, max: 100, suffix: 'mm' },
+          {
+            key: 'gap',
+            label: '间距',
+            value: 5,
+            min: 1,
+            max: 100,
+            suffix: 'mm',
+          },
+          {
+            key: 'edge',
+            label: '留边',
+            value: 10,
+            min: 0,
+            max: 100,
+            suffix: 'mm',
+          },
         ]}
         options={directions}
         labels={{
@@ -551,6 +542,7 @@ function FileArea({
   original,
   restore,
   openLibrary,
+  openWorkshop,
   replace,
   setReplace,
 }) {
@@ -569,6 +561,19 @@ function FileArea({
           <Box />
           {replace ? '更换模型' : model ? '模型预览' : '添加模型'}
         </h2>
+        {!model && (
+          <WorkshopButton
+            htmlType="button"
+            className="ps-workshop"
+            size="middle"
+            icon={Grid2X2}
+            variant="secondary"
+            disabled={uploading}
+            onClick={openWorkshop}
+          >
+            创意工坊
+          </WorkshopButton>
+        )}
         {model && (
           <Button size="sm" variant="ghost" disabled={uploading} onClick={() => setReplace((v) => !v)}>
             {replace ? (
@@ -624,7 +629,8 @@ function FileArea({
           </div>
           {dims && (
             <Descriptions
-              className="ps-size"
+              colon={false}
+              className="ps-descriptions ps-size"
               column={2}
               items={[
                 {
@@ -916,23 +922,15 @@ function Parameters({ active, isH3c, model, settings, change }) {
         </h2>
         <div className="ps-tools">
           <QuickSetup settings={settings} change={change} />
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="恢复默认"
-                  onClick={() =>
-                    change(settingsFrom({ materialIds: settings.materialIds, notes: settings.notes }, active))
-                  }
-                />
-              }
-            >
-              <RotateCcw />
-            </TooltipTrigger>
-            <TooltipPopup>恢复默认参数</TooltipPopup>
-          </Tooltip>
+          <ActionIcon
+            aria-label="恢复默认"
+            title="恢复默认参数"
+            size={{ size: 16, blockSize: 36 }}
+            icon={RotateCcw}
+            onClick={() =>
+              change(settingsFrom({ materialIds: settings.materialIds, notes: settings.notes }, active))
+            }
+          />
         </div>
       </div>
       <div className="ps-presets">
@@ -960,7 +958,10 @@ function Parameters({ active, isH3c, model, settings, change }) {
             items={nozzles}
             value={active.nozzles.includes(nozzle) ? nozzle : null}
             onValueChange={(n) =>
-              change({ nozzle: n, layerHeight: Math.min(layerHeight || 0.2, Number((n * 0.8).toFixed(2))) })
+              change({
+                nozzle: n,
+                layerHeight: Math.min(layerHeight || 0.2, Number((n * 0.8).toFixed(2))),
+              })
             }
           >
             <SelectTrigger aria-label="喷嘴直径">
@@ -1079,7 +1080,7 @@ function ReceiptCard({ merchant, meta, status, items, rows, totalLabel, total, f
             </div>
           </div>
         ))}
-        <Descriptions items={rows} />
+        <Descriptions className="ps-descriptions" colon={false} items={rows} />
       </div>
       <div className="ps-receipt-total">
         <span>{totalLabel}</span>
@@ -1119,7 +1120,10 @@ function Review({
         </div>
       ),
     },
-    { label: '精度', children: '喷嘴 ' + settings.nozzle + ' mm · 层高 ' + settings.layerHeight + ' mm' },
+    {
+      label: '精度',
+      children: '喷嘴 ' + settings.nozzle + ' mm · 层高 ' + settings.layerHeight + ' mm',
+    },
     {
       label: '结构',
       children:
@@ -1137,7 +1141,10 @@ function Review({
           ? import.meta.env.VITE_PRINTROOM_PICKUP || '本地自取'
           : '希望寄送，另行确认地址',
     },
-    { label: '可见范围', children: draft.private ? '私密，仅你和机主能看详情' : '成员可见任务名和打印参数' },
+    {
+      label: '可见范围',
+      children: draft.private ? '私密，仅你和机主能看详情' : '成员可见任务名和打印参数',
+    },
     ...(settings.notes?.trim() ? [{ label: '备注', children: settings.notes }] : []),
   ]
   return (
@@ -1308,7 +1315,14 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
   }
   const chat = () => {
     const text = model ? '请结合当前模型和选材检查尺寸、层高和支撑，给出打印建议。' : ''
-    setInitial({ model, settings, draft, message: text, chatDraft: { text }, fromSubmit: true })
+    setInitial({
+      model,
+      settings,
+      draft,
+      message: text,
+      chatDraft: { text },
+      fromSubmit: true,
+    })
     navigate('chat')
   }
   useEffect(() => {
@@ -1328,7 +1342,11 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     try {
       const result = await api('/api/chat', {
         method: 'POST',
-        body: { message: '减面到 ' + faces + ' 面', provider: 'local', modelId: model.id },
+        body: {
+          message: '减面到 ' + faces + ' 面',
+          provider: 'local',
+          modelId: model.id,
+        },
       })
       if (!result.model) throw Error(result.reply || '未生成副本，原模型未修改。')
       if (alive.current) {
@@ -1362,7 +1380,11 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     try {
       const body = new FormData()
       body.append('file', file)
-      const { model: m } = await api('/api/models', { method: 'POST', body, signal: controller.signal })
+      const { model: m } = await api('/api/models', {
+        method: 'POST',
+        body,
+        signal: controller.signal,
+      })
       if (alive.current) {
         choose(m)
         notify(
@@ -1413,7 +1435,10 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
       await api('/api/jobs', {
         method: 'POST',
         body,
-        headers: { 'Idempotency-Key': key.current.id, 'X-Printroom-Printer': active.id },
+        headers: {
+          'Idempotency-Key': key.current.id,
+          'X-Printroom-Printer': active.id,
+        },
       })
     } catch (e) {
       lock.current = false
@@ -1509,6 +1534,15 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                   setOriginal(null)
                   edit({ durationMin: '' })
                   setFileError('')
+                }}
+                openWorkshop={() => {
+                  if (lock.current) return
+                  setInitial({
+                    settings,
+                    draft,
+                    workshopDraft: { settings, draft },
+                  })
+                  navigate('workshop')
                 }}
                 openLibrary={() => {
                   setInitial({})

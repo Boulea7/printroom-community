@@ -2,6 +2,16 @@
 /*! Beautiful UI · MIT © 2026 Shane Levine. Source adaptations below, see
  * src/upstream/beautiful/{LICENSE,manifest.json,raw/components/primitives}. */
 import { Accordion as BaseUIAccordion } from '@base-ui/react/accordion'
+import ChatInputAreaInner from '@lobehub/ui/es/chat/ChatInputArea/components/ChatInputAreaInner'
+import ChatInputActionBar from '@lobehub/ui/es/chat/ChatInputArea/components/ChatInputActionBar'
+import LobeButton from '@lobehub/ui/es/Button/Button'
+import Block from '@lobehub/ui/es/Block/Block'
+import { Flexbox } from '@lobehub/ui/es/Flex/index'
+import EntityCard from '@lobehub/ui/es/EntityCard/EntityCard'
+import FollowUp from '@lobehub/ui/es/FollowUp/FollowUp'
+import GuideCard from '@lobehub/ui/es/GuideCard/GuideCard'
+import { localModels } from './workshop/catalog.mjs'
+import PrintMark from './ui/PrintMark'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowRight,
@@ -15,10 +25,11 @@ import {
   FolderOpen,
   Layers3,
   LockKeyhole,
-  ListPlus,
+  Compass,
+  Send,
   ListOrdered,
   Spool,
-  Paperclip,
+  Plus,
   Tag,
   Upload,
   X,
@@ -42,11 +53,9 @@ import { Badge } from './upstream/coss/ui/badge'
 import { Card } from './upstream/coss/ui/card'
 import { Progress } from './upstream/coss/ui/progress'
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipPopup } from './upstream/coss/ui/tooltip'
-import { Textarea } from './upstream/coss/ui/textarea'
 import { Empty, EmptyMedia, EmptyDescription } from './upstream/coss/ui/empty'
 import Printer3D from './Printer3D'
 import { h3c, presets } from './catalog.mjs'
-import './chat/Composer.css'
 import './Home.css'
 
 const pendingLabel = import.meta.env?.VITE_PRINTROOM_PENDING?.trim()
@@ -141,7 +150,9 @@ function useAssistant(api, user) {
     const controller = new AbortController()
     async function load() {
       try {
-        const result = await apiRef.current('/api/chat', { signal: controller.signal })
+        const result = await apiRef.current('/api/chat', {
+          signal: controller.signal,
+        })
         if (controller.signal.aborted) return
         const providers = result.providers.filter((id) => Object.hasOwn(sources, id))
         if (!providers.length) throw Error('暂无可用助手')
@@ -229,13 +240,35 @@ function ProviderMenu({ assistant }) {
   )
 }
 
-// Lobe UI src/chat/ChatInputArea/components/ChatInputActionBar.tsx
-function ChatInputActionBar({ leftAddons, rightAddons }) {
+// The ready-to-print models here are local. MakerWorld links are handled inside Workshop.
+function WorkshopStrip({ navigate, setInitial, disabled }) {
   return (
-    <div className="lobe-chat-input-action-bar">
-      <div className="lobe-chat-input-action-bar-left">{leftAddons}</div>
-      <div className="lobe-chat-input-action-bar-right">{rightAddons}</div>
-    </div>
+    <Block className="ph-discover" variant="outlined">
+      <LobeButton variant="ghost" disabled={disabled} onClick={() => navigate('workshop')}>
+        <Compass size={18} />
+        创意工坊
+        <ArrowUpRight size={15} />
+      </LobeButton>
+      <span className="ph-hint">挑选现成模型，或逛逛 MakerWorld</span>
+      <Flexbox horizontal gap={6} className="ph-models">
+        {localModels.slice(0, 4).map(({ id, image, title, dimensions }) => (
+          <LobeButton
+            key={id}
+            variant="ghost"
+            disabled={disabled}
+            className="ph-sample"
+            aria-label={'预览工坊模型 · ' + title}
+            title={title + ' · ' + dimensions.join(' × ') + ' mm'}
+            onClick={() => {
+              setInitial((prev) => ({ ...prev, workshopModelId: id }))
+              navigate('workshop')
+            }}
+          >
+            <img src={image} alt="" width={72} height={54} />
+          </LobeButton>
+        ))}
+      </Flexbox>
+    </Block>
   )
 }
 
@@ -257,7 +290,11 @@ function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
     try {
       const body = new FormData()
       body.append('file', modelFile)
-      const { model } = await api('/api/models', { method: 'POST', body, signal: request.signal })
+      const { model } = await api('/api/models', {
+        method: 'POST',
+        body,
+        signal: request.signal,
+      })
       if (request.signal.aborted) return
       setInitial({ model })
       navigate('submit')
@@ -288,7 +325,27 @@ function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
   }
   return (
     <section className="ph-start" aria-labelledby="ph-question">
-      <Welcome />
+      <Flexbox className="ph-heading" horizontal justify="space-between" align="end">
+        <Flexbox gap={12}>
+          <Flexbox horizontal align="center" gap={9} className="ph-home-title">
+            <PrintMark size={24} /> 打印助手
+          </Flexbox>
+          <Welcome />
+        </Flexbox>
+        <Flexbox horizontal align="center" gap={16} aria-hidden="true" className="ph-mascot">
+          <Block variant="outlined" className="ph-speech">
+            有想法就告诉我
+          </Block>
+          <img
+            className="ph-portrait"
+            src="/workshop/printmark.webp"
+            alt=""
+            width={660}
+            height={560}
+            draggable={false}
+          />
+        </Flexbox>
+      </Flexbox>
       <input
         type="file"
         ref={picker}
@@ -297,18 +354,22 @@ function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
         aria-label="选择模型文件"
         onChange={attach}
       />
-      <div className="pc2">
+      <div className="ph-prompt">
         <ChatComposer
           allowEmpty
           disabled={uploading}
-          className="ph-entry pc2-composer"
+          className="ph-entry"
           value={text}
           onChange={setText}
           inputRef={input}
-          Input={Textarea}
-          Send={Button}
+          Input={ChatInputAreaInner}
+          Send={LobeButton}
           inputProps={{
-            unstyled: true,
+            // Delegate Enter and Chinese IME composition to Lobe UI.
+            onKeyDown: undefined,
+            onSend: proceed,
+            disabled: uploading,
+            autoSize: { minRows: 2, maxRows: 7 },
             'aria-describedby': 'ph-guidance',
             name: 'prompt',
             autoComplete: 'off',
@@ -320,8 +381,8 @@ function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
           sendProps={{
             'aria-label': text.trim() || file ? '在对话中继续' : '打开打印助手对话',
             title: '在对话中继续，确认后发送',
-            size: 'icon-lg',
-            variant: 'ghost',
+            variant: 'primary',
+            shape: 'circle',
             style: {},
           }}
           attachment={
@@ -347,28 +408,31 @@ function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
           }
           actions={
             <ChatInputActionBar
+              padding={0}
+              className="ph-bar"
               leftAddons={
+                <LobeButton
+                  variant="ghost"
+                  className="ph-file"
+                  title="仅加入对话草稿，可选 STL、OBJ 或 3MF"
+                  aria-label={file ? '更换对话附件' : '添加对话附件'}
+                  disabled={uploading}
+                  onClick={() => picker.current?.click()}
+                >
+                  <Plus size={18} />
+                  <span>{file ? '更换附件' : '对话附件'}</span>
+                </LobeButton>
+              }
+              rightAddons={
                 <>
-                  <Button
-                    variant="ghost"
-                    className="pc2-upload"
-                    title="仅加入对话草稿，可选 STL、OBJ 或 3MF"
-                    aria-label={file ? '更换对话附件' : '添加对话附件'}
-                    disabled={uploading}
-                    onClick={() => picker.current?.click()}
-                  >
-                    <Paperclip />
-                    <span>{file ? '更换附件' : '对话附件'}</span>
-                  </Button>
+                  {text.length > 1800 && <small className="ph-length">{text.length}/2000</small>}
                   <ProviderMenu assistant={assistant} />
                 </>
               }
-              rightAddons={text.length > 1800 && <small className="pc2-length">{text.length}/2000</small>}
             />
           }
         >
-          <span className="ph-confirm">进入对话</span>
-          <ArrowRight />
+          <Send size={17} />
         </ChatComposer>
       </div>
       <p id="ph-guidance" className="ph-guidance" aria-live="polite">
@@ -394,41 +458,26 @@ function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
           uploadModel(next)
         }}
       />
-      <div className="ph-shortcuts">
-        <Button
-          className="rounded-full px-4 text-sm"
-          size="lg"
+      <Flexbox horizontal wrap="wrap" align="center" className="ph-home-actions" gap={8}>
+        <LobeButton
+          variant="primary"
+          shape="round"
           disabled={uploading}
           onClick={() => (file ? uploadModel(file) : modelPicker.current?.click())}
-          title={
-            file ? '上传当前附件并设置打印参数，确认后才排队' : '从本机上传模型并设置打印参数，确认后才排队'
-          }
+          title={file ? '上传附件并设置参数，确认后才排队' : '上传模型并设置参数，确认后才排队'}
         >
-          <Upload />
-          {uploading ? '正在上传…' : file ? '用附件设置打印' : '上传并设置打印'}
-        </Button>
-        <Button
-          className="rounded-full px-4 text-sm"
-          size="lg"
-          variant="outline"
-          disabled={uploading}
-          title={hasDraft ? '继续填写上次的打印任务' : '先打开任务表单，再选择或上传模型'}
-          onClick={() => navigate('submit')}
-        >
-          <ListPlus />
+          <Upload size={16} />
+          {uploading ? '正在上传…' : file ? '用附件设置打印' : '上传模型'}
+        </LobeButton>
+        <LobeButton shape="round" variant="outline" disabled={uploading} onClick={() => navigate('submit')}>
           {hasDraft ? '继续配置任务' : '新建空白任务'}
-        </Button>
-        <Button
-          className="rounded-full px-4 text-sm"
-          size="lg"
-          variant="ghost"
-          disabled={uploading}
-          onClick={() => navigate('models')}
-        >
-          <FolderOpen />
+        </LobeButton>
+        <LobeButton shape="round" variant="ghost" disabled={uploading} onClick={() => navigate('models')}>
+          <FolderOpen size={16} />
           我的模型
-        </Button>
-      </div>
+        </LobeButton>
+      </Flexbox>
+      <WorkshopStrip {...{ navigate, setInitial }} disabled={uploading} />
       {uploadError && (
         <p className="mt-2 text-center text-sm text-destructive-foreground" role="alert">
           {uploadError}
@@ -481,8 +530,13 @@ function Device({ profile, printer, materials, active, waitMin, turnaroundMin, n
     Number.isFinite(waitMin) &&
     waitMin >= clearance
   const signal =
-    { printing: 'online', idle: 'online', offline: 'offline', paused: 'away', error: 'degraded' }[state] ||
-    'offline'
+    {
+      printing: 'online',
+      idle: 'online',
+      offline: 'offline',
+      paused: 'away',
+      error: 'degraded',
+    }[state] || 'offline'
   return (
     <Card className="ph-device" render={<section aria-label="设备概况" />}>
       <div className="ph-machine">
@@ -565,66 +619,6 @@ const ideas = [
   },
 ]
 
-// Lobe UI src/FollowUp/FollowUp.tsx
-// Use the same item protocol for picking a prompt and opening it as a draft.
-function FollowUp({ items, onFollowUp, title, selected }) {
-  if (!items.length) return null
-  return (
-    <div className="ph-followup">
-      {title != null && <span>{title}</span>}
-      <div className="ph-followup-items">
-        {items.map((raw, index) => {
-          const item = typeof raw === 'string' ? { label: raw, message: raw } : raw
-          const message = item.message ?? (typeof item.label === 'string' ? item.label : String(index))
-          return (
-            <Button
-              key={item.key ?? message + '-' + index}
-              type="button"
-              variant="outline"
-              aria-pressed={item.key === selected}
-              onClick={(event) => {
-                event.stopPropagation()
-                onFollowUp?.(message, item, index)
-              }}
-            >
-              {item.label}
-            </Button>
-          )
-        })}
-      </div>
-    </div>
-  )
-}
-
-// Lobe UI src/GuideCard/GuideCard.tsx
-function GuideCard({ cover, onClose, title, desc, children }) {
-  return (
-    <Card className="ph-guide" data-variant="filled">
-      {onClose && (
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          className="ph-guide-close"
-          aria-label="收起打印灵感"
-          onClick={onClose}
-        >
-          <X />
-        </Button>
-      )}
-      {cover && (
-        <span className="ph-guide-cover" aria-hidden>
-          {cover}
-        </span>
-      )}
-      <div className="ph-guide-content">
-        {title && <h3>{title}</h3>}
-        {desc && <p>{desc}</p>}
-        {children}
-      </div>
-    </Card>
-  )
-}
-
 // Beautiful UI RecommendationCard selector and draft action, now inline.
 function RecommendationCard({ openChat }) {
   const [selected, setSelected] = useState(0)
@@ -642,23 +636,41 @@ function RecommendationCard({ openChat }) {
     )
   return (
     <GuideCard
-      cover={<active.icon size={21} />}
-      title="队列为空"
-      desc={active.body}
+      className="ph-guide"
+      classNames={{ content: 'ph-guide-content' }}
+      closeIconProps={{ 'aria-label': '收起打印灵感' }}
+      title={
+        <Flexbox horizontal align="center" gap={8}>
+          <active.icon size={18} />
+          队列为空
+        </Flexbox>
+      }
+      desc={
+        <>
+          <p aria-live="polite">{active.body}</p>
+          <div className="ph-guide-actions">
+            <FollowUp
+              classNames={{ items: 'ph-followup-items' }}
+              items={ideas.map((idea) => ({
+                key: idea.key,
+                label: (
+                  <span data-current={active.key === idea.key || undefined}>
+                    {idea.short}
+                    {active.key === idea.key && <span className="sr-only">，已选择</span>}
+                  </span>
+                ),
+                message: idea.prompt,
+              }))}
+              onFollowUp={(_, __, index) => setSelected(index)}
+            />
+            <Button variant="ghost" size="sm" onClick={() => openChat({ text: active.prompt })}>
+              在对话中试试 <ArrowRight />
+            </Button>
+          </div>
+        </>
+      }
       onClose={() => setShow(false)}
-    >
-      <div className="ph-guide-actions">
-        <FollowUp
-          selected={active.key}
-          items={ideas.map((idea) => ({ key: idea.key, label: idea.short, message: idea.prompt }))}
-          onFollowUp={(_, __, index) => setSelected(index)}
-        />
-        <Button variant="ghost" size="sm" onClick={() => openChat({ text: active.prompt })}>
-          在对话中试试
-          <ArrowRight />
-        </Button>
-      </div>
-    </GuideCard>
+    />
   )
 }
 
@@ -757,7 +769,12 @@ function Jobs({ active, open, go, openChat, turnaroundMin }) {
         ? [{ label: '剩余用时', meta: formatTime(j.remainingMin) }]
         : j.status === 'awaiting_clear'
           ? [{ label: '下一步', meta: '取件并清台' }]
-          : [{ label: '前方工作量', meta: j.waitMin === 0 ? '队首 · 前方无任务' : formatTime(j.waitMin) }]),
+          : [
+              {
+                label: '前方工作量',
+                meta: j.waitMin === 0 ? '队首 · 前方无任务' : formatTime(j.waitMin),
+              },
+            ]),
     ],
   }))
   return (
@@ -782,46 +799,6 @@ const shelfModes = [
   { value: 'live', label: '机上' },
   { value: 'manual', label: '手动登记' },
 ]
-
-// Lobe UI src/EntityCard/EntityCard.tsx
-// Horizontal image slot with coss tags and actions. No external links or ratings.
-function EntityCard({ image, subtitle, badge, title, description, actions, onAction }) {
-  const shownActions = (actions ?? []).slice(0, 3)
-  function runAction(action, index, event) {
-    event.stopPropagation()
-    if (action.onClick) action.onClick(event)
-    else onAction?.(action, index)
-  }
-  return (
-    <div data-layout="horizontal" className="ph-entity">
-      {image != null && <div className="ph-entity-image">{image}</div>}
-      <div className="ph-entity-body">
-        {(subtitle != null || badge != null) && (
-          <div className="ph-entity-head">
-            {subtitle != null && <span>{subtitle}</span>}
-            {badge && <Badge variant={badge.color ?? 'secondary'}>{badge.label}</Badge>}
-          </div>
-        )}
-        <strong>{title}</strong>
-        {description != null && <span>{description}</span>}
-        {shownActions.length > 0 && (
-          <div className="ph-entity-actions">
-            {shownActions.map((action, index) => (
-              <Button
-                key={action.key ?? index}
-                size="sm"
-                variant={action.variant ?? 'outline'}
-                onClick={(event) => runAction(action, index, event)}
-              >
-                {action.label}
-              </Button>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
-  )
-}
 
 // InsightCards.tsx → AllocationCard. Keep the selected segment, segmented
 // bar, legend and detail area. Keep a fixed target per color and report
@@ -850,7 +827,10 @@ function AllocationCard({ segments, select, bySlot }) {
                 >
                   <span
                     className="absolute inset-y-1 left-1 rounded-full bg-white/25 transition-[width,opacity] duration-500"
-                    style={{ width: active === s ? 'calc(100% - 8px)' : '0%', opacity: active === s ? 1 : 0 }}
+                    style={{
+                      width: active === s ? 'calc(100% - 8px)' : '0%',
+                      opacity: active === s ? 1 : 0,
+                    }}
                   />
                   {active === s &&
                     (s.verified && s.available ? (
@@ -874,6 +854,14 @@ function AllocationCard({ segments, select, bySlot }) {
       )}
       {active ? (
         <EntityCard
+          layout="horizontal"
+          className="ph-entity"
+          classNames={{
+            body: 'ph-entity-body',
+            image: 'ph-entity-image',
+            actions: 'ph-entity-actions',
+            title: 'ph-entity-title',
+          }}
           image={<span className="ph-reel" aria-hidden style={{ '--spool': active.hex }} />}
           badge={active.notice ? { label: active.notice, color: 'warning' } : null}
           title={[active.label, active.code].filter(Boolean).join(' · ')}
@@ -911,7 +899,10 @@ function Shelf({ data, select, go, admin }) {
   const bySlot = mode !== 'stock'
   const slots = mode === 'live' ? liveSlots : manualSlots
   const colors = bySlot
-    ? slots.map((s) => ({ ...s, ...materials.find((m) => m.id === s.materialId) }))
+    ? slots.map((s) => ({
+        ...s,
+        ...materials.find((m) => m.id === s.materialId),
+      }))
     : materials.filter((m) => m.available)
   const segments = colors.map((m) => ({
     ...m,
