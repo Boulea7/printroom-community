@@ -95,7 +95,7 @@
   border-radius: 5px;
 }
 .mat-wire.has-color {
-  border: 1px solid #0002;
+  border: 1px solid var(--swatch-edge);
   background:
     linear-gradient(0deg, #0002, transparent 50%, #fff3),
     repeating-linear-gradient(90deg, #0001 0 1px, transparent 1px 3px), var(--wire);
@@ -269,7 +269,7 @@
   height: 14px;
   flex: none;
   border-radius: 50%;
-  border: 1px solid var(--mat-ring);
+  border: 1px solid var(--swatch-edge);
 }
 .mat-amount {
   font-size: 13px;
@@ -770,7 +770,7 @@
 }
 .mat-palette i {
   flex: 1;
-  box-shadow: inset 0 0 0 1px #0001;
+  box-shadow: inset 0 0 0 1px var(--swatch-edge);
 }
 .mat-picked button {
   min-height: 34px;
@@ -852,7 +852,7 @@
   white-space: nowrap;
 }
 .mat-entity > span:first-child {
-  border: 1px solid var(--mat-ring);
+  border: 1px solid var(--swatch-edge);
 }
 .mat-context input[data-slot='input'] {
   padding: 0;
@@ -1023,7 +1023,7 @@
   pointer-events: none;
   width: var(--color-swatches-size);
   height: var(--color-swatches-size);
-  box-shadow: inset 0 0 0 1px var(--mat-ring);
+  box-shadow: inset 0 0 0 1px var(--swatch-edge);
   transition:
     box-shadow 150ms,
     transform 150ms;
@@ -1031,7 +1031,7 @@
 .mat-swatch:hover .mat-swatch-chip,
 .mat-swatch[aria-pressed='true'] .mat-swatch-chip {
   box-shadow:
-    inset 0 0 0 1px var(--mat-ring),
+    inset 0 0 0 1px var(--swatch-edge),
     0 0 0 2px var(--surface),
     0 0 0 3.5px var(--text);
 }

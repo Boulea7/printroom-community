@@ -854,11 +854,23 @@ export function AssistantMenu({ chat }) {
   )
 }
 
-function Topic({ chat }) {
+function Topic({ chat, compact }) {
   const { title, messages, locate, temporary } = chat
   const questions = messages.filter((m) => m.role === 'user')
   const label = temporary ? '临时对话' : title || '新对话'
-  const heading = <ChatHeaderTitle title={<bdi title={label}>{label}</bdi>} />
+  const sized = compact && label.match(/^(.+) · (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm$/)
+  const heading = (
+    <ChatHeaderTitle
+      title={<bdi title={label}>{sized ? sized[1] : label}</bdi>}
+      desc={
+        sized ? (
+          <span className="ctb-size" dir="ltr">
+            {sized.slice(2).join('×')} mm
+          </span>
+        ) : undefined
+      }
+    />
+  )
   if (!questions.length) return heading
   return (
     <Menu>
@@ -980,7 +992,7 @@ export default function Toolbar({ chat }) {
         mobile={mobile}
         logo={
           <>
-            <Topic chat={chat} />
+            <Topic chat={chat} compact={compact} />
             {temporary && !compact && <Badge className="ctb-indicator">不保存</Badge>}
           </>
         }

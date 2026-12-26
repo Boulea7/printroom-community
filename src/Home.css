@@ -287,9 +287,8 @@
   background: var(--swatch);
   width: 32px;
   height: 32px;
-  border: 1px solid #0001;
+  border: 1px solid var(--swatch-edge);
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px #fff2;
   transition: transform 180ms var(--ease-out);
 }
 .ph-slot-no {
@@ -304,6 +303,7 @@
   outline: 2px solid var(--lobe-focus-ring-color);
 }
 .ph-segments button:disabled .ph-swatch {
+  border-color: var(--line);
   background: repeating-linear-gradient(-45deg, var(--line) 0 1px, var(--soft) 1px 6px);
 }
 .ph-segments button:enabled:hover .ph-swatch {

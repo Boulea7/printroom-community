@@ -126,7 +126,7 @@ CLI 默认在站内用本地规则。明确选择 codex 时会查询并固定该
 
 ## 打包与返回值
 
-在仓库运行 `cd cli && npm pack` 生成 `printroom-cli-0.3.0.tgz`，内含配套 Skill。部署构建会改名为 `printroom.tgz`。安装不需要额外运行时 npm 包。项目根目录可用 `node --test tests/cli.test.mjs` 验收。
+在仓库运行 `cd cli && npm pack` 生成 `printroom-cli-0.3.1.tgz`，内含配套 Skill。部署构建会改名为 `printroom.tgz`。安装不需要额外运行时 npm 包。项目根目录可用 `node --test tests/cli.test.mjs` 验收。
 
 默认输出缩进 JSON。加 `--json` 后成功结果是 stdout 单行 JSON，失败输出 stderr 单行 JSON，退出码 1。打印参数、文件名和对话内容在本地进程参数中可见，避免输入密码或地址等敏感信息。
 

@@ -1,6 +1,6 @@
 # Printroom
 
-**v0.7.0** · [中文](README.md) · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
+**v0.7.1** · [中文](README.md) · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Illustration of the H3C with AMS 3H" width="32%">
 
@@ -106,7 +106,7 @@ Use `prepare` to export a geometry-only STL with copies, scale and relative plac
 
 ## Terminal and agents
 
-Download the CLI and MCP packages (both version 0.3.0) from 账号设置 → CLI 与技能. Run these commands in your download directory and replace the sample username and site. Terminal-only use requires just `printroom.tgz`.
+Download the CLI and MCP packages (both version 0.3.1) from 账号设置 → CLI 与技能. Run these commands in your download directory and replace the sample username and site. Terminal-only use requires just `printroom.tgz`.
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz

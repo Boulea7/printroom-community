@@ -2,7 +2,7 @@ const spec = ['H3C 规格', 'https://bambulab.cn/zh-cn/h3c/specs']
 const faq = ['拓竹机型问答', 'https://bambulab.cn/zh-cn/h3c/faq']
 const studio = ['Bambu Studio 正式版', 'https://github.com/bambulab/BambuStudio/releases/latest']
 const safe = ['NIOSH 打印防护', 'https://www.cdc.gov/niosh/bulletin/2024/safe-3d-printing.html']
-const first = ['官方首打演示', 'https://www.youtube.com/watch?v=0Qaa3L_R3g8']
+const first = ['首次打印 · 中文视频', 'https://www.bilibili.com/video/BV1vP4V6wEiB/']
 
 export function guideTopics(device) {
   const direct = device.id === 'h3c' && device.support === 'h3c'
@@ -121,7 +121,8 @@ export function guideTopics(device) {
               '调色盘官方说明',
               'https://forum.bambulab.com/t/pla-palette-cmykw-five-colors-go-in-any-color-comes-out/262081',
             ],
-            ['2.85 mm TPU 装料', 'https://www.youtube.com/watch?v=WFFPhdwoxZs&t=192s'],
+            ['2.85 mm TPU · 02:47 起', 'https://www.bilibili.com/video/BV19KxD6hE5Q/?t=167'],
+            ['2.85 mm TPU 装料 · 英文', 'https://www.youtube.com/watch?v=WFFPhdwoxZs&t=192s'],
           ]
         : [safe],
     },
@@ -198,9 +199,10 @@ export function guideTopics(device) {
       checks: [
         '设备平稳，开盖、走线与散热有余地。确认铭牌、电路负载与接地，安排向外通风。',
         direct
-          ? '按指南解除运输锁，核对打印头和 AMS 3H 连接。按开机引导在指定阶段取出热床泡棉。'
+          ? '按图解除运输固定件，清理其他包装，保留热床底部泡棉。核对打印头和 AMS 3H 连接。'
           : '按设备指南解除运输固定件，核对工具头、供料路径及接线。',
-        '完成自检和校准。核对打印板平整、背面无碎屑，握边避免油污。',
+        direct ? '按屏幕提示自检和校准。首次校准完成后，取出热床底部泡棉。' : '按设备引导完成自检和校准。',
+        '首打前确认机内无包装残留。核对打印板平整、背面无碎屑，握边避免油污。',
         '在常规料路装一卷设备支持的材料，核对机型、板型、喷嘴、槽位和材料。',
         '先打单色小样。看完整个首层，有拖料、碰撞或异常声立即停止。',
       ],
@@ -211,7 +213,15 @@ export function guideTopics(device) {
         ],
       ],
       links: direct
-        ? [faq, ['开箱步骤', 'https://www.youtube.com/watch?v=6br25P6y5y0'], first, safe]
+        ? [
+            ['开箱图解', 'https://wiki.bambulab.com/zh/h3c/manual/unboxing-h3c-ams-combo'],
+            ['取出热床泡棉 · 06:12', 'https://www.bilibili.com/video/BV1vN4V6hE4e/?t=372'],
+            first,
+            ['开箱演示 · 英文', 'https://www.youtube.com/watch?v=6br25P6y5y0'],
+            ['首次打印 · 英文', 'https://www.youtube.com/watch?v=0Qaa3L_R3g8'],
+            faq,
+            safe,
+          ]
         : [safe],
     },
     {

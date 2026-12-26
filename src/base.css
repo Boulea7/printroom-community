@@ -30,6 +30,7 @@
     --radius: 18px;
     --control-radius: 11px;
     --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+    --swatch-edge: color-mix(in srgb, var(--text) 50%, transparent);
     --control-line: color-mix(in srgb, var(--text) 6%, var(--line));
     --shadow: 0 2px 4px #15151a04, 0 6px 26px #15151a05;
     /* Lobe UI src/styles/theme/token/font.ts · precomputed zh-CN stacks, system fonts only. */

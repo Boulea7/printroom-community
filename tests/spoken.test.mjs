@@ -9,7 +9,7 @@ import { makerModels } from '../src/workshop/makerworld.mjs'
 import { localModels } from '../src/workshop/catalog.mjs'
 
 // Exercise the real request, inventory, parameter and draft paths without a physical printer.
-async function session(t) {
+async function session(t, extraStock = [], proposed = {}) {
   const app = Fastify()
   const db = new DatabaseSync(':memory:')
   const models = []
@@ -30,6 +30,7 @@ async function session(t) {
     available: true,
     verified: true,
   }))
+  materials.push(...extraStock)
   await register(app, {
     db,
     config: {
@@ -43,6 +44,7 @@ async function session(t) {
           kind: 'box',
           reply: '红色',
           materialIds: ['红色'],
+          ...proposed,
         })
         return {
           ok: true,
@@ -337,4 +339,381 @@ test('Names of objects are not colors, even when a word starts with a color name
   const mono = await ask('除了 P L A，做脚垫用哪种材料？')
   assert.match(mono.reply, /TPU 95A（/)
   assert.doesNotMatch(mono.reply, /PETG|ABS|ASA/)
+})
+
+const spool = (grade, diameter) => ({
+  id: 'tpu' + grade,
+  material: 'TPU ' + grade + 'A',
+  diameter,
+  color: '黑色',
+  grams: 700,
+  available: true,
+  verified: true,
+})
+const soft = [spool(75, 2.85), spool(95, 1.75)]
+
+test('Hardness, colour and diameter must all match the same spool', async (t) => {
+  const { ask } = await session(t, soft)
+  for (const [message, id] of [
+    ['T P U 七 五 A 的版本，黑色', 'tpu75'],
+    ['黑色TPU，线径是二点八五毫米', 'tpu75'],
+    ['黑色，一点七五毫米的TPU', 'tpu95'],
+    ['用黑色 TPU九五 A，料径 1.75，喷嘴 0.4', 'tpu95'],
+    ['黑色TPU，线径 2.85，不对，改成 1.75', 'tpu95'],
+    ['TPU 95A 黑色，不对，改成 75A', 'tpu75'],
+    ['TPU 95A，不对，TPU 七五 A 黑色', 'tpu75'],
+    ['TPU 75A 黑色，改为 95A', 'tpu95'],
+  ]) {
+    const result = await ask(message)
+    assert.deepEqual(result.settings?.materialIds, [id], message)
+    if (id === 'tpu95') assert.doesNotMatch(result.reply, /8 号直入|2\.85 mm TPU 75A/, message)
+  }
+  const black = await ask('用黑色 TPU')
+  assert.equal(black.settings?.materialIds, undefined)
+  assert.match(black.reply, /多个系列/)
+  const advice = await ask('TPU 75A 与 95A 的区别？')
+  assert.match(advice.reply, /TPU 75A/)
+  assert.match(advice.reply, /TPU 95A/)
+  assert.equal(advice.settings?.materialIds, undefined)
+})
+
+test('No downgrade to the only available black TPU, or carry from an incompatible draft', async (t) => {
+  const { ask } = await session(t, [soft[1]])
+  const settings = { materialIds: ['tpu95'], layerHeight: 0.2 }
+  for (const message of [
+    'T P U 七五 A 黑色',
+    '黑色TPU，线径是 2.85 毫米',
+    'TPU 95A 黑色，不对，改成 75A',
+    '黑色 TPU 90A',
+    '线径换成 2.85，层高 0.16',
+    '黑色，TPU 75A 的 2.85 mm 版本',
+  ]) {
+    const result = await ask(message, { settings })
+    assert.ok(!result.settings?.materialIds?.length, message)
+    assert.doesNotMatch(result.reply, /匹配到 TPU 95A/)
+  }
+  const wall = await ask('用黑色TPU做个盒子，壁厚 2.85 毫米')
+  assert.deepEqual(wall.settings.materialIds, ['tpu95'])
+  assert.doesNotMatch(wall.reply, /8 号直入/)
+})
+
+test('Nozzle mix-ups and contradictory grades stop before external calls and geometry', async (t) => {
+  const { ask, prompts, models } = await session(t, soft)
+  for (const message of [
+    'T P U 七五 A 的版本，黑色，喷口用 2.85 毫米',
+    '黑色TPU 75A，喷嘴直径选两点八五毫米',
+    'TPU 75A 的版本，黑色，线径是 1.75 毫米',
+    '做个黑色TPU 95A的脚垫，线材直径2.85毫米',
+    '用黑色 TPU，线径 1.75 或 2.85',
+    '选黑色 TPU 75A 还是 95A，做个盒子',
+    '做一个黑色TPU的盒子，线径1.75，料径2.85',
+  ]) {
+    const result = await ask(message, { provider: 'codex' })
+    assert.equal(result.provider, 'local', message)
+    assert.match(result.reply, /线径|硬度/)
+    assert.equal(result.settings, undefined)
+  }
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(models, [])
+})
+
+test('Remote proposals must respect a requested TPU grade, diameter and family', async (t) => {
+  const { ask, models, prompts } = await session(t, soft, { materialIds: ['tpu95'] })
+  for (const message of [
+    '用黑色TPU七五A做个盒子',
+    '做个黑色TPU盒子，线径 2.85',
+    '用黑色 PLA Basic 做个盒子',
+  ]) {
+    const result = await ask(message, { provider: 'codex' })
+    assert.equal(result.settings, undefined, message)
+    assert.match(result.reply, /材料|线径|硬度/)
+  }
+  assert.equal(prompts.length, 3)
+  assert.equal(models.length, 0)
+})
+
+test('A provider cannot apply the first value of a corrected setting or dimension', async (t) => {
+  const { ask, models } = await session(t, [], {
+    materialIds: [],
+    height: 30,
+    width: 80,
+    depth: 60,
+    layerHeight: 0.2,
+    copies: 2,
+    supports: true,
+  })
+  for (const message of [
+    '做个盒子，层高零点二，不对，改成零点一六',
+    '做个盒子，宽八十，深六十，高三十，不对，改成四十毫米',
+    '做个盒子，打印两份，不对，改成四份',
+    '做个盒子，不要支撑',
+  ]) {
+    const result = await ask(message, { provider: 'codex' })
+    assert.equal(result.settings, undefined, message)
+    assert.match(result.reply, /参数|尺寸/)
+  }
+  assert.equal(models.length, 0)
+})
+
+test('Only an adjacent, compatible correction replaces a numeric setting', async (t) => {
+  const { ask, models } = await session(t)
+  await ask('做个盒子，宽八十，深六十，高三十。不对，改成四十毫米')
+  assert.deepEqual(models.at(-1), { kind: 'box', width: 80, depth: 60, height: 40 })
+  await ask('做一个八十成六十成三十毫米的盒子，壁厚不要两毫米，要三毫米')
+  assert.deepEqual(models.at(-1), { kind: 'box', width: 80, depth: 60, height: 30, wall: 3 })
+  for (const message of [
+    '层高零点二。不对，改成零点一六',
+    '层高零点二，不对，我说的是零点一六',
+    '层高不要0.2，用0.16',
+    '层高不要零点二，用零点一六',
+    '层高改为零点二，口误，层高零点一六',
+    '层高零点二！口误，零点一二；说错了，是零点一六',
+  ])
+    assert.equal((await ask(message)).settings?.layerHeight, 0.16, message)
+  const result = await ask('层高零点二，填充百分之二十，不对，改成百分之十，不对，改成百分之三十，打印两件')
+  assert.equal(result.settings.layerHeight, 0.2)
+  assert.equal(result.settings.infill, 30)
+  assert.equal(result.settings.copies, 2)
+})
+
+test('Explicit print counts survive design nouns and omitted or changed counters', async (t) => {
+  const { ask } = await session(t)
+  for (const message of [
+    '做一个80乘60乘32毫米的盒子，打印三个',
+    '做一个盒子，打三个',
+    '打印两份，不对，改成三',
+    '打印两个。不对，三个',
+    '打印两件，不对，四份，不对，我是说三个',
+    '打三件',
+    '打印三份不要支撑',
+    '不要打印两份，改成三份',
+  ])
+    assert.equal((await ask(message)).settings?.copies, 3, message)
+  assert.equal((await ask('打印十二个')).settings?.copies, 12)
+})
+
+test('A single design keeps the print run and one-copy changes stay relative', async (t) => {
+  const { ask } = await session(t)
+  const settings = { copies: 5 }
+  assert.equal((await ask('做一个盒子', { settings })).settings?.copies, 5)
+  assert.equal((await ask('少打一份', { settings })).settings?.copies, 4)
+  assert.equal((await ask('再加1份', { settings })).settings?.copies, 6)
+  assert.equal((await ask('再加一个', { settings })).settings?.copies, 6)
+  assert.equal((await ask('减少一件', { settings })).settings?.copies, 4)
+})
+
+test('Ordinary nouns and questions do not set copies', async (t) => {
+  const { ask } = await session(t)
+  for (const message of ['一个盒子用什么材料？', '打印零件用什么料？', '能打印几个？', '打印三个可以吗？'])
+    assert.equal((await ask(message)).settings, undefined, message)
+})
+
+test('Negated or unresolved quantities stop before changing settings or generating geometry', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const message of [
+    '不要打印三份',
+    '不要再加一份',
+    '别打两件',
+    '做个盒子，别打两个',
+    '做个盒子，打两分',
+    '打印三到四个',
+    '打印两个或三个',
+    '打印二三个',
+    '打印负三个',
+    '打印两份，不对，改成负三',
+    '打印两份，不对，改成三毫米',
+    '打印两份，不对，改成三点五',
+  ]) {
+    const result = await ask(message, { provider: 'codex' })
+    assert.match(result.localReason || '', /核对/, message)
+    assert.equal(result.settings, undefined, message)
+  }
+  assert.equal(prompts.length, 0)
+  assert.equal(models.length, 0)
+})
+
+test('A repair must match the intended unit and have an unambiguous target', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const message of [
+    '做个八乘六乘三厘米的盒子',
+    '层高零点二，不对，改成负零点一六',
+    '层高零点二，不对，改成三份',
+    '层高0.2，不对，改成0.16厘米',
+    '做个盒子，宽八十，不对，改成五厘米',
+    '做个八十乘六十乘三十的盒子，不对，最后是四十毫米',
+  ]) {
+    const result = await ask(message, { provider: 'codex' })
+    assert.match(result.localReason || '', /核对/, message)
+    assert.equal(result.settings, undefined, message)
+  }
+  assert.equal(prompts.length, 0)
+  assert.equal(models.length, 0)
+})
+
+test('Spoken color corrections exclude superseded choices and keep the final colors', async (t) => {
+  const { ask } = await session(t)
+  for (const message of [
+    '红色，不对，是白色',
+    '红色改为白色',
+    '不要用那个红色，换成白色',
+    '不要再用红色，换成白色',
+    '用红色，不要了，换白色',
+    '红色。说错了！我是说白色',
+    '红色，不对，灰色，口误，应该是白色',
+    '红色和灰色改为白色',
+  ]) {
+    const result = await ask(message, { settings: { materialIds: ['红色'] } })
+    assert.deepEqual(result.settings?.materialIds, ['白色'], message)
+    assert.ok(readSpoken(message).exclude.includes('红'), message)
+  }
+  const pair = await ask('分别用红色和白色')
+  assert.deepEqual(pair.settings.materialIds.sort(), ['红色', '白色'].sort())
+  const multiple = await ask('不要用那个红色，要白色和灰色')
+  assert.deepEqual(multiple.settings.materialIds.sort(), ['白色', '灰色'].sort())
+  assert.equal((await ask('不要再用红色，还是要红色')).settings, undefined)
+})
+
+test('A corrected color stays excluded from online drafts without rewriting provider input', async (t) => {
+  const { ask, prompts, models } = await session(t)
+  const message = '做一个盒子，红色，不对，是白色'
+  const result = await ask(message, { provider: 'codex' })
+  assert.equal(prompts[0].message, message)
+  assert.match(result.reply, /颜色.*冲突/)
+  assert.equal(models.length, 0)
+})
+
+test('Support commands distinguish negation, corrections and nearby colors', async (t) => {
+  const { ask } = await session(t)
+  for (const message of ['不要用支撑', '支撑不要', '别加支撑', '不要再加支撑', '支撑 不用 了']) {
+    const result = await ask(message, { settings: { supports: true } })
+    assert.equal(result.settings?.supports, false, message)
+  }
+  for (const message of ['白色不要支撑', '不要支撑，改用白色']) {
+    const result = await ask(message)
+    assert.equal(result.settings?.supports, false, message)
+    assert.deepEqual(result.settings?.materialIds, ['白色'], message)
+  }
+  assert.equal((await ask('不要支撑，不对，开启支撑')).settings?.supports, true)
+  assert.equal((await ask('开启支撑，又不要支撑')).settings, undefined)
+  assert.equal((await ask('支撑打开')).settings?.supports, true)
+})
+
+test('Support nouns and questions do not enable or disable supports', async (t) => {
+  const { ask } = await session(t)
+  for (const message of [
+    '不要红色支撑',
+    '支撑不要红色',
+    '用支撑材料',
+    '不要用支撑耗材',
+    '打印手机支撑架',
+    '这个模型需要支撑吗',
+    '要不要加支撑',
+    '是不是要支撑',
+    '可以不用支撑吗',
+  ]) {
+    const result = await ask(message)
+    assert.equal(result.settings?.supports, undefined, message)
+    assert.equal(result.settings?.materialIds, undefined, message)
+  }
+})
+
+test('Pauses, alternative colors and support history keep their original scope', async (t) => {
+  const { ask } = await session(t)
+  for (const message of ['支撑，不要了', '要支撑。说错了，不要', '别再开支撑']) {
+    assert.equal((await ask(message)).settings?.supports, false, message)
+  }
+  for (const message of ['支撑要不要红色', '用红色还是白色？']) {
+    assert.deepEqual(readSpoken(message).exclude, [], message)
+    assert.equal((await ask(message)).settings, undefined, message)
+  }
+  const history = [
+    { role: 'user', content: '支撑不要' },
+    { role: 'user', content: '支撑材料有哪些' },
+  ]
+  assert.equal((await ask('用白色', { history })).settings.supports, false)
+  assert.deepEqual((await ask('不要改成红色，用白色')).settings.materialIds, ['白色'])
+  assert.deepEqual(readSpoken('红色，不对，灰色，再改成白色').exclude, ['红', '灰'])
+})
+
+test('A rejected TPU grade never negates its replacement or falls back to black PLA', async (t) => {
+  const { ask } = await session(t, soft)
+  for (const [message, target] of [
+    ['不要 TPU 95A，换成 TPU 75A 黑色', 'tpu75'],
+    ['不要 TPU 九五 A，换黑色的 TPU 七五 A', 'tpu75'],
+    ['黑色TPU七五A，改为九五A', 'tpu95'],
+    ['别用 T P U 七 五 A 黑色，用九十五A', 'tpu95'],
+    ['不用TPU75A，改用95A黑色', 'tpu95'],
+    ['TPU 95A 黑色，换成 TPU 75A 白色', null],
+  ]) {
+    const result = await ask(message)
+    assert.deepEqual(result.settings?.materialIds, target ? [target] : undefined, message)
+  }
+  for (const message of ['不要 TPU 95A 黑色', '不要用 TPU 七五 A，改成七五 A 黑色', '黑色 TPU 九十 A']) {
+    const result = await ask(message)
+    assert.equal(result.settings?.materialIds, undefined, message)
+  }
+})
+
+test('Online proposals check the exact color and series but allow ordinary design choices', async (t) => {
+  const { ask, models } = await session(t, [], {
+    width: 80,
+    height: 30,
+    depth: 60,
+    materialIds: ['白色'],
+    layerHeight: 0.16,
+    copies: 3,
+    supports: false,
+    reply: '已按指定尺寸做盒子。',
+  })
+  const params = { provider: 'codex' }
+  for (const message of [
+    '用 PLA Basic 黑色做盒子',
+    '用 PLA Matte 白色做盒子',
+    '用 PLA 白色做盒子，开启支撑',
+  ]) {
+    const result = await ask(message, params)
+    assert.equal(result.settings, undefined, message)
+    assert.match(result.reply, /未生成草稿/)
+  }
+  assert.equal(models.length, 0)
+  const accepted = await ask(
+    '做一个精细的八十乘六十乘三十毫米的盒子，白色 PLA Basic，打三个，支撑不要',
+    params,
+  )
+  assert.deepEqual(accepted.settings?.materialIds, ['白色'])
+  assert.equal(accepted.settings.copies, 3)
+  assert.equal(accepted.settings.supports, false)
+  assert.equal(models.length, 1)
+})
+
+test('An explicit nozzle and infill survive 用 and corrections, including online validation', async (t) => {
+  const { ask, models } = await session(t, [], { materialIds: [], infill: 15 })
+  const message = '做个盒子，喷嘴用零点四，不对，改成零点六，填充用百分之三十'
+  const local = await ask(message)
+  assert.equal(local.settings.nozzle, 0.6)
+  assert.equal(local.settings.infill, 30)
+  const online = await ask(message, { provider: 'codex' })
+  assert.equal(online.settings, undefined)
+  assert.match(online.reply, /参数/)
+  assert.equal(models.length, 1)
+})
+
+test('Correcting the series and its color drops the entire earlier material', async (t) => {
+  const matte = { ...soft[0], id: 'matte', color: '白色', material: 'PLA Matte', diameter: 1.75 }
+  const white = { ...soft[1], id: 'white95', color: '白色' }
+  const { ask } = await session(t, [...soft, white, matte])
+  for (const [message, id] of [
+    ['做个盒子，用 PLA Basic 红色，不对，换成 PLA Matte 白色', 'matte'],
+    ['做个盒子，黑色TPU75A，换成白色TPU95A', 'white95'],
+    ['做个盒子，白色TPU95A，换成TPU七五A黑色', 'tpu75'],
+    ['做个盒子，红色 PLA Basic，改成白色 PLA Matte', 'matte'],
+    ['做个盒子，TPU 95A 黑色，不对，改成白色 PLA Basic', '白色'],
+    ['用黑色 TPU 75A，说错了，用白色 TPU 95A', 'white95'],
+  ])
+    assert.deepEqual((await ask(message)).settings?.materialIds, [id], message)
+  const blocked = await session(t, [], { materialIds: ['白色'] })
+  const request = '做个盒子，用 PLA Basic 红色，不对，换成 PLA Matte 白色'
+  assert.equal((await blocked.ask(request)).settings?.materialIds, undefined)
+  assert.equal((await blocked.ask(request, { provider: 'codex' })).settings, undefined)
+  assert.equal(blocked.models.length, 1)
 })

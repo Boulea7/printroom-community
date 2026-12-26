@@ -1,12 +1,14 @@
-import { decimal } from '../src/search-terms.mjs'
+import { filaments } from '../src/filaments.mjs'
+import { decimal, normalizeHardness } from '../src/search-terms.mjs'
 import { localModels } from '../src/workshop/catalog.mjs'
 import { makerModels } from '../src/workshop/makerworld.mjs'
 import { searchModels } from '../src/workshop/search.mjs'
 
 // Interpret an utterance on a copy. The original question remains in the thread and provider input.
 function terminology(text) {
-  return text
-    .replace(/(?<=[零〇一二两三四五六七八九十百千点])\s+(?=[零〇一二两三四五六七八九十百千点])/g, '')
+  return normalizeHardness(
+    text.replace(/(?<=[零〇一二两三四五六七八九十百千点])\s+(?=[零〇一二两三四五六七八九十百千点])/g, ''),
+  )
     .replace(/\bH\s*(?:三|3)\s*C\b/gi, 'H3C')
     .replace(/\bA\s*M\s*S\s*(?:三|3)\s*H\b/gi, 'AMS 3H')
     .replace(/(?:拓猪|拓筑|拓住|托竹)(?=\s*(?:H3C|打印机|AMS|耗材|Maker))/gi, '拓竹')
@@ -14,22 +16,28 @@ function terminology(text) {
     .replace(/\b(?:P\s*L\s*A|P\s*E\s*T\s*G|T\s*P\s*U|A\s*B\s*S|A\s*S\s*A)(?![a-z])/gi, (name) =>
       name.replace(/\s/g, '').toUpperCase(),
     )
-    .replace(
-      /TPU\s*(七十五|九十五|75|95)\s*A\b/gi,
-      (_, grade) => 'TPU ' + ({ 七十五: '75', 九十五: '95' }[grade] ?? grade) + 'A',
-    )
+    .replace(/TPU\s*(\d{2,3})\s*([AD])\b/gi, (_, n, scale) => 'TPU ' + n + scale.toUpperCase())
     .replace(/((?:介绍|了解|看看)(?:一下|下)?\s*(?:拓竹\s*)?H3C)(?=\s*[?。!]*$)/i, '$1 机型')
-    .replace(/料径/g, '线径')
+    .replace(/(?:耗材|线材|料丝)(?:的)?直径|料径/g, '线径')
     .replace(/喷口|喷咀/g, '喷嘴')
 }
 
 const numeral = /(百分之\s*)?([0-9零〇一二两三四五六七八九十百千]+(?:[点.][0-9〇零一二三四五六七八九]+)?)/g
+const numberCue =
+  /(?:不对|说错了|口误)[\s,。;!、.]*(?:(?:改成|改为|改到|换成|应该是|我是说|我说的是|是|用)\s*)?/
+const correcting = new RegExp(numberCue.source + '$')
 const beforeNumber =
-  /(?:层高|喷嘴(?:直径)?|线径|填充(?:率|密度)?|壁厚|孔径|直径|壁数|厚度?|长度?|宽度?|深度?|高度?|乘以?|[×*]|(?:不对|说错了|口误)\s*,?)\s*(?:调整为|改为|改成|改到|设为|调到|调成|换成|应该是|用|为|是|从|到)?\s*$/i
+  /(?:层高|喷嘴(?:直径)?|线径|填充(?:率|密度)?|壁厚|孔径|直径|壁数|厚度?|长度?|宽度?|深度?|高度?|乘以?|[×*])\s*(?:不要|调整为|改为|改成|改到|设为|调到|调成|换成|应该是|用|为|是|从|到)?\s*$/i
 const afterNumber =
   /^\s*(?:毫米|mm\b|%|乘以?|[×*]|份|件|(?:到|至|或|还是)\s*[零〇一二两三四五六七八九十百千\d]|道墙|层墙|圈墙|度角|个(?:标签|盒子|收纳盒|脚垫|圆垫))/i
 
 function quantities(input) {
+  // Dictation may transcribe 乘 as 成. Require a complete three-axis model size.
+  if (/盒|标签|挂牌|吊牌/.test(input))
+    input = input.replace(
+      /([\d零〇一二两三四五六七八九十百千点.]+)\s*成\s*([\d零〇一二两三四五六七八九十百千点.]+)\s*成\s*(?=[\d零〇一二两三四五六七八九十百千])/g,
+      '$1×$2×',
+    )
   let clarify
   const text = input.replace(numeral, (all, percentage, raw, pos) => {
     if (!percentage && /^[\d.]+$/.test(raw)) return all
@@ -37,10 +45,18 @@ function quantities(input) {
     const after = input.slice(pos + all.length)
     // “零件”, “一样” and “一点” are ordinary words, not requested numeric settings.
     if (raw === '零' && after.startsWith('件')) return all
-    if (raw === '一' && /^\p{Script=Han}/u.test(after) && !afterNumber.test(after)) return all
+    const repair =
+      correcting.test(before) || /不要[^,。;!]{1,15}[\s,。;!]+(?:用|要|改成|换成)\s*$/.test(before)
+    const count =
+      /^\s*个/.test(after) &&
+      (repair ||
+        /(?:打印?|做|再加|减少|改成|改为|改到|设为|数量|份数|一?共|或|还是|到|至)\s*(?:[-−负]\s*)?$/.test(
+          before,
+        ))
+    if (!count && raw === '一' && /^\p{Script=Han}/u.test(after) && !afterNumber.test(after)) return all
     // These are relative changes. The existing parameter engine needs the original wording.
     if (raw === '一' && /(?:再加|多打|再打|少打|减少)$/.test(before) && after.startsWith('份')) return all
-    if (!percentage && !beforeNumber.test(before) && !afterNumber.test(after)) return all
+    if (!percentage && !count && !beforeNumber.test(before) && !afterNumber.test(after) && !repair) return all
     const value = decimal(raw)
     if (value === undefined) {
       clarify = '“' + raw.slice(0, 12) + '”有多种读法。请用数字写出确定的值和单位。'
@@ -52,7 +68,7 @@ function quantities(input) {
     text: text
       .replace(/(\d)\s*(?:mm|毫米)?\s*(?:乘以?|×|[x*])\s*(?=\d)/gi, '$1×')
       .replace(
-        /(喷嘴(?:直径)?|层高|填充(?:率|密度)?|线径|壁厚|孔径|直径|长|宽|深|高)\s*(?:为|是)\s*(?=\d)/g,
+        /(喷嘴(?:直径)?|层高|填充(?:率|密度)?|壁数|线径|壁厚|孔径|直径|长|宽|深|高)\s*(?:选用|使用|用|选|为|是|调整为|设置为|换成|调成)\s*(?=\d)/g,
         '$1 ',
       ),
     clarify,
@@ -60,28 +76,65 @@ function quantities(input) {
 }
 
 function corrections(text) {
-  // “做一个盒子。打印十二份。” describes one design and twelve copies.
-  if (/\d+\s*(?:份|件)/.test(text)) text = text.replace(/做(?:一|1)个/g, '做个')
+  // “做一个盒子” describes a design. Only count 个 in a print request.
+  text = text
+    .replace(/做\s*(?:一|1)\s*个/g, '做个')
+    .replace(
+      /((?:打印?|做|改成|改为|改到|设为|数量|份数)\s*(?:一?共|改成|改为|改到|设为)?\s*[-−负]?\s*\d+(?:\.\d+)?)\s*个/g,
+      '$1份',
+    )
   // Only a named pair establishes the intended order. Width alone keeps its existing meaning.
   if (/做|生成|创建|建模|设计|制作/.test(text) && /标签|挂牌|吊牌|盒/.test(text))
     text = text.replace(
       /(?<!内|周|边|孔|槽)长度?\s*(\d+(?:\.\d+)?)\s*(?:mm|毫米)?\s*[,、]?\s*宽度?\s*(\d+(?:\.\d+)?)/gi,
       '宽$1,深$2',
     )
-  return text
+  text = text
     .replace(
       /(层高|喷嘴(?:直径)?|填充(?:率|密度)?)\s*从\s*\d+(?:\.\d+)?\s*(?:mm|毫米|%)?\s*(?:改成|改为|调到|换成)\s*(?=\d)/gi,
       '$1 ',
     )
-    .replace(/(再加|多打|再打|少打|减少)\s*1\s*份/g, '$1一份')
     .replace(
-      /(层高|壁厚|喷嘴(?:直径)?|孔径|直径|填充(?:率|密度)?|宽度?|深度?|高度?)\s*\d+(?:\.\d+)?\s*(?:mm|毫米|%)?\s*,?\s*(?:不对|说错了|口误)\s*,?\s*(?:改成|改为|应该是|我是说|是|换成)?\s*(\d+(?:\.\d+)?)/gi,
-      '$1 $2',
+      /(?:不要|别|不用|不是)\s*(?:打印?)?\s*\d+\s*[份件][,。;!\s]+(?:改成|改为|要|只打|只要|打印?)\s*(?=\d+\s*[份件])/g,
+      '打印',
     )
+    .replace(/(再加|多打|再打|少打|减少)\s*1\s*[份件个]/g, '$1一份')
     .replace(
-      /\d+\s*(份|件)\s*,?\s*(?:不对|说错了|口误)\s*,?\s*(?:改成|改为|应该是|我是说|是|换成)?\s*(\d+)\s*(?:份|件)/g,
-      '$2$1',
+      /(层高|壁厚|喷嘴|孔径|直径|填充(?:率|密度)?|[宽深高厚]度?)\s*不要\s*(\d+(?:\.\d+)?\s*(?:mm|毫米|%)?)[,。;!\s]*(?:用|要|改成|换成)\s*(?=\d)/gi,
+      '$1$2,不对,',
     )
+
+  // Apply a chain of repairs left to right, replacing only the adjacent parameter.
+  let result = ''
+  let start = 0
+  for (const cue of text.matchAll(new RegExp(numberCue.source, 'g'))) {
+    const left = result + text.slice(start, cue.index)
+    const previous = left.match(
+      /(?:(层高|壁厚|喷嘴(?:直径)?|孔径|直径|填充(?:率|密度)?|[宽深高厚]度?)\s*(改成|改为|调到|改到|设为|用)?\s*\d+(?:\.\d+)?\s*(?:mm|毫米|%)?|(?<![\d.])\d+\s*[份件])[\s,。;!、.]*$/i,
+    )
+    if (!previous) continue
+    const [, field, verb = ''] = previous
+    const right = text.slice(cue.index + cue[0].length)
+    const label = field || right.match(/^打印?/)?.[0]
+    const repeated = label && right.startsWith(label) ? label.length : 0
+    const next = right
+      .slice(repeated)
+      .match(
+        /^\s*(\d+(?:\.\d+)?)(?:\s*(mm|毫米|%|[份件个]))?(?=\s*(?:$|[,。;!、]|\.(?!\d)|打印?|层高|填充|喷嘴|壁厚|宽|深|高|不对|口误|说错了))/i,
+      )
+    if (!next) continue
+    const [, value, unit = ''] = next
+    if (field) {
+      const allowed = field.startsWith('填充') ? /^%$/ : /^(mm|毫米)$/i
+      if (unit && !allowed.test(unit)) continue
+      result = left.slice(0, previous.index) + field + verb + ' ' + value + unit
+    } else {
+      if (value.includes('.') || (unit && !/[份件个]/.test(unit))) continue
+      result = left.slice(0, previous.index) + value + '份'
+    }
+    start = cue.index + cue[0].length + repeated + next[0].length
+  }
+  return result + text.slice(start)
 }
 
 // Use the same boundaries for excluded and selected shades. Product words
@@ -95,28 +148,137 @@ const shade = '(?:' + color.source + ')色?(?!属|牙|外线)'
 const colorValue = new RegExp('^' + shade + '$')
 const shades = '(' + shade + '(?:\\s*(?:、|和|与|或)\\s*' + shade + ')*)'
 const negative = new RegExp(
-  '(?:不要(?:用)?|取消|去掉|不选|不使用|不用|别用|不是|不需要|排除|除了?)\\s*' + shades + '(?:以外|之外)?',
+  String.raw`(?:(?:不要|不需要|(?<!分|特|区|类|识)别|不用|不再)\s*再?\s*(?:使用|用|选|改成|改为|换成|改用)?|取消|去掉|不选|不使用|不是|排除|除了?)` +
+    String.raw`\s*(?:那个|这个|那种|这种)?\s*${shades}(?:以外|之外)?`,
   'g',
 )
-const rejected = new RegExp(shades + '\\s*(?:都)?(?:不要|不用|不选|不对)(?=$|[,。!;了]|换|改)', 'g')
-const replaced = new RegExp(
-  '(' + shade + ')\\s*(?:,\\s*不对\\s*,?\\s*)?(?=(?:改成|换成|改用|换为|换)\\s*' + shade + ')',
-  'g',
+const pause = String.raw`[\s,。.!;:、…]*`
+const correction = '(?:不对|说错了|口误)'
+const rejected = new RegExp(shades + pause + '(?:都)?(?:不要|不用|不选|不对)了?(?=$|[,。.!;]|换|改)', 'g')
+// Leave the change verb and target in place for series retention and later corrections.
+const changeColor = '(?:再?(?:改成|改为|换成|改用|换为|换用|换))'
+const rephrase = `${correction}${pause}(?:${changeColor}|我是说|我说的是|应该是|是|要|用)?`
+const replaced = new RegExp(String.raw`${shades}${pause}(?=(?:${rephrase}|${changeColor})\s*${shade})`, 'g')
+
+const colorQuestion = new RegExp(
+  String.raw`(?:要不要|用不用|选不选)\s*(?:用|选)?\s*${shade}|${shade}\s*还是\s*(?:用|选)?\s*${shade}`,
 )
 
 function colors(input) {
+  if (colorQuestion.test(input)) return { text: input, exclude: [], question: true }
   const exclude = new Set()
   function drop(_, names) {
     for (const name of colorNames(names)) exclude.add(name)
     return ' '
   }
-  const text = input.replace(negative, drop).replace(rejected, drop).replace(replaced, drop)
+  const text = input.replace(negative, drop).replace(replaced, drop).replace(rejected, drop)
   return { text, exclude: [...exclude] }
+}
+
+// Resolve changes as a single material + color, including a color before the grade.
+// Prefer the longest known spelling (e.g. TPU 95A HF before TPU 95A).
+const gradePattern = String.raw`\d{2,3}\s*[AD](?:\s*HF)?`
+const seriesPattern = filaments
+  .map(({ material }) => material.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll(' ', '\\s*'))
+  .sort((a, b) => b.length - a.length)
+  .join('|')
+const seriesName = String.raw`(?:TPU\s*${gradePattern}|${seriesPattern})(?![a-z0-9])`
+const rejectGrade = String.raw`(?:不要|不用|别|不再|不是|排除)\s*(?:用|选|使用)?`
+const changeMaterial = new RegExp(
+  String.raw`(?<negative>${rejectGrade})?\s*(?:(?<before>${shade})的?\s*)?(?<from>${seriesName})\s*(?<after>${shade})?` +
+    String.raw`${pause}(?<cue>${rephrase}|${changeColor}|用|要)\s*(?:(?<first>${shade})的?\s*)?` +
+    String.raw`(?<to>${seriesName}|${gradePattern}\b)\s*(?<last>${shade})?`,
+  'gi',
+)
+const unresolvedGrade = new RegExp(String.raw`${rejectGrade}\s*TPU\s*\d{2,3}\s*[AD]\b`, 'i')
+
+function correctedMaterial(match, ...args) {
+  const { negative, before, after, from, cue, first, to, last } = args.at(-1)
+  if (!negative && /^(用|要)$/.test(cue)) return match
+  if ((first && last && first !== last) || (before && after && before !== after)) return match
+  if (/^\d/.test(to) && !/^TPU/i.test(from)) return match
+  const material = /^\d/.test(to) ? 'TPU ' + to : to
+  if (negative && from.toUpperCase() === material.toUpperCase()) return match
+  const tint = first || last || before || after
+  return material + (tint ? ' ' + tint : '') + ' '
+}
+
+function filamentCorrections(text) {
+  let before
+  do {
+    before = text
+    text = text
+      .replace(changeMaterial, correctedMaterial)
+      .replace(
+        /线径\s*\d+(?:\.\d+)?\s*(?:mm|毫米)?\s*[,。;]?\s*(?:不对|说错了|口误)\s*[,。;]?\s*(?:改成|改为|换成|应该是|是)?\s*(?:线径\s*)?(?=\d)/gi,
+        '线径 ',
+      )
+  } while (text !== before)
+  return text
+}
+
+// Keep wall thickness, part dimensions and nozzle sizes out of filament matching.
+export function filamentRequest(text) {
+  const soft = /TPU|软料|柔性/i.test(text)
+  const grades = new Set(
+    soft ? [...text.matchAll(/(?<![\d.])(\d{2,3})\s*([ad])\b/gi)].map((m) => m[1] + m[2].toUpperCase()) : [],
+  )
+  const sizes = new Set()
+  for (const m of text.matchAll(
+    /线径\s*(?:用|选择?|改为|改成|换成|为|是|:)?\s*(\d+(?:\.\d+)?)|(?<![.\d])(\d+(?:\.\d+)?)\s*(?:mm|毫米)?\s*(?:的)?线径/gi,
+  ))
+    sizes.add(Number(m[1] ?? m[2]))
+  if (soft)
+    for (const m of text.matchAll(
+      /(?:^|[,。;、]|TPU(?:\s*\d{2,3}[ad])?|软料|用|选|换成|改成|或|还是)\s*((?:1\.75|2\.85)0*)(?!\d)\s*(?:mm|毫米)?\s*(?=的?(?:TPU|软料|线材|耗材|版本)|[,。;、?!]|$)/gi,
+    ))
+      sizes.add(Number(m[1]))
+  if (grades.size > 1 || sizes.size > 1) {
+    if (/对比|区别|比较|怎么选|有什么不同|有哪些/.test(text)) return { compare: true }
+    return { issue: '有多个线径或硬度。请只指定这次要用的一种，改口时可以说「不对，改成 75A」。' }
+  }
+  const [grade] = grades,
+    [diameter] = sizes
+  if (diameter != null && (!diameter || /线径\s*\d+(?:\.\d+)?\s*(?:厘米|cm|英寸)/i.test(text)))
+    return { issue: '请按卷标用毫米填写线径。' }
+  return { grade, diameter }
+}
+
+// Read commands before dropping colors. “支撑不要红色” rejects a color, while
+// “白色不要支撑” turns supports off. A bare noun never turns them on.
+const supportOff =
+  '(?:(?:不要|不用|(?<!分)别|不想要?|不需要|无需|不必|不再|不)再?(?:使用|用|添加|加|开启|打开|开|生成)?|无|免|关闭|关掉|关|取消|去掉)'
+const supportOn = '(?:要|需要|使用|用|添加|加|开启|打开|开|生成)'
+const toggle = `(${supportOff}|${supportOn})`
+const supportCommand = new RegExp(
+  `(?:${toggle}(?:树状|普通)?支撑|支撑${pause}${toggle}|${correction}${pause}${toggle})` +
+    '(?:了|吧)?(?=$|[,。.!;、]|再|并|然后|换|改|层高|填充|喷嘴|打印)',
+  'g',
+)
+const off = new RegExp('^' + supportOff + '$')
+const revision = new RegExp(`^${pause}(?:${correction}|改为|改成)${pause}$`)
+function supportChoice(text) {
+  if (!text.includes('支撑')) return
+  const words = text.replace(/\s/g, '')
+  if (/要不要|需不需要|是不是|该不该|是否|能否|用不用|加不加|怎么|如何|吗|[?？]/.test(words)) return
+  if (/(?:不要|不用|别|不必)(?:关闭|取消|去掉|关掉)支撑/.test(words)) return
+  let choice
+  let end
+  for (const match of words.matchAll(supportCommand)) {
+    // An abbreviated correction (“不对，不要”) needs a preceding support command.
+    if (match[3] && (choice == null || !/^[,。.!;、…]*$/.test(words.slice(end, match.index)))) continue
+    const next = !off.test(match[1] || match[2] || match[3])
+    if (choice != null && choice !== next && !match[3] && !revision.test(words.slice(end, match.index)))
+      return null
+    choice = next
+    end = match.index + match[0].length
+  }
+  return choice
 }
 
 function nozzleIssue(text, printer) {
   const match = text.match(
-    /喷嘴(?:直径)?\s*(?:改为|改成|改到|设为|换成)?\s*(1\.75|2\.85)(?!\d)|(1\.75|2\.85)\s*(?:mm|毫米)?\s*(?:的)?喷嘴/i,
+    /喷嘴(?:的)?(?:直径|口径)?\s*(?:选用|使用|用|选|改为|改成|改到|设为|换成|设置为|为|是|:)?\s*(1\.75|2\.85)0*(?!\d)|(?<![.\d])(1\.75|2\.85)0*\s*(?:mm|毫米)?\s*(?:的)?喷嘴/i,
   )
   if (!match) return
   const value = match[1] || match[2]
@@ -129,6 +291,38 @@ function nozzleIssue(text, printer) {
 }
 
 function conflict(text) {
+  // Never fall back to the old value when a numeric repair could not be resolved.
+  if (
+    /(?:\d|一)\s*(?:毫米|mm|%|份|件)?[\s,。;!、.]*(?:不对|说错了|口误)/i.test(text) ||
+    /×.*(?:不对|说错了|口误)[\s,。;!、.]*(?:最后是|改成|改为|是)?\s*[-−负]?\d/.test(text)
+  )
+    return '未能确定更正的是哪个数值。请重新说明参数、目标值和单位。'
+  if (
+    /(?:层高|喷嘴(?:直径)?|壁厚|孔径|直径)\s*(?:改成|改为|调到|用)?\s*\d+(?:\.\d+)?\s*(?:厘米|公分|英寸|cm\b|inches|米|m\b)/i.test(
+      text,
+    )
+  )
+    return '请用毫米说明参数值。'
+  if (
+    /(?:别|不要|不用|取消|不需要|不是|不想|不)\s*(?:再|帮我|给我)?\s*(?:打印?|做|加|再加|多打|少打|减少|改成)?\s*(?:\d+|一)\s*[份件个]/.test(
+      text,
+    ) ||
+    /(?:\d+|一)\s*[份件]\s*(?:不要|不用|不打)(?=$|[,。;!了])/.test(text) ||
+    /(?:打印?|做)\s*[\d一二两三四五六七八九十百]+\s*(?:分(?!钟)|套)/.test(text) ||
+    /\d+\s*[份件个]?\s*(?:或|还是|到|至)\s*\d+\s*[份件个]/.test(text)
+  )
+    return '请明确最终要打印几份。'
+  if (
+    /(?:\d+|一)\s*[份件]/.test(text) &&
+    /[?？]|能否|是否|能不能|可不可以|比如|例如|假如|如果|吗$|什么材|什么料/.test(text)
+  )
+    return '不会按示例或提问设置份数。请直接说明要打印几份。'
+  if (
+    /(?:层高|填充|喷嘴|壁厚|直径|孔径|[宽深高厚]度?)\s*(?:不要|不用|别)\s*\d|(?:不要|不用|别)\s*(?:层高|填充|喷嘴|壁厚|直径|孔径)\s*\d/.test(
+      text,
+    )
+  )
+    return '请直接说明要使用的参数值。'
   if (
     /(?:先别|别|暂不|不要|取消|不用|停止|不需要)\s*(?:再|帮我|给我)?(?:做|创建|生成|建模|制作|设计)/.test(
       text,
@@ -150,7 +344,7 @@ function conflict(text) {
   if (
     /[-−负]\s*\d+\s*(?:份|件|道墙|层墙|圈墙)/.test(text) ||
     /(?:\d[.~-]|[0-9]\s*(?:至|到|或者|或|–|~|—|-)\s*)\d+\s*(?:份|件|道墙|层墙|圈墙)/.test(text) ||
-    /(?:再加|多打|再打|少打|减少)\s*\d+\s*(?:份|件)/.test(text) ||
+    /(?:再加|多打|再打|少打|减少)\s*\d+\s*[份件个]/.test(text) ||
     new Set([...text.matchAll(/(\d+)\s*(?:份|件)/g)].map((m) => m[1])).size > 1
   )
     return '请用整数说明最终要打印几份、几道墙。'
@@ -160,6 +354,7 @@ function conflict(text) {
   const creating = /做|生成|创建|建模|设计|制作/.test(text) && /标签|挂牌|吊牌|盒|圆垫|脚垫/.test(text)
   const issue = '读到了相互冲突的尺寸，请只给一组目标值，用毫米注明各方向尺寸。'
   if (creating) {
+    if (/\d\s*(?:厘米|公分|英寸|cm\b|inches|米|m\b)/i.test(text)) return '请用毫米说明模型尺寸。'
     if (/(?:内?[长宽深高]度?|[孔槽]径|壁厚)\s*(?:为|是)?\s*[-−负]|(?:内[长宽深高]|长度?)\s*\d/.test(text))
       return '请用毫米说明目标外尺寸，按宽、深、高的顺序写出一组正数。'
     if (
@@ -198,16 +393,29 @@ export function readSpoken(message, printer) {
     return /^[\d０-９.零〇一二三四五六七八九十百两点乘以×x*毫米m%份件\s]+$/i.test(value) ? value : ' '
   })
   const parsed = quantities(terminology(commands.normalize('NFKC')))
-  const fixed = corrections(parsed.text)
-  const { text, exclude } = colors(fixed)
+  const fixed = filamentCorrections(corrections(parsed.text))
+  const supports = supportChoice(fixed)
+  const { text, exclude, question } = colors(fixed)
   const opposite = colorNames(text).some((name) => exclude.includes(name))
+  const filament = filamentRequest(text)
   const clarify =
     parsed.clarify ||
     nozzleIssue(text, printer) ||
+    (unresolvedGrade.test(text) && '已排除这款 TPU。请直接说明要使用的材料、硬度和颜色。') ||
+    filament.issue ||
     conflict(fixed) ||
+    (question && '请确认这次要用的颜色。') ||
+    (supports === null && '支撑设置有冲突。请确认要开启还是关闭支撑。') ||
     (opposite ? '同一个颜色既被选中又被排除。请只说这次想用的颜色。' : undefined)
   const browse = /找|搜|查一下|查下|挑|选个|推荐|浏览|看看|有没有|哪些|下载|导入/.test(text)
-  return { text, exclude, clarify, workshop: browse && !clarify ? workshopGuide(text) : undefined }
+  return {
+    text,
+    exclude,
+    supports,
+    filament,
+    clarify,
+    workshop: browse && !clarify ? workshopGuide(text) : undefined,
+  }
 }
 
 // Only catalog titles and IDs may enter a link. No private query, filename or user URL is forwarded.

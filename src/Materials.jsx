@@ -14,6 +14,7 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { filaments, filamentTiers } from './filaments.mjs'
+import { tpuSlotHint } from './preview-settings.mjs'
 import { stockOf } from './material-stock.mjs'
 import { addPendingStock, receiptError, receiptMode, setReceipt } from './material-receipt.mjs'
 import {
@@ -183,6 +184,9 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const manual = slotMap(manualSlots)
+  const slotHints = numbers
+    .map((n) => tpuSlotHint(find(materials, (editor?.slots ?? manual)[n]), n, device))
+    .filter(Boolean)
   const live = printer?.connected ? slotMap(liveSlots) : {}
   const estimates = new Map(liveSlots.map((s) => [s.slot, s.reportedG]))
   const edit = () => {
@@ -388,6 +392,7 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
             </div>
           </div>
         )}
+        {slotHints.length > 0 && <p role="status">手动登记提醒 · {slotHints.join(' ')}</p>}
       </CollapsiblePanel>
       <p className="mat-foot muted">
         {direct

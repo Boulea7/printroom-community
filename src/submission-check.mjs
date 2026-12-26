@@ -29,6 +29,15 @@ export function stockCheck(material, need) {
   return '账面有单卷可覆盖，开打前再核实余量和槽位。'
 }
 
+export function packagingTips(selected) {
+  const packs = new Set(selected.map((m) => m?.pack))
+  const tips = []
+  if (packs.has('补充装')) tips.push('选材中有补充装，请先确认已装盘或有可用空盘。')
+  const uncertain = ['混合包装', '待核盘'].filter((pack) => packs.has(pack))
+  if (uncertain.length) tips.push('选材中有' + uncertain.join('、') + '，请核对余量足够的那一卷是否已装盘。')
+  return tips
+}
+
 export function slotLine(material, manualSlots, online) {
   const live = online ? material.loaded || [] : []
   const manual = manualSlots.filter((s) => s.materialId === material.id).map((s) => s.slot)

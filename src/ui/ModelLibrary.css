@@ -561,8 +561,8 @@
 }
 .ml-dims {
   font-size: 12px;
-  color: var(--ink-2);
-  font-weight: 500;
+  color: var(--text-secondary);
+  font-weight: 550;
   overflow-wrap: anywhere;
   white-space: normal;
   display: block;

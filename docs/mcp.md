@@ -19,7 +19,7 @@ claude mcp add --transport stdio printroom -- printroom-mcp --site https://print
 - 仅查看或试算时追加 `--read-only`。默认不开放本地文件。上传需要另加 `--workspace /绝对路径/专用模型目录`，只允许目录顶层、单链接、普通 STL / OBJ / 3MF 文件，每个最多 80 MiB。将确实要共享的模型放进独立目录，不要使用主目录。
 - 请勿在同一进程里切换账号。退出时先关闭 Agent 进程，执行 `printroom logout --site https://print.example.org`。移除注册用 `codex mcp remove printroom` 或 `claude mcp remove printroom`。
 
-0.3.0 提供 13 项只读工具。允许写入时另有 5 项，指定工作区再增加上传工具，最多 19 项。MCP 进程第一次发出认证请求后固定当前会话，在终端更换账号或续登后需要重启 MCP。切换账号前关掉旧对话，重新选择模型并预览。
+0.3.1 提供 13 项只读工具。允许写入时另有 5 项，指定工作区再增加上传工具，最多 19 项。MCP 进程第一次发出认证请求后固定当前会话，在终端更换账号或续登后需要重启 MCP。切换账号前关掉旧对话，重新选择模型并预览。
 
 ## 从查询到入队
 

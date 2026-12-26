@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { PassThrough } from 'node:stream'
 import { ModelingError } from './blender.mjs'
 import { filaments, filamentTiers } from '../src/filaments.mjs'
@@ -11,7 +12,7 @@ import {
   settingsFrom,
 } from '../src/preview-settings.mjs'
 import { z } from 'zod'
-import { colorNames, readSpoken, workshopGuide } from './spoken.mjs'
+import { colorNames, readSpoken, workshopGuide, filamentRequest } from './spoken.mjs'
 import { stockOf } from '../src/material-stock.mjs'
 import { answerItem, offlineAdvice, readProviderStream, replyPreview } from './advice-stream.mjs'
 import { cliReady, codexExec } from '../scripts/agent-codex.mjs'
@@ -326,7 +327,14 @@ const norm = (s) =>
 const familyOf = (material) =>
   filaments.find((f) => norm(f.material) === norm(material))?.family ??
   material.match(/^(PLA|PETG|TPU|ABS|ASA|PC|PA|Support)/i)?.[1].toUpperCase()
-function queryScope(text) {
+function meetsSpool(m, { grade, diameter }) {
+  if (diameter != null && m.diameter !== diameter) return false
+  if (!grade) return true
+  return (
+    familyOf(m.material) === 'TPU' && norm(m.material).match(/(\d{2,3}[ad])/)?.[1] === grade.toLowerCase()
+  )
+}
+function queryScope(text, filament) {
   const excluded = new Set()
   const positive = text.replace(
     /(?:非|除了?|排除|不要(?:用)?|不含|不用|不使用|不包括|不是|非属|non[- ]*)\s*(PLA|PETG|TPU|ABS|ASA|PC|PA)(?:\s*以外)?|(PLA|PETG|TPU|ABS|ASA|PC|PA)\s*(?:之外|以外)/gi,
@@ -360,6 +368,7 @@ function queryScope(text) {
     /选|用|材料|耗材|什么料|适合|能否|可以|推荐|哪|耐候|抗紫外|防紫外|耐紫外|抗\s*UV/i.test(text)
   const filter = (f) => both || (!excluded.has(f) && (!families.length || families.includes(f)))
   return {
+    filament: filament ?? filamentRequest(positive),
     excluded,
     families,
     both,
@@ -384,6 +393,17 @@ function matchReferences(text, c, scope = queryScope(text)) {
   const specific = exact.filter(
     (f) => !exact.some((other) => other !== f && norm(other.material).includes(norm(f.material))),
   )
+  if (scope.filament.compare && /TPU/i.test(positive)) {
+    for (const f of filaments) {
+      if (
+        f.family === 'TPU' &&
+        target.includes(norm(f.material).replace(/^tpu/, '')) &&
+        /^TPU \d+[AD]$/.test(f.material) &&
+        !specific.includes(f)
+      )
+        specific.push(f)
+    }
+  }
   const keyHits = filaments.filter((f) =>
     [...f.keywords.split(' '), ...f.use.split('、')].some(
       (k) => k.length >= 2 && k !== 'H3C' && k !== '2.85' && target.includes(norm(k)),
@@ -413,7 +433,7 @@ function matchReferences(text, c, scope = queryScope(text)) {
     rows = filaments.filter((f) => f.tier === '常用')
   else if (ask && specific.length) rows = specific
   else if (ask && /有哪些材料|有哪些耗材/.test(text)) rows = filaments.filter((f) => f.tier === '常用')
-  rows = rows.filter((f) => !excluded.has(f.family) || scope.both)
+  rows = rows.filter((f) => (!excluded.has(f.family) || scope.both) && meetsSpool(f, scope.filament))
   return rows.map((f) => {
     const { material, diameter, use, tier, advice, risk } = f
     const compatibility =
@@ -494,7 +514,7 @@ function guide(rows, scope) {
 }
 
 // Interpret historical parameter choices only. Never replay a file operation or an assistant's free text.
-function tweaks(text) {
+function tweaks(text, supports, literalOnly = false) {
   const result = {}
   text = text.replace(
     /(?<![一二两三四五六七八九十百])([一二两三四五六七八九十])(?=\s*(?:份|件|个|道墙|层墙|圈墙))/g,
@@ -506,16 +526,14 @@ function tweaks(text) {
     infill:
       /填充(?:率|密度)?\s*(?:改为|改成|改到|设为|调到|调成)?\s*(\d+(?:\.\d+)?)|(\d+(?:\.\d+)?)\s*%\s*填充/,
     walls: /壁数\s*(?:改为|改成|改到|设为)?\s*(\d+)|(\d+)\s*(?:层墙|道墙|圈墙)/,
-    copies: /(\d+)\s*(?:份|件)|(?:份数|数量|打|改成|做)\s*(?:改成|改为|改到|设为)?\s*(\d+)\s*(?:个|份|件)/,
+    copies: /(\d+)\s*(?:份|件)/,
   }
   for (const [k, re] of Object.entries(fields)) {
     const m = text.match(re)
     if (m) result[k] = Number(m[1] ?? m[2])
   }
-  if (/支撑/.test(text) && !/(?:要不要|是否|需要.*吗|[?？]|支撑(?:颜色|耗材|材料|种类|库存))/.test(text))
-    result.supports = !/不要支撑|无支撑|免支撑|不用支撑|关闭支撑|不加支撑|取消支撑|去掉支撑|不需要支撑/.test(
-      text,
-    )
+  if (supports != null) result.supports = supports
+  if (literalOnly) return result
   if (/结实|耐用|强度/.test(text)) {
     result.walls ??= 4
     result.infill ??= 25
@@ -529,12 +547,32 @@ function carry(history) {
   for (const { role, content } of history) {
     if (role !== 'user' || privateStats.test(content) || /[?？]|能否|可以吗/.test(content)) continue
     const spoken = readSpoken(content)
-    if (!spoken.clarify) Object.assign(values, tweaks(spoken.text))
+    if (!spoken.clarify) Object.assign(values, tweaks(spoken.text, spoken.supports))
   }
   return values
 }
 
-function local(text, c, base = {}, exclude = []) {
+function namedSeries(scope) {
+  return filaments
+    .filter((f) => norm(scope.positive).includes(norm(f.material)) && norm(f.material) !== norm(f.family))
+    .filter(
+      (f, _, items) => !items.some((other) => other !== f && norm(other.material).includes(norm(f.material))),
+    )
+}
+
+function materialChoices(text, scope) {
+  const isSoft = /TPU|软料|柔性/i.test(scope.positive) && !scope.both && scope.families.length < 2
+  const isPalette = !isSoft && /调色盘|Palette|CMYKW|品红|半透黑|青色/i.test(text)
+  const normalized = isPalette
+    ? text
+        .replace(/半透明?黑|黑色/g, '半透黑')
+        .replace(/粉色/g, '品红')
+        .replace(/蓝色/g, '青')
+    : text
+  return { isSoft, isPalette, requested: colorNames(normalized) }
+}
+
+function local(text, c, base = {}, exclude = [], supports, scope = queryScope(text)) {
   const { printer: p, queue: q, model, materials } = c
   const settings = {},
     parts = []
@@ -545,7 +583,6 @@ function local(text, c, base = {}, exclude = []) {
   const workshop = workshopGuide(text)
   if (workshop) parts.push(workshop)
   const spec = parseShape(text)
-  const scope = queryScope(text)
   // Setting a known colour on a model is an action. Don't prepend a catalogue
   // entry to every edit. Preserve explicit material questions, risks and warnings.
   const editingBasic =
@@ -575,14 +612,7 @@ function local(text, c, base = {}, exclude = []) {
       )
     else if (c.inventory) parts.push('目前没有能匹配这项需求的可用库存。请先与机主确认，暂不替换。')
   }
-  const isSoft = /TPU|软料|柔性/i.test(scope.positive) && !scope.both && scope.families.length < 2
-  const isPalette = !isSoft && /调色盘|Palette|CMYKW|品红|半透黑|青色/i.test(text)
-  const normalized = isPalette
-    ? text
-        .replace(/半透明?黑|黑色/g, '半透黑')
-        .replace(/粉色/g, '品红')
-        .replace(/蓝色/g, '青')
-    : text
+  const { isSoft, isPalette, requested } = materialChoices(text, scope)
   const family =
     scope.excluded.size || scope.families.length > 1
       ? null
@@ -592,11 +622,7 @@ function local(text, c, base = {}, exclude = []) {
           ? 'Palette'
           : text.match(/PLA Basic|Basic|PETG|ABS|ASA|PC\b|PLA\b/i)?.[0]
   const verifiedOnly = /已验收|只看现货|已到货/.test(text)
-  const requestedSeries = filaments
-    .filter((f) => norm(scope.positive).includes(norm(f.material)) && norm(f.material) !== norm(f.family))
-    .filter(
-      (f, _, items) => !items.some((other) => other !== f && norm(other.material).includes(norm(f.material))),
-    )
+  const requestedSeries = namedSeries(scope)
   const lastMaterial =
     base.materialIds?.length === 1 ? materials.find((m) => m.id === base.materialIds[0]) : null
   const retainSeries =
@@ -615,6 +641,7 @@ function local(text, c, base = {}, exclude = []) {
       m.available &&
       m.grams > 0 &&
       scope.filter(familyOf(m.material)) &&
+      meetsSpool(m, scope.filament) &&
       (!scope.outdoor ||
         refs.some((r) => norm(r.material) === norm(m.material) && r.diameter === m.diameter)) &&
       (!retainSeries || (lastMaterial.diameter === m.diameter && lastMaterial.material === m.material)) &&
@@ -623,7 +650,6 @@ function local(text, c, base = {}, exclude = []) {
         requestedSeries.some((f) => norm(m.material) === norm(f.material) && m.diameter === f.diameter)) &&
       (!verifiedOnly || m.verifiedG > 0),
   )
-  const requested = colorNames(normalized)
   const matches = materialList.filter(
     (m) =>
       requested.includes(m.color.replace(/色$/, '')) &&
@@ -647,7 +673,7 @@ function local(text, c, base = {}, exclude = []) {
   if (matches.length) {
     parts.push('匹配到 ' + matches.map(materialText).join('、') + '。')
     const unique = requested.map((color) => matches.filter((m) => m.color.replace(/色$/, '') === color))
-    if (!missing.length && unique.every((items) => items.length === 1))
+    if (!missing.length && !scope.filament.compare && unique.every((items) => items.length === 1))
       settings.materialIds = matches.map((m) => m.id)
     else if (!missing.length) parts.push('同色有多个系列，请指定系列后再选择。')
   } else if (
@@ -670,6 +696,9 @@ function local(text, c, base = {}, exclude = []) {
     isSoft &&
     !scope.outdoor &&
     isH3(p) &&
+    (!scope.filament.grade || scope.filament.grade === '75A') &&
+    (!scope.filament.diameter || scope.filament.diameter === 2.85) &&
+    (!matches.length || matches.some((m) => m.diameter === 2.85)) &&
     (!refs.length || refs.some((f) => f.material === 'TPU 75A')) &&
     (!requestedSeries.length || requestedSeries.some((f) => f.id === 'tpu-75a'))
   if (soft75 && /喷嘴(?:直径)?\s*0\.2\b/.test(text)) fail(400, '2.85 mm TPU 75A 不能配 0.2 mm 喷嘴。')
@@ -762,7 +791,7 @@ function local(text, c, base = {}, exclude = []) {
         ' 个三角面。',
     )
   }
-  const changes = tweaks(text)
+  const changes = tweaks(text, supports)
   if (/重置参数|恢复默认/.test(text)) Object.assign(changes, { scale: 100, supports: false, materialIds: [] })
   if (/再加一份|多打一份|再打一份|少打一份|减少一份/.test(text))
     changes.copies = (base.copies ?? 1) + (/少打一份|减少一份/.test(text) ? -1 : 1)
@@ -811,6 +840,7 @@ function local(text, c, base = {}, exclude = []) {
       requested.length ||
       family ||
       scope.excluded.size ||
+      scope.filament.diameter != null ||
       scope.families.length ||
       !c.inventory
     )
@@ -902,6 +932,44 @@ function providerDraft(raw, message) {
     spec.rotate = [params.rotateX ?? 0, params.rotateY ?? 0, params.rotateZ ?? 0]
   if (kind === 'edit' && Object.keys(spec).length === 1) fail(400, '请说明旋转角度、缩放比例或目标面数。')
   return { reply, settings, spec }
+}
+
+// Compare the structured proposal with the user's last explicit constraints
+// before creating any geometry. The provider still sees the original utterance.
+function suggestionIssue(spoken, scope, { settings, spec }, materials) {
+  const { text } = spoken
+  const explicit = tweaks(text, spoken.supports, true)
+  for (const name of ['copies', 'layerHeight', 'nozzle', 'infill', 'walls', 'supports']) {
+    if (explicit[name] == null || (settings[name] == null && !spec)) continue
+    if (settings[name] !== explicit[name]) return '建议的打印参数与本次要求不符'
+  }
+  if (spec) {
+    const target = parseShape(text)
+    if (target && Object.entries(target).some(([key, v]) => !isDeepStrictEqual(spec[key], v)))
+      return '建议的模型或尺寸与本次要求不符'
+  }
+  const { requested } = materialChoices(text, scope)
+  const series = namedSeries(scope)
+  const colors = new Set()
+  for (const id of settings.materialIds || []) {
+    const m = materials.find((m) => m.id === id)
+    if (!m) continue // validateSettings reports missing and unavailable material IDs.
+    colors.add(m.color.replace(/色$/, ''))
+    if (
+      scope.filament.compare ||
+      !scope.filter(familyOf(m.material)) ||
+      !meetsSpool(m, scope.filament) ||
+      (series.length &&
+        !series.some((f) => norm(f.material) === norm(m.material) && m.diameter === f.diameter))
+    )
+      return '建议的材料与指定系列、线径或硬度不符'
+  }
+  if (
+    colors.size &&
+    requested.length &&
+    (requested.length !== colors.size || requested.some((name) => !colors.has(name)))
+  )
+    return '建议的颜色与本次要求不符'
 }
 
 function validateSettings(settings, materials, device) {
@@ -1150,6 +1218,21 @@ export default async function register(app, ctx) {
       const clarify = (reply) =>
         output.complete({ provider: 'local', localReason: '参数需要核对，未生成草稿。', reply })
       if (spoken.clarify) return clarify(spoken.clarify)
+      const scope = queryScope(spoken.text, spoken.filament)
+      const { grade, diameter } = scope.filament
+      if (grade && diameter != null) {
+        const preset = filaments.find((f) => norm(f.material) === 'tpu' + grade.toLowerCase())
+        if (preset && preset.diameter !== diameter)
+          return clarify(
+            '你说的线径是 ' +
+              diameter +
+              ' mm。本站的 ' +
+              preset.material +
+              ' 参考线径为 ' +
+              preset.diameter +
+              ' mm，请核对卷标、料路和预设。',
+          )
+      }
       if (spoken.workshop)
         return output.complete({
           provider: 'local',
@@ -1166,7 +1249,7 @@ export default async function register(app, ctx) {
         const base = /重新开始|重置参数|恢复默认|从头来/.test(message)
           ? {}
           : (parsed.data.settings ?? carry(history))
-        plan = local(spoken.text, c, base, spoken.exclude)
+        plan = local(spoken.text, c, base, spoken.exclude, spoken.supports, scope)
         if (queueOnly && !timing.test(message)) plan.reply = local('排队', c).reply + '\n\n' + plan.reply
       } else {
         consume('online:' + user.id, 30, 86400000)
@@ -1176,7 +1259,7 @@ export default async function register(app, ctx) {
         try {
           const prompt = JSON.stringify({
             context: c,
-            reference: matchReferences(spoken.text, c),
+            reference: matchReferences(spoken.text, c, scope),
             history: (history.some((h) => privateStats.test(h.content)) ? [] : history)
               .slice(-6)
               .map((h) => ({ ...h, content: h.content.slice(0, 1000) })),
@@ -1190,7 +1273,9 @@ export default async function register(app, ctx) {
             http,
             useCli ? executor.codexExec : null,
             output.signal,
-            spoken.exclude.length ? undefined : output.preview(c.printer.connected),
+            spoken.exclude.length || /不对|改成|改为|说错了|口误/.test(message)
+              ? undefined
+              : output.preview(c.printer.connected),
           )
           output.stage('validating')
           plan = providerDraft(value, message)
@@ -1229,6 +1314,15 @@ export default async function register(app, ctx) {
           ...(!queueOnly && provider === 'codex' && { codexMode: channel.codexMode }),
           reply: '建议颜色与您排除的颜色冲突，未生成草稿。请只说这次要用的颜色。',
         })
+      if (!queueOnly && provider !== 'local') {
+        const issue = suggestionIssue(spoken, scope, plan, c.materials)
+        if (issue)
+          return output.complete({
+            provider,
+            ...(provider === 'codex' && { codexMode: channel.codexMode }),
+            reply: issue + '，未生成草稿。请核对后重试。',
+          })
+      }
       validateSettings(settings, c.materials, c.printer)
       const result = {
         provider: queueOnly ? 'local' : provider,

@@ -114,7 +114,20 @@ const series = (m) =>
 // https://wiki.bambulab.com/zh/h3c/manual/tpu-printing-guide
 // https://us.store.bambulab.com/products/tpu-75a-2-85mm
 // https://wiki.bambulab.com/zh/knowledge-sharing/tpu-printing-guide
-export function materialAdvisories(selected, settings, active) {
+function softTpu(m) {
+  if (m?.diameter !== 1.75) return false
+  const name = series(m)
+  return /\bTPU[ -]?(?:[1-8]\d|9[0-5])A\b/.test(name) && !/\bFOR AMS\b/.test(name)
+}
+
+export function tpuSlotHint(m, slot, active, multicolor = true) {
+  if (!h3cOnly(active) || !softTpu(m)) return ''
+  if (slot === 2 || slot === 4) return slot + ' 号没有直通口，请为软质 TPU 换用直通口。'
+  if (slot === 6 && multicolor) return '6 号直通口只建议单色打印，多色或多材料换头时 TPU 可能脱出。'
+  return ''
+}
+
+export function materialAdvisories(selected, settings, active, manualSlots = [], online = true) {
   const items = selected.filter(Boolean)
   const notices = []
   const soft75 = items.some((m) => m.diameter === 2.85 && /\bTPU[ -]?75A\b/.test(series(m)))
@@ -127,11 +140,31 @@ export function materialAdvisories(selected, settings, active) {
   if (items.some((m) => m.diameter === 2.85 && tpu.test(m.material))) {
     notices.push('2.85 mm 是线径。先烘干，用专用热端和 8 号直通口，从盘下方出线。勿插入普通自动进料口。')
   }
-  const soft = items.filter((m) => m.diameter === 1.75 && /\bTPU[ -]?(?:95|90|85|75)A\b/.test(series(m)))
+  const soft = items.filter(softTpu)
   if (soft.length) {
-    notices.push('软质 TPU 先烘干，走直通口。2、4 号槽没有直通口，6 号直通口只建议单色打印。')
-    if (soft.some((m) => m.loaded?.some((n) => n === 2 || n === 4 || (n === 6 && items.length > 1))))
-      notices.push('设备上报的 TPU 槽位与所选打印方式不符，请机主先核对走线。')
+    notices.push(
+      '1.75 mm 软质 TPU 先烘干，走直通口。2、4 号没有直通口，6 号只建议单色打印，多色换头时 TPU 可能脱出。',
+    )
+    const reported = new Set()
+    const manual = new Set()
+    for (const m of soft) {
+      const risky = (slot) => tpuSlotHint(m, slot, active, items.length > 1)
+      if (online) {
+        for (const slot of m.loaded ?? []) if (risky(slot)) reported.add(slot)
+      }
+      for (const { slot, materialId } of manualSlots) {
+        if (materialId === m.id && risky(slot)) manual.add(slot)
+      }
+    }
+    for (const [source, slots] of [
+      ['设备上报', reported],
+      ['手动登记', manual],
+    ]) {
+      if (slots.size)
+        notices.push(
+          source + '的 TPU 槽位与所选打印方式不符，请机主核对 ' + [...slots].join('、') + ' 号走线。',
+        )
+    }
   }
   if (items.some((m) => /(?:[- ](?:CF|GF)$|^PLA GLOW$)/.test(series(m))))
     notices.push('增强或夜光耗材请核对耐磨喷嘴和进料阻力，优先考虑外挂料盘。')

@@ -59,7 +59,7 @@
 .fv-heading i {
   width: 17px;
   height: 17px;
-  border: 1px solid color-mix(in srgb, var(--text) 20%, transparent);
+  border: 1px solid var(--swatch-edge);
   border-radius: 50%;
   flex: none;
 }

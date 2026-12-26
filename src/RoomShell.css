@@ -459,7 +459,7 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+  border: 1px solid var(--swatch-edge);
   flex: none;
 }
 .room-finder .room-target {

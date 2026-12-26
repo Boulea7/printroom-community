@@ -89,6 +89,7 @@ import {
   mass,
   stockLine,
   stockCheck,
+  packagingTips,
   slotLine,
   selectionKey,
   changedSetup,
@@ -1525,8 +1526,10 @@ export default function Submit({ data, user, api, refresh, navigate, notify, ini
   const manualSlots = data.manualSlots || []
   const selection = selectionKey(active, selected, manualSlots, online)
   const issue = materialWarning(selected, settings, active)
-  const tips = materialAdvisories(selected, settings, active)
-  if (selected.some((m) => m?.pack === '补充装')) tips.push('选材中有补充装，请先确认已装盘或有可用空盘。')
+  const tips = [
+    ...materialAdvisories(selected, settings, active, manualSlots, online),
+    ...packagingTips(selected),
+  ]
   const warning = invalidNumbers
     ? invalidNumbers[3] +
       '须在 ' +

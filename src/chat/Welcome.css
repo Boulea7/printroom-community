@@ -223,7 +223,7 @@
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  box-shadow: 0 0 0 1px var(--line);
+  box-shadow: inset 0 0 0 1px var(--swatch-edge);
   margin-inline-start: -2px;
 }
 .pw-home .pw-swatches {

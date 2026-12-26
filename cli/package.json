@@ -1,6 +1,6 @@
 {
   "name": "@printroom/cli",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Shared 3D print service CLI and companion agent skill",
   "type": "module",
   "private": true,

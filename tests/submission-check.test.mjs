@@ -3,9 +3,16 @@ import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
 import { h3c } from '../src/catalog.mjs'
-import { materialAdvisories, materialWarning, settingsFrom, estimate } from '../src/preview-settings.mjs'
+import {
+  tpuSlotHint,
+  materialAdvisories,
+  materialWarning,
+  settingsFrom,
+  estimate,
+} from '../src/preview-settings.mjs'
 import {
   mass,
+  packagingTips,
   stockLine,
   stockCheck,
   slotLine,
@@ -175,6 +182,57 @@ test('H3C standard soft TPU flags a mismatched 2/4 or multicolour 6, never TPU f
       assert.doesNotMatch(materialAdvisories([roll], sliced, h3c).join(), /槽位与所选打印方式不符/)
   }
   assert.deepEqual(materialAdvisories([{ ...verified, material: 'TPU for AMS' }], sliced, h3c), [])
+})
+
+test('Manual TPU feed hints are specific to the H3C, diameter and hardness', () => {
+  const roll = { ...verified, material: 'TPU-90A' }
+  for (const slot of [2, 4]) assert.match(tpuSlotHint(roll, slot, h3c), /没有直通口/)
+  assert.match(tpuSlotHint(roll, 6, h3c), /单色.*多色.*脱出/)
+  assert.equal(tpuSlotHint(roll, 1, h3c), '')
+  assert.equal(tpuSlotHint(soft, 2, h3c), '')
+  assert.equal(tpuSlotHint(roll, 2, { ...h3c, support: 'manual' }), '')
+  for (const material of ['TPU for AMS', 'TPU 98A', 'PLA', 'TPU 95A for AMS']) {
+    assert.equal(tpuSlotHint({ ...roll, material }, 4, h3c), '')
+  }
+})
+
+test('Draft separates manual TPU records from online reports without changing eligibility', () => {
+  const roll = { ...verified, id: 'tpu', material: 'TPU 92A', loaded: [2] }
+  const manual = [
+    { slot: 4, materialId: roll.id },
+    { slot: 6, materialId: roll.id },
+    { slot: 2, materialId: verified.id },
+  ]
+  const tips = materialAdvisories([roll, verified], sliced, h3c, manual, true)
+  assert.match(
+    tips.find((tip) => tip.startsWith('设备上报')),
+    /核对 2 号/,
+  )
+  assert.match(
+    tips.find((tip) => tip.startsWith('手动登记')),
+    /核对 4、6 号/,
+  )
+  const offline = materialAdvisories([roll], sliced, h3c, manual, false)
+  assert.doesNotMatch(offline.join(), /设备上报/)
+  assert.match(
+    offline.find((tip) => tip.startsWith('手动登记')),
+    /核对 4 号/,
+  )
+  assert.deepEqual(roll.loaded, [2])
+  assert.ok(!materialWarning([roll], sliced, h3c))
+})
+
+test('Only refills mention spare spools, mixed and unknown packs require checking the actual roll', () => {
+  assert.deepEqual(packagingTips([undefined, { pack: '带盘' }]), [])
+  for (const pack of ['混合包装', '待核盘']) {
+    const tips = packagingTips([{ pack }, { pack }])
+    assert.equal(tips.length, 1)
+    assert.match(tips[0], /余量足够的那一卷是否已装盘/)
+    assert.doesNotMatch(tips[0], /空盘|补充装/)
+  }
+  const both = packagingTips([{ pack: '混合包装' }, { pack: '待核盘' }, { pack: '补充装' }])
+  assert.match(both[0], /补充装.*空盘/)
+  assert.match(both[1], /混合包装、待核盘/)
 })
 
 test('Server enforces the same nozzle checks but accepts a TPU job with a PLA support request', async (t) => {

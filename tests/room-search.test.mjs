@@ -143,6 +143,9 @@ test('search understands spoken model names, scales and filenames without rewrit
     ['八号头', '8号'],
     ['喷咀零点四毫米', '喷嘴0.4mm'],
     ['TPU 七 十 五 A', 'tpu75a'],
+    ['T P U 七 五 A', 'tpu75a'],
+    ['TPU九五 A', 'tpu95a'],
+    ['TPU 九十五 A', 'tpu95a'],
     ['P E T G', 'petg'],
     ['非 P L A', '非pla'],
     ['Maker Word', 'makerworld'],
@@ -224,4 +227,17 @@ test('mounting an untouched form leaves no submission in memory, including on a 
     const model = { id: 'a', name: 'part.stl', source: { author: 'hidden' } }
     assert.deepEqual(submissionMemory(model, settings, draft, defaults).model, { id: 'a', name: 'part.stl' })
   }
+})
+
+test('H3C first-run checklist distinguishes the bottom foam from shipping restraints', () => {
+  const operator = (device) => guideTopics(device).find((t) => t.id === 'operator')
+  const { checks, links } = operator(h3c)
+  const before = checks.findIndex((s) => s.includes('保留热床底部'))
+  const after = checks.findIndex((s) => /首次校准完成后.*取出热床底部/.test(s))
+  const sample = checks.findIndex((s) => s.includes('先打单色'))
+  assert.ok(before >= 0 && after > before && sample > after)
+  assert.ok(links.some(([, url]) => url.includes('BV1vN4V6hE4e/?t=372')))
+  assert.ok(links.some(([, url]) => url.includes('BV1vP4V6wEiB')))
+  const other = operator({ ...h3c, id: 'local', model: 'Local', support: 'generic' })
+  assert.doesNotMatch([...other.checks, ...other.links.flat()].join(' '), /H3C|热床底部|bilibili/)
 })

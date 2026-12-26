@@ -15,15 +15,26 @@ export function decimal(raw) {
   return String(value) + (fraction ? '.' + fraction : '')
 }
 
+// A hardness has an explicit suffix. Do not make this shortcut available to
+// counts such as “二三份”, where the same two digits remain ambiguous.
+export function normalizeHardness(text) {
+  return text.replace(
+    /(?<![\d.零〇一二三四五六七八九十百])([一二三四五六七八九])(?:十([一二三四五六七八九])?|([零〇一二三四五六七八九]))\s*([ad])\b/gi,
+    (_, tens, ones, digit, unit) => decimal(tens) + decimal(ones ?? digit ?? '零') + unit,
+  )
+}
+
 // Search only. Leave ordinary phrases like “零件” and “第一次提交” intact.
 // Keep URLs byte-for-byte for the workshop's strict link parser.
 export function searchText(query) {
   if (/https?:\/\//i.test(query)) return query
-  return query
-    .normalize('NFKC')
-    .toLowerCase()
-    .trim()
-    .replace(/(?<=[零〇一二两三四五六七八九十百千点])\s+(?=[零〇一二两三四五六七八九十百千点])/g, '')
+  return normalizeHardness(
+    query
+      .normalize('NFKC')
+      .toLowerCase()
+      .trim()
+      .replace(/(?<=[零〇一二两三四五六七八九十百千点])\s+(?=[零〇一二两三四五六七八九十百千点])/g, ''),
+  )
     .replace(/[h哈]\s*[3三]\s*c/g, 'h3c')
     .replace(/a\s*m\s*s\s*[3三]\s*h/g, 'ams3h')
     .replace(/p\s*l\s*a|p\s*e\s*t\s*g|t\s*p\s*u|a\s*b\s*s|a\s*s\s*a/g, (s) => s.replace(/\s/g, ''))
