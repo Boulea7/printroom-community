@@ -800,6 +800,11 @@ function Conversation(props) {
       }
       const offset = Math.max(0, anchor.offsetHeight - pane.clientHeight * 0.45)
       pane.scrollTop = messages.length === 2 && !offset ? 0 : pane.scrollTop + distance + offset - 16
+      // Aligning a short reply clamps at the end. Its scroll event can be
+      // ignored during a resize, leaving the reader detached on rotation.
+      if (pane.scrollHeight - pane.clientHeight - pane.scrollTop <= 1) {
+        void scrollToBottom({ animation: 'instant' })
+      }
     }
     frame = requestAnimationFrame(align)
     const events = ['wheel', 'touchstart', 'keydown', 'pointerdown']
@@ -809,7 +814,7 @@ function Conversation(props) {
       cancel()
       for (const event of events) region.removeEventListener(event, cancel)
     }
-  }, [messages, pending, error, stopScroll, scrollRef, contentRef, scrollState])
+  }, [messages, pending, error, stopScroll, scrollToBottom, scrollRef, contentRef, scrollState])
   useEffect(() => {
     if (pending) latest()
     if (focusAfter.current && !pending) {

@@ -156,6 +156,7 @@ function fixture(initial = {}, service = {}) {
     FormData,
     AbortController,
     requestAnimationFrame: (cb) => f.frame?.(cb),
+    cancelAnimationFrame: noop,
     File,
     examples: [],
     sources: { local: 'local', codex: 'codex', claude: 'claude' },
@@ -165,8 +166,8 @@ function fixture(initial = {}, service = {}) {
     ResizeObserver: service.ResizeObserver,
     useStickToBottom: () => ({
       state: service.scrollState,
-      scrollToBottom: service.scrollToBottom || noop,
-      stopScroll: noop,
+      scrollToBottom: service.scrollToBottom?.bind(service) || noop,
+      stopScroll: service.stopScroll?.bind(service) || noop,
       scrollRef: { current: f.pane },
       contentRef: { current: f.log },
     }),
@@ -1724,4 +1725,72 @@ test('rotation and keyboard keep only an attached reader at the end of the threa
   service.selection = { isCollapsed: false, containsNode: (node) => node === pane }
   shrink(1)
   assert.equal(calls.length, 2)
+})
+
+async function plainReply(scrollHeight, { detached = false } = {}) {
+  const calls = []
+  const service = {
+    wide: true,
+    scrollState: { isAtBottom: !detached, escapedFromLock: detached },
+    scrollToBottom(options) {
+      calls.push({ ...options })
+      if (!options.preserveScrollPosition) this.scrollState.isAtBottom = true
+    },
+    stopScroll() {
+      this.scrollState.isAtBottom = false
+      this.scrollState.escapedFromLock = true
+    },
+    ResizeObserver: class {
+      constructor(callback) {
+        service.resize = callback
+      }
+      observe() {}
+      disconnect() {}
+    },
+  }
+  const f = await boot({}, service)
+  await f.send('First question')
+  f.render()
+  await f.send('Next question')
+  f.render()
+  const pane = Object.assign(new EventTarget(), {
+    clientHeight: 745,
+    scrollHeight,
+    getBoundingClientRect: () => ({ top: 40 }),
+  })
+  let y = 0
+  Object.defineProperty(pane, 'scrollTop', {
+    get: () => y,
+    set: (v) => {
+      y = Math.max(0, Math.min(v, pane.scrollHeight - pane.clientHeight))
+    },
+  })
+  const anchor = { offsetHeight: 60, getBoundingClientRect: () => ({ top: 688 }) }
+  f.pane = pane
+  f.log = { querySelector: () => anchor }
+  const frames = []
+  f.frame = (cb) => frames.push(cb)
+  await f.send('Is one roll enough for 983.75 g?')
+  calls.length = 0
+  f.render()
+  for (const cb of frames) cb()
+  pane.dispatchEvent(new Event('scroll'))
+  pane.clientHeight = 653
+  pane.scrollHeight += 252
+  service.resize()
+  return { calls, y }
+}
+
+test('a short local reply fitting at the end stays attached through a narrower viewport', async () => {
+  const { calls, y } = await plainReply(997)
+  assert.equal(y, 252)
+  assert.deepEqual(calls, [
+    { animation: 'instant' },
+    { animation: 'instant', wait: true, preserveScrollPosition: true },
+  ])
+})
+
+test('a long local reply starts at the question and keeps an earlier reader in place', async () => {
+  assert.deepEqual(await plainReply(1800), { calls: [], y: 632 })
+  assert.deepEqual(await plainReply(997, { detached: true }), { calls: [], y: 0 })
 })
