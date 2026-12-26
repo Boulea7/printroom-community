@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkMaterials, durationChange, taskContext } from '../src/queue-review.mjs'
+import { checkMaterials, durationChange, revealJobReview, taskContext } from '../src/queue-review.mjs'
 import { conversationInput, workspaceTransition, submissionDraft } from '../src/chat/draft.mjs'
 
 test('review and start leave the source of the job time untouched until the owner enters minutes', () => {
@@ -123,4 +123,35 @@ test('queue model edits preserve blue and two walls, but take only checked setti
     assert.equal(unavailable.settings.materialIds, undefined)
     assert.equal(unavailable.settings.walls, 2)
   }
+})
+
+test('Opening a review at the bottom or switching from a taller row keeps the task title with its steps', () => {
+  const root = { clientHeight: 844 }
+  let top = 739,
+    bottom = 1050
+  const calls = []
+  const trigger = {
+    getBoundingClientRect: () => ({ top }),
+    scrollIntoView: (options) => calls.push(options),
+  }
+  const steps = { getBoundingClientRect: () => ({ bottom }) }
+  const card = {
+    ownerDocument: {
+      documentElement: root,
+      defaultView: { getComputedStyle: () => ({ scrollPaddingTop: '72px' }) },
+    },
+    querySelector: (q) => (q.startsWith('button') ? trigger : steps),
+  }
+  revealJobReview(card)
+  assert.deepEqual(calls, [{ block: 'start', inline: 'nearest' }])
+  top = -37
+  bottom = 339
+  revealJobReview(card)
+  assert.equal(calls.length, 2)
+  top = 72
+  bottom = 844
+  revealJobReview(card)
+  revealJobReview(null)
+  revealJobReview({ querySelector: () => null })
+  assert.equal(calls.length, 2, 'do not move a visible, collapsed, filtered-out or locked task')
 })

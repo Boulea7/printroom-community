@@ -61,7 +61,7 @@ import {
   X,
 } from 'lucide-react'
 import StudioReceipt, { MaterialCheck } from './StudioReceipt'
-import { durationChange, taskContext } from './queue-review.mjs'
+import { durationChange, revealJobReview, taskContext } from './queue-review.mjs'
 import { localModels } from './workshop/catalog.mjs'
 import './Queue.css'
 
@@ -1205,7 +1205,11 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
     setQuery('')
     if (!locked(job, user)) setExpanded(job.id)
     setInitial((prev) => ({ ...prev, jobId: undefined }))
-    requestAnimationFrame(() => cards.current.get(job.id)?.scrollIntoView({ block: 'center' }))
+    requestAnimationFrame(() => {
+      const card = cards.current.get(job.id)
+      if (locked(job, user)) card?.scrollIntoView({ block: 'center' })
+      else revealJobReview(card)
+    })
   }, [initial?.jobId, jobs, user, setInitial])
   function request(job, action) {
     setError('')
@@ -1539,7 +1543,10 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                         variant="ghost"
                         className="pq-job h-auto whitespace-normal sm:h-auto"
                         aria-expanded={open}
-                        onClick={() => setExpanded(open ? null : j.id)}
+                        onClick={() => {
+                          setExpanded(open ? null : j.id)
+                          if (!open) requestAnimationFrame(() => revealJobReview(cards.current.get(j.id)))
+                        }}
                       >
                         {summary}
                       </Button>

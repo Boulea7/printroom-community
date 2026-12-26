@@ -1,5 +1,21 @@
 import { materialWarning } from './preview-settings.mjs'
 
+// Re-evaluate after the previous row has collapsed. An accordion may have moved
+// its trigger behind the sticky header or put every step below the fold.
+export function revealJobReview(card) {
+  const trigger = card?.querySelector('button.pq-job[aria-expanded="true"]')
+  const intro = card?.querySelector('.pq-details > :first-child')
+  if (!trigger || !intro) return
+  const { documentElement: root, defaultView } = card.ownerDocument
+  const inset = parseFloat(defaultView.getComputedStyle(root).scrollPaddingTop) || 0
+  if (
+    trigger.getBoundingClientRect().top >= inset &&
+    intro.getBoundingClientRect().bottom <= root.clientHeight
+  )
+    return
+  trigger.scrollIntoView({ block: 'start', inline: 'nearest' })
+}
+
 // Sending any duration to approve/start marks the value as planned on the server.
 export function durationChange(action, minutes) {
   if (!['approve', 'start'].includes(action) || !String(minutes ?? '').trim()) return {}
