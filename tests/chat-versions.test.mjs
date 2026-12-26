@@ -167,3 +167,117 @@ test('late model data and removal resolve identically for preview and switch, wi
   assert.equal(noSource[1].sourceModel, undefined)
   assert.equal(noSource[1].model, b)
 })
+
+import { previewVersions, previewSwatches } from '../src/chat/preview-color.mjs'
+
+const paintStock = [
+  {
+    id: 'basic',
+    material: 'PLA Basic',
+    color: '白',
+    hex: '#F5F5F2',
+    available: true,
+    grams: 200,
+    verified: false,
+  },
+  {
+    id: 'palette',
+    material: 'PLA Palette',
+    color: '白',
+    hex: '#f5f5f2',
+    available: true,
+    grams: 800,
+    verified: false,
+  },
+  {
+    id: 'brick',
+    material: 'PLA Basic',
+    color: '红',
+    hex: '#b12d2d',
+    available: true,
+    grams: 200,
+    verified: true,
+  },
+  { id: 'gone', material: 'Gone', color: '蓝', hex: '#123478', available: false, grams: 0 },
+  { id: 'bad', material: 'Other', color: '黄', hex: 'orange', available: true, grams: 25 },
+]
+
+test('An ambiguous shade is an illustration only. Previewing another material never populates print settings.', () => {
+  const ids = Object.freeze([])
+  const preview = previewSwatches(paintStock, ids, '#F5F5F2')
+  assert.equal(preview[0].hex, '#f5f5f2')
+  assert.equal(preview[0].label, '白色示意 · 未选料')
+  assert.deepEqual(
+    preview.slice(1).map((option) => option.value),
+    ['try:basic', 'try:palette', 'try:brick'],
+  )
+  assert.match(preview[1].label, /PLA Basic.*白.*待验收/)
+  assert.equal(preview[3].hex, '#b12d2d')
+  assert.deepEqual(ids, [])
+  assert.deepEqual(previewSwatches(paintStock, ids, 'invalid'), previewSwatches(paintStock))
+  assert.match(previewSwatches([])[0].label, /外形/)
+})
+
+test('An excluded, missing or unavailable suggestion cannot make the preview look selected', () => {
+  const palette = previewSwatches(paintStock, ['brick', 'basic'], '#ffffff')
+  assert.match(palette[0].label, /首色.*红/)
+  assert.equal(palette[0].hex, '#b12d2d')
+  const shape = previewSwatches(paintStock)[0]
+  for (const ids of [['brick', 'gone'], ['gone'], ['bad'], ['unlisted']]) {
+    const first = previewSwatches(paintStock, ids, '#ffffff')[0]
+    assert.equal(first.hex, shape.hex)
+    assert.match(first.label, /不可用/)
+  }
+  const suggested = previewSwatches(paintStock, ['basic'])[0]
+  assert.match(suggested.label, /建议.*白.*待验收/)
+  assert.notEqual(suggested.hex, shape.hex)
+})
+
+test('Version colours are attached to the generated file only. Repeated file IDs do not retain earlier suggestions.', () => {
+  const a = { id: 'a' },
+    b = { id: 'b' }
+  const answer = { role: 'assistant', model: a, settings: { materialIds: ['brick'] } }
+  const edit = {
+    role: 'assistant',
+    provider: 'local',
+    modelOperation: 'edit',
+    model: b,
+    sourceModel: a,
+    previewHex: '#f5f5f2',
+  }
+  const [original, modified] = previewVersions([answer, edit])
+  assert.deepEqual(original.materialIds, ['brick'])
+  assert.equal(original.previewHex, undefined)
+  assert.equal(modified.previewHex, '#f5f5f2')
+  assert.equal(modified.materialIds, undefined)
+  const duplicate = previewVersions([answer, { ...edit, model: a }])
+  assert.equal(duplicate.length, 1)
+  assert.equal(duplicate[0].materialIds, undefined)
+  assert.equal(duplicate[0].previewHex, '#f5f5f2')
+  assert.equal(previewVersions([edit, { ...answer, model: b }])[1].previewHex, undefined)
+  assert.equal(previewVersions([{ ...edit, missingModel: true, model: undefined }])[0].previewHex, undefined)
+  assert.equal(previewVersions([{ ...edit, model: undefined }])[0].previewHex, undefined)
+  assert.equal(
+    previewVersions([edit, { role: 'assistant', sourceModel: b, settings: { materialIds: [] } }])[1]
+      .previewHex,
+    undefined,
+  )
+})
+
+test('Pinning a reply keeps its own suggestion when a later answer recolours the same file', () => {
+  const model = { id: 'box' }
+  const first = { role: 'assistant', key: 1, model, settings: { materialIds: ['basic'] } }
+  const next = { role: 'assistant', key: 3, sourceModel: model, settings: { materialIds: ['brick'] } }
+  const other = { ...first, key: 5, model: { id: 'half' }, sourceModel: model }
+  const thread = [first, next, other]
+  const [pinned, edited] = previewVersions(thread, 1)
+  assert.equal(pinned.key, first.key)
+  assert.deepEqual(pinned.materialIds, ['basic'])
+  assert.equal(edited.key, other.key)
+  const [latest] = previewVersions(thread)
+  assert.equal(latest.key, next.key)
+  assert.deepEqual(latest.materialIds, ['brick'])
+  assert.equal(previewVersions([other])[0].key, undefined)
+  assert.equal(previewVersions([{ ...next, settings: {} }], 3)[0].key, 3)
+  assert.equal(previewVersions([{ ...next, missingModel: true }], 3)[0].key, undefined)
+})

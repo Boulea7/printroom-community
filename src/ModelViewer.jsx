@@ -1,10 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Box, Focus, Scan, LoaderCircle, Maximize2, Minimize2, Triangle, ZoomIn, ZoomOut } from 'lucide-react'
+import {
+  Box,
+  Focus,
+  Scan,
+  LoaderCircle,
+  Maximize2,
+  Minimize2,
+  RotateCcw,
+  Triangle,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
 import { SegmentedControl, SegmentedControlItem } from './upstream/coss/ui/segmented-control'
 import { Button } from './upstream/coss/ui/button'
 import { TooltipProvider, Tooltip, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
 import { Dialog, DialogPopup, DialogTitle, DialogDescription } from './upstream/coss/ui/dialog'
 import { IconButton } from './upstream/affect/icon-button'
+import { Select, SelectItem, SelectTrigger, SelectPopup } from './upstream/coss/ui/select'
 import './preview-model.css'
 
 // Lobe UI src/ActionIconGroup/ActionIconGroup.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
@@ -63,7 +75,80 @@ function reasonFor(error) {
   return '请检查浏览器图形加速，或尝试简化模型再上传。'
 }
 
-export default function ModelViewer({ model, color = '#FF5428', volume, scale = 100 }) {
+function TintBar({ options, selected, onChange }) {
+  const trigger = useRef(null)
+  const trying = selected !== options[0]
+  const base = options[0]
+  const dot = (option) => <i aria-hidden="true" style={{ backgroundColor: option.hex }} />
+  return (
+    <div className="pv-tint-row">
+      {options.length === 1 ? (
+        <span className="pv-tint-one">
+          {dot(base)}
+          {base.label}
+        </span>
+      ) : (
+        <>
+          <Select items={options} value={selected.value} onValueChange={onChange}>
+            <SelectTrigger
+              ref={trigger}
+              className="pv-tint-trigger"
+              size="sm"
+              aria-label={'模型试色，' + (trying ? '正在预览 ' : '') + selected.label}
+              title={selected.label}
+            >
+              {dot(selected)}
+              <span className="pv-tint-current">{selected.label}</span>
+            </SelectTrigger>
+            <SelectPopup alignItemWithTrigger={false} align="start" className="pv-tint-options">
+              {options.map((option) => (
+                <SelectItem key={option.value} value={option.value} label={option.label}>
+                  <span className="pv-tint-option">
+                    {dot(option)}
+                    <span>
+                      {option === base && trying ? '还原 · ' : ''}
+                      {option.label}
+                    </span>
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectPopup>
+          </Select>
+          {trying ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="pv-tint-reset"
+              aria-label="还原试色"
+              onClick={() => {
+                onChange(base.value)
+                trigger.current?.focus({ preventScroll: true })
+              }}
+            >
+              <RotateCcw size={14} aria-hidden />
+              还原
+            </Button>
+          ) : null}
+          <span className="pv-tint-note" role="status">
+            {trying ? '仅试色' : '试色不改选料'}
+          </span>
+        </>
+      )}
+    </div>
+  )
+}
+
+export default function ModelViewer({ model, color: initialColor, swatches, volume, scale = 100 }) {
+  // A local renderer preference only. The parent owns the actual print settings.
+  const [trial, setTrial] = useState(null)
+  const base = swatches?.[0]
+  const selected = swatches?.find((option) => option.value === trial) || base
+  const color = selected?.hex || initialColor || '#FF5428'
+  useLayoutEffect(() => {
+    setTrial(null)
+  }, [model?.id, base?.label, base?.hex])
+
   const host = useRef(null),
     controls = useRef(null)
   const [phase, setPhase] = useState('loading')
@@ -181,6 +266,7 @@ export default function ModelViewer({ model, color = '#FF5428', volume, scale = 
     }
   }, [id, retry, large, paused])
 
+  const picker = base && ready && <TintBar options={swatches} selected={selected} onChange={setTrial} />
   const details = (
     <span>
       {model?.dimensions?.map((n) => Number(n.toFixed(2))).join(' × ')}
@@ -303,8 +389,9 @@ export default function ModelViewer({ model, color = '#FF5428', volume, scale = 
   )
   return (
     <Dialog open={expanded} onOpenChange={setExpanded}>
-      <div ref={inline} className="pv-inline">
+      <div ref={inline} className="pv-inline" data-tint={base ? '' : undefined}>
         {!expanded && frame}
+        {!expanded && picker}
       </div>
       <DialogPopup
         className="pv-full"
@@ -318,6 +405,7 @@ export default function ModelViewer({ model, color = '#FF5428', volume, scale = 
           <span>1–4 切换视角 · W 线框 · ± 缩放 · 0 重置 · Esc 退出</span>
         </DialogDescription>
         {expanded && frame}
+        {expanded && picker}
       </DialogPopup>
     </Dialog>
   )

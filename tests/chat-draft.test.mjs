@@ -350,3 +350,20 @@ test('a model handoff leaves its source citation and unrelated panel state in th
   assert.equal(withFile.chatEntry.model, undefined)
   assert.equal(withFile.chatEntry.settings, undefined)
 })
+
+test('preview RGB does not enter follow-up payloads, settings, or the submission page', () => {
+  const entry = {
+    provider: 'local',
+    role: 'assistant',
+    content: '已生成',
+    model: a,
+    modelOperation: 'box',
+    settings: { copies: 2 },
+    previewHex: '#f5f5f2',
+  }
+  for (const channel of ['local', 'codex', 'claude']) {
+    const input = conversationInput({ channel, context: {}, messages: [entry], source: a })
+    assert.doesNotMatch(JSON.stringify(input), /previewHex|f5f5f2/)
+  }
+  assert.deepEqual(submissionDraft({ context: {}, entry }), { model: a, settings: { copies: 2 }, draft: {} })
+})

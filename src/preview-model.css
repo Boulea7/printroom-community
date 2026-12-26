@@ -302,3 +302,100 @@
     font-size: 11px;
   }
 }
+
+/* Keep the tint picker outside OrbitControls, including inside the full-screen dialog. */
+.pv-inline[data-tint] {
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+}
+.pv-inline[data-tint] .pv-frame {
+  flex: 1;
+  min-height: 0;
+}
+.bcp-preview:has(> .pv-inline[data-tint]) {
+  min-height: calc(clamp(218px, 27dvh, 260px) + 48px);
+}
+.pv-tint-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+  flex: none;
+  padding: 5px 8px;
+  background: var(--surface);
+  color: var(--text);
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+}
+.pv-tint-row .pv-tint-trigger {
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  gap: 7px;
+  font-size: 12.5px;
+  background: var(--bg);
+  border-color: var(--line);
+  padding-inline: 9px;
+  color: inherit;
+}
+.pv-tint-current {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  min-width: 0;
+}
+.pv-tint-note {
+  color: var(--muted);
+  white-space: nowrap;
+  margin-inline-start: auto;
+}
+.pv-tint-reset {
+  flex-shrink: 0;
+  min-height: 36px;
+  padding-inline: 5px;
+  gap: 4px;
+  font-size: 12px;
+}
+.pv-tint-one,
+.pv-tint-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+.pv-tint-one {
+  min-height: 36px;
+  padding-inline: 5px;
+}
+.pv-tint-row i,
+.pv-tint-option i {
+  display: inline-flex;
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+  border: 1px solid #85858565;
+  border-radius: 50%;
+}
+.pv-tint-options[data-slot='select-list'] {
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(45dvh, var(--available-height, 48dvh));
+}
+.pv-tint-options [role='option'] {
+  min-height: 40px;
+  font-size: 13px;
+}
+.pv-tint-options [role='option']:first-child {
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+@container (max-width: 330px) {
+  .pv-tint-row {
+    gap: 4px;
+    padding-inline: 5px;
+  }
+  .pv-tint-reset svg {
+    display: none;
+  }
+}

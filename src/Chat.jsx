@@ -44,7 +44,7 @@ import {
 import { getThreadShortcut as assistantShortcut } from './upstream/assistant/thread-shortcuts'
 import { useStickToBottom } from 'use-stick-to-bottom'
 import { useRailCollapsed } from './navigation.mjs'
-import { createChatHistory } from './chat-history.mjs'
+import { createChatHistory, modelPreview } from './chat-history.mjs'
 import { Welcome } from './chat/Welcome'
 import {
   branchFrom,
@@ -344,7 +344,8 @@ function useMessageList(chat) {
     const thread = {
       selectedId,
       staged,
-      dockId: chat.dockId,
+      dockKey: chat.dockKey,
+      syncDock: (...args) => actions.current.syncDock(...args),
       dockModel: chat.canDock ? (...args) => actions.current.dockModel(...args) : null,
       followUp: (message) => actions.current.append(message),
       useSource: (model) => actions.current.useSource(model),
@@ -397,7 +398,7 @@ function useMessageList(chat) {
     chat.models,
     chat.sources,
     chat.progressLabel,
-    chat.dockId,
+    chat.dockKey,
     chat.canDock,
   ])
 }
@@ -494,7 +495,7 @@ function Conversation(props) {
   const [boot] = useState(() =>
     initial?.chatDraft || initial?.model || initial?.message || initial?.draft || initial?.private
       ? null
-      : store.current(data.models),
+      : store.current(data.modelLibraryReady === false ? null : data.models),
   )
   const [current, setCurrent] = useState(boot?.id || null)
   const [versions, setVersions] = useState(() => versionState(boot))
@@ -603,7 +604,9 @@ function Conversation(props) {
     [],
   )
   function closePanel() {
-    const trigger = dock?.trigger
+    dismissPanel(dock?.trigger)
+  }
+  function dismissPanel(trigger) {
     setDock(null)
     requestAnimationFrame(() => {
       const target = trigger?.isConnected ? trigger : composer.current
@@ -896,6 +899,9 @@ function Conversation(props) {
   // confirmed list and use the exact ID for every recovery, including history.
   useEffect(() => {
     if (!library || busy) return
+    // A confirmed deletion can arrive from a different tab. Do not leave
+    // the empty right column hiding the rest of the conversation.
+    setDock((prev) => (prev?.id && !library.has(prev.id) ? null : prev))
     if (model && !library.has(model.id)) {
       setUnresolved(model.id)
       setModel(null)
@@ -977,7 +983,7 @@ function Conversation(props) {
       }
       return
     }
-    const next = id ? store.get(id, models) : null
+    const next = id ? store.get(id, data.modelLibraryReady === false ? null : models) : null
     if (id && !next) {
       syncHistory()
       return props.notify('这条对话已不存在。', 'error')
@@ -1426,6 +1432,7 @@ function Conversation(props) {
           warning: result.warning,
           model: result.model,
           modelOperation: result.modelOperation,
+          ...modelPreview(result),
           sourceModel: source,
           settings: result.settings,
         },
@@ -1716,10 +1723,16 @@ function Conversation(props) {
     },
     canDock,
     dockId: dock?.id,
+    dockKey: dock?.key,
     dockModel(id, key, trigger) {
-      if (dock?.id === id) return closePanel()
       setPreview(key)
-      setDock({ id, trigger })
+      if (dock?.id === id && dock.key === key) return dismissPanel(trigger)
+      setDock({ id, key, trigger })
+    },
+    syncDock(key, omitMaterial) {
+      setDock((prev) =>
+        prev?.key === key && !!prev.omitMaterial !== omitMaterial ? { ...prev, omitMaterial } : prev,
+      )
     },
     apply,
     versions,
@@ -1956,11 +1969,16 @@ function Conversation(props) {
       {showModel && (
         <PreviewPanel
           id={dock.id}
+          dockKey={dock.key}
+          omitMaterial={dock.omitMaterial}
           messages={messages}
           materials={data.materials}
           volume={data.catalog?.active?.volume}
           paused={batch.visible}
-          onChange={(id) => setDock({ ...dock, id })}
+          onChange={(id, key) => {
+            setPreview(key ?? null)
+            setDock({ id, key, trigger: dock.trigger })
+          }}
           onClose={closePanel}
           actions={
             <ActionIconGroup

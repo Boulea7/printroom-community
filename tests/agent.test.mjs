@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import Fastify from 'fastify'
 import { DatabaseSync } from 'node:sqlite'
 import register from '../server/agent.mjs'
+import { conversationInput } from '../src/chat/draft.mjs'
 
 async function setup(t, config = {}) {
   const app = Fastify()
@@ -181,7 +182,7 @@ test('Draft operations are limited to model scope and never dispatch', async (t)
 
 test('Opt-in providers receive only scoped summaries, no tools or files', async (t) => {
   const requests = []
-  const { post, rendered } = await setup(t, {
+  const { ctx, post, rendered } = await setup(t, {
     agentEnv: {
       PRINTROOM_OPENAI_API_KEY: 'test-only',
       PRINTROOM_ANTHROPIC_API_KEY: 'test-only',
@@ -209,6 +210,9 @@ test('Opt-in providers receive only scoped summaries, no tools or files', async 
       }
     },
   })
+  const stock = ctx.assets()
+  stock.materials[0].hex = '#F5F5F2'
+  ctx.assets = () => stock
   for (const provider of ['codex', 'claude']) {
     const reply = await post('打印建议', {
       modelId: 'm1',
@@ -228,7 +232,7 @@ test('Opt-in providers receive only scoped summaries, no tools or files', async 
   assert.equal(requests[0].store, false)
   assert.deepEqual(requests[0].tools, [])
   assert.ok(!requests[1].tools)
-  assert.doesNotMatch(JSON.stringify(requests), /private-|m1|test-only|机时费率和账单/)
+  assert.doesNotMatch(JSON.stringify(requests), /private-|m1|test-only|机时费率和账单|#f5f5f2|previewHex/i)
 })
 
 test('Unconfigured and malformed input fail closed; budget limits calls', async (t) => {
@@ -1433,4 +1437,119 @@ test('Deferring a print while checking filament, nozzles or cost is not a queue 
   }
   assert.equal(rendered.length, 0)
   assert.equal(cli.calls.length, 0)
+})
+
+test('preview RGB is local to a single generated file, never a spool selection or a carried setting', async (t) => {
+  const { ctx, post } = await setup(t)
+  const stock = ctx.assets()
+  ctx.assets = () => stock
+  const white = stock.materials[0]
+  white.hex = '#F5F5F2'
+  const palette = { ...white, id: 'p', material: 'PLA Palette', hex: '#f5f5f2' }
+  stock.materials.push(palette)
+  const create = async (color) => {
+    const response = await post('生成 82×56×28 的收纳盒，壁厚2，' + color)
+    assert.equal(response.statusCode, 200)
+    const result = response.json()
+    assert.equal(result.modelOperation, 'box', result.reply)
+    return result
+  }
+  const generated = await create('用白色')
+  assert.equal(generated.previewHex, '#f5f5f2')
+  assert.match(generated.reply, /多个系列/)
+  assert.equal(generated.settings.materialIds, undefined)
+  assert.equal(generated.settings.previewHex, undefined)
+  assert.equal(generated.model.previewHex, undefined)
+  const edit = await post('缩放到80%', { modelId: 'm1', settings: generated.settings })
+  assert.equal(edit.json().modelOperation, 'edit')
+  assert.equal(edit.json().previewHex, undefined)
+  for (const color of ['不要白色', '用白色和紫色', '用紫色', '白色对比不同材料', '只看已验收的白色']) {
+    assert.equal((await create(color)).previewHex, undefined, color)
+  }
+  const specified = await create('用白色 PLA Basic')
+  assert.equal(specified.previewHex, undefined)
+  assert.deepEqual(specified.settings.materialIds, ['w'])
+  palette.hex = '#f4f4f4'
+  assert.equal((await create('白色')).previewHex, undefined)
+  palette.hex = white.hex = '#fff'
+  assert.equal((await create('白色')).previewHex, undefined)
+  palette.hex = white.hex = '#f5f5f2'
+  assert.equal((await post('白色有哪些材料')).json().previewHex, undefined)
+  assert.equal((await create('不用蓝色，改用白色')).previewHex, '#f5f5f2')
+})
+
+test('single color follow-ups keep model settings and select only an unambiguous material', async (t) => {
+  const { ctx, post, rendered } = await setup(t)
+  const stock = ctx.assets()
+  const white = stock.materials[0]
+  stock.materials.push(
+    { ...white, color: '蓝', id: 'blue' },
+    { ...white, material: 'PLA Palette', id: 'palette' },
+  )
+  ctx.assets = () => stock
+  ctx.model({ id: 5 }, 'm1').dimensions = [41, 28, 14]
+  const base = {
+    nozzle: 0.4,
+    layerHeight: 0.16,
+    infill: 20,
+    walls: 4,
+    copies: 2,
+    scale: 100,
+    supports: false,
+  }
+  async function ask(message, settings = base) {
+    const res = await post(message, { modelId: 'm1', settings })
+    assert.equal(res.statusCode, 200, res.body)
+    const result = res.json()
+    assert.match(result.reply, /未加入队列/)
+    assert.doesNotMatch(result.reply, /层高|料位|喷嘴|粗估|分钟|道墙/)
+    assert.ok(result.reply.length < 110, result.reply)
+    assert.equal(result.previewHex, undefined)
+    return result
+  }
+  const first = await ask('这版选 PLA Basic 白色，保持原尺寸和模型，先别排队。')
+  assert.deepEqual(first.settings, { ...base, materialIds: ['w'] })
+  assert.match(first.reply, /PLA Basic 白.*待验收/)
+  const next = await ask('改成蓝色，先别排队。', first.settings)
+  assert.deepEqual(next.settings, { ...base, materialIds: ['blue'] })
+  assert.match(next.reply, /沿用.*PLA Basic 蓝.*待验收/)
+  const missing = await ask('改成紫色，先别排队。', next.settings)
+  assert.match(missing.reply, /未自动替换/)
+  assert.deepEqual(missing.settings, { ...base, materialIds: [] })
+  const ambiguous = await ask('改成白色。', missing.settings)
+  assert.match(ambiguous.reply, /指定系列/)
+  const source = ctx.model({ id: 5 }, 'm1')
+  const request = conversationInput({
+    messages: [
+      {
+        role: 'assistant',
+        content: ambiguous.reply,
+        provider: 'local',
+        sourceModel: source,
+        settings: ambiguous.settings,
+      },
+    ],
+    context: { model: source, settings: next.settings },
+    source,
+    channel: 'local',
+    materials: stock.materials,
+  })
+  assert.deepEqual(request.settings, { ...base, materialIds: [] })
+  assert.equal(
+    (await post('改成白色', { modelId: 'm1', settings: { ...base, previewHex: '#123456' } })).statusCode,
+    400,
+  )
+  assert.deepEqual(rendered, [])
+})
+
+test('color follow-ups with extra requests still answer queue and slicing questions', async (t) => {
+  const { post } = await setup(t)
+  const multi = (await post('换成白色，打两份，填充百分之二十。', { modelId: 'm1' })).json()
+  assert.equal(multi.settings.copies, 2)
+  assert.equal(multi.settings.infill, 20)
+  assert.match(multi.reply, /粗估/)
+  const queue = (await post('改成白色，当前排队多久？', { modelId: 'm1' })).json()
+  assert.match(queue.reply, /45 分钟/)
+  const palette = (await post('改成青色。', { modelId: 'm1' })).json()
+  assert.match(palette.reply, /叠色预设/)
 })

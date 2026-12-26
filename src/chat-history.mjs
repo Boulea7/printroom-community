@@ -236,6 +236,29 @@ export function topicOutline(messages, title, generatedTitle = false) {
   return { heading, questions }
 }
 
+// A preview belongs only to this local, generated result, never its input or printing settings.
+export function modelPreview({
+  provider,
+  model,
+  modelId,
+  modelOperation,
+  missingModel,
+  settings,
+  previewHex,
+}) {
+  if (
+    provider === 'local' &&
+    ['edit', 'box', 'tag', 'pad'].includes(modelOperation) &&
+    !missingModel &&
+    reference(model?.id ?? modelId) &&
+    !(model?.id && modelId && model.id !== modelId) &&
+    !settings?.materialIds?.length &&
+    typeof previewHex === 'string' &&
+    /^#[0-9a-f]{6}$/i.test(previewHex)
+  )
+    return { previewHex: previewHex.toLowerCase() }
+}
+
 function thread(raw, newPaths) {
   if (!reference(raw?.id) || !Array.isArray(raw.messages) || !Number.isFinite(raw.updatedAt)) return null
   const messages = []
@@ -259,6 +282,7 @@ function thread(raw, newPaths) {
       provider,
       ...(provider === 'codex' && ['cli', 'api'].includes(m.codexMode) && { codexMode: m.codexMode }),
       ...(localReason && { localReason }),
+      ...(m.role === 'assistant' && modelPreview(m)),
       ...(m.role === 'assistant' &&
         ['edit', 'box', 'tag', 'pad'].includes(m.modelOperation) && {
           modelOperation: m.modelOperation,
@@ -347,6 +371,8 @@ function restore(row, models) {
   function resolve(r) {
     const model = byId.get(r.modelId) || null
     const sourceModel = byId.get(r.sourceModelId) || null
+    // A null library is still loading. Keep its metadata until the IDs resolve.
+    if (!model && models != null) delete r.previewHex
     return {
       ...r,
       model,

@@ -219,3 +219,28 @@ test('A private title matching a public keyword still stays in the picker', () =
   assert.equal(tab.href, '/#workshop')
   assert.equal(pickWorkshop(src, '全部', 'MakerWord 花瓶').tab.href, '/#workshop?source=makerworld')
 })
+
+test('recognize mixed dictated measurements only at term boundaries', () => {
+  for (const q of [
+    '六十八x四十六x二十二毫米',
+    '六十八 Ｘ 46 乘 二十二',
+    '收纳盒 68✖️46✖️22 type:stl',
+    '68 毫米 x 四十六毫米 ✖ 二十二 mm',
+    '六 十 八 ✖️ 四 十 六 X 二 十 二 毫米',
+  ]) {
+    assert.deepEqual(pickLibrary(models, q), [changed], q)
+  }
+  assert.deepEqual(pickLibrary(models, '七十八X九十点七三四x55毫米'), [precise])
+  assert.deepEqual(pickLibrary(models, '四十六毫米'), [changed])
+  assert.deepEqual(pickLibrary(models, '六十八x四十六x二百二十毫米'), [])
+  for (const name of [
+    '六十八x四十六.stl',
+    '68✖️46.stl',
+    'PLA · box.stl',
+    '喷口乘以二.stl',
+    '收纳盒48×32.stl',
+  ]) {
+    const entry = { ...old, name }
+    assert.deepEqual(pickLibrary([entry], name), [entry], name)
+  }
+})

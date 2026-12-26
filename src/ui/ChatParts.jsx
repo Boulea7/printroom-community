@@ -50,6 +50,7 @@ import {
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from '../upstream/coss/ui/tooltip'
 import { fields } from '../chat/version-diff.mjs'
 import { stockOf } from '../material-stock.mjs'
+import { previewSwatches, previewVersions } from '../chat/preview-color.mjs'
 import './ChatParts.css'
 
 // assistant-ui tooltip-icon-button.tsx (MIT, see LICENSE.assistant-ui).
@@ -255,7 +256,11 @@ export function Context({ data }) {
       <PopoverTrigger
         className="bcp-trigger"
         aria-label={
-          name + ' · ' + state + (!printer?.connected && state !== '离线' ? '，离线' : '') + '，查看队列与库存'
+          name +
+          ' · ' +
+          state +
+          (!printer?.connected && state !== '离线' ? '，离线' : '') +
+          '，查看队列与库存'
         }
       >
         <span className="bcp-dot" data-online={!!printer?.connected} />
@@ -427,12 +432,18 @@ export function DraftCard({
   busy,
   volume,
   inputLabel,
-  dockId,
+  dockKey,
+  syncDock,
   dockModel,
 }) {
   const { settings, warning, missingModel, missingSourceModel } = entry
   const model = entry.model || (!missingModel && entry.sourceModel)
   const [edits, setEdits] = useState({})
+  // Replies can propose different colours for exactly the same STL.
+  const docked = dockKey != null && dockKey === entry.key
+  useLayoutEffect(() => {
+    if (docked) syncDock(entry.key, !!edits.materialIds)
+  }, [docked, entry.key, edits.materialIds, syncDock])
   const [details, setDetails] = useState(false)
   const tableId = useId()
   const table = useRef(null)
@@ -498,8 +509,6 @@ export function DraftCard({
     })
   if (!model && !rows.length && !missing) return warning ? <p className="bcp-note">{warning}</p> : null
   const selectedKeys = new Set(included.map((row) => row.key))
-  // The dock identifies a file. The hand-off belongs to this turn and its checked settings.
-  const docked = !!dockId && model?.id === dockId
   const scale = selectedKeys.has('scale') ? settings.scale : 100
   const width = (model?.dimensions?.[0] * scale) / 100
   const widthLabel = Number.isFinite(width) && width > 0 ? '宽 ' + Number(width.toFixed(2)) + ' mm' : ''
@@ -547,7 +556,11 @@ export function DraftCard({
               model={model}
               volume={volume}
               scale={scale}
-              color={selectedKeys.has('materialIds') ? selected[0]?.hex : undefined}
+              swatches={previewSwatches(
+                materials,
+                edits.materialIds ? [] : settings?.materialIds,
+                !missingModel && entry.model && !edits.materialIds ? entry.previewHex : undefined,
+              )}
             />
           </Suspense>
         </div>
@@ -644,23 +657,6 @@ export function DraftCard({
   )
 }
 
-function previewVersions(messages) {
-  const versions = new Map()
-  let number = 0
-  for (const turn of messages) {
-    if (turn.role !== 'assistant') continue
-    const source = turn.sourceModel
-    if (source?.id && !versions.has(source.id)) versions.set(source.id, { model: source, label: '输入文件' })
-    const output = turn.model
-    if (output?.id && !versions.has(output.id))
-      versions.set(output.id, { model: output, label: '结果 ' + ++number })
-    // Suggestions describe the output, never the input of a transform.
-    const version = versions.get((output || (!turn.missingModel && source))?.id)
-    if (version && turn.settings?.materialIds?.length) version.materialIds = turn.settings.materialIds
-  }
-  return [...versions.values()]
-}
-
 const fileSizeText = ({ dimensions }) =>
   Array.isArray(dimensions) && dimensions.length === 3 && dimensions.every(Number.isFinite)
     ? dimensions.map((n) => Number(n.toFixed(2))).join(' × ') + ' mm'
@@ -707,8 +703,19 @@ function usePanelFocus(onClose, pickerTrigger, topicId) {
 }
 
 // Lobe UI src/Layout/Layout.tsx · MIT © 2023 LobeHub. Right slot uses the file, never a mutable print draft.
-export function PreviewPanel({ id, messages, materials = [], volume, onChange, onClose, actions, paused }) {
-  const list = useMemo(() => previewVersions(messages), [messages])
+export function PreviewPanel({
+  id,
+  dockKey,
+  omitMaterial,
+  messages,
+  materials = [],
+  volume,
+  onChange,
+  onClose,
+  actions,
+  paused,
+}) {
+  const list = useMemo(() => previewVersions(messages, dockKey), [messages, dockKey])
   const active = list.find((item) => item.model.id === id)
   const pickerTrigger = useRef(null)
   const options = useMemo(
@@ -722,17 +729,9 @@ export function PreviewPanel({ id, messages, materials = [], volume, onChange, o
   const title = usePanelFocus(onClose, pickerTrigger)
   if (!active) return null
   const { model, materialIds = [] } = active
-  const suggested = materialIds.map((id) => materials.find((m) => m.id === id))
-  const first = suggested[0]
-  const unavailable = suggested.some((m) => !m?.available)
-  const color = unavailable ? undefined : first?.hex
-  const previewLabel = unavailable
-    ? '建议耗材暂不可用，显示默认示意色'
-    : color
-      ? [suggested.length > 1 ? '首色示意' : '建议色', first.material, first.color, stockLabel(first)]
-          .filter(Boolean)
-          .join(' · ')
-      : '默认示意色'
+  const swatches = omitMaterial
+    ? previewSwatches(materials)
+    : previewSwatches(materials, materialIds, active.previewHex)
   return (
     <LayoutToc className="bcp-side" role="complementary" aria-label="模型版本预览" tocWidth="100%">
       <div className="bcp-side-header">
@@ -743,7 +742,7 @@ export function PreviewPanel({ id, messages, materials = [], volume, onChange, o
           items={options}
           value={id}
           onValueChange={(value) => {
-            if (value) onChange(value)
+            if (value) onChange(value, list.find((item) => item.model.id === value)?.key)
           }}
         >
           <SelectTrigger ref={pickerTrigger} aria-label="切换预览版本">
@@ -771,7 +770,7 @@ export function PreviewPanel({ id, messages, materials = [], volume, onChange, o
       <div className="bcp-side-view">
         {!paused && (
           <Suspense fallback={<Working label="正在加载预览" />}>
-            <ModelViewer key={id} model={model} volume={volume} color={color} />
+            <ModelViewer key={id + ':' + dockKey} model={model} volume={volume} swatches={swatches} />
           </Suspense>
         )}
       </div>
@@ -792,10 +791,6 @@ export function PreviewPanel({ id, messages, materials = [], volume, onChange, o
           }
           meta={
             <span className="bcp-panel-meta">
-              <span>
-                {color && <i aria-hidden style={{ backgroundColor: color }} />}
-                {previewLabel}
-              </span>
               <span>按文件原尺寸预览，切换版本不改变附件或选料。</span>
             </span>
           }

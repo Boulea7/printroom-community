@@ -29,6 +29,10 @@ const messages = z
       codexMode: z.enum(['cli', 'api']).optional(),
       localReason: z.string().max(240).optional(),
       modelOperation: z.enum(['edit', 'box', 'tag', 'pad']).optional(),
+      previewHex: z
+        .string()
+        .regex(/^#[0-9a-f]{6}$/i)
+        .optional(),
       warning: z.string().max(800).optional(),
       settings: settings.optional(),
       modelId,

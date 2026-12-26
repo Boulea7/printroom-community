@@ -34,6 +34,7 @@ import {
   workshopSources,
 } from './picker.mjs'
 import { formatFileSize } from '../model-size.mjs'
+import { previewSwatches, previewVersions } from './preview-color.mjs'
 import { Button } from '../upstream/coss/ui/button'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogPopup } from '../upstream/coss/ui/dialog'
 import {
@@ -486,6 +487,7 @@ export function useAttachmentPreview(chat) {
   }
   const canReplace = replacement && chat.models.some((m) => m.id === replacement.id)
   const active = target && target.id === chat.model?.id && !chat.file
+  const version = active && previewVersions(chat.messages).find((item) => item.model.id === target.id)
   return {
     preview,
     chooseModel,
@@ -549,7 +551,15 @@ export function useAttachmentPreview(chat) {
               </DialogHeader>
               <div className="pc2-viewer">
                 <Suspense fallback={<Spinner />}>
-                  <ModelViewer model={target} volume={chat.data?.catalog?.active?.volume} />
+                  <ModelViewer
+                    model={target}
+                    volume={chat.data?.catalog?.active?.volume}
+                    swatches={previewSwatches(
+                      chat.data?.materials || [],
+                      version?.materialIds,
+                      version?.previewHex,
+                    )}
+                  />
                 </Suspense>
               </div>
             </DialogPopup>

@@ -971,3 +971,56 @@ test('history accepts full library precision and the outline display without mix
   }
   assert.deepEqual(store.list('48.024×32.516×16', { models }), [])
 })
+
+test('paste a complete search label to locate the same live revision without falling back to its name', () => {
+  const store = fixture().open()
+  const messages = sameNameTurns()
+  store.save({ messages })
+  store.save({ messages, private: true })
+  const search = (q, models = boxFiles) => store.list(q, { models })
+  const [row] = search('#8ea8afac')
+  assert.equal(row.modelLabel, '#8ea8afac · 48 × 32 × 16 mm')
+  assert.deepEqual(search(row.modelLabel), [row])
+  assert.deepEqual(search('＃８ＥＡ８ＡＦＡＣ·４８Ｘ３２Ｘ１６ｍｍ'), [row])
+  assert.deepEqual(search('#8ea8afac · 96 × 64 × 32 mm'), [])
+  assert.deepEqual(search(row.modelLabel, [boxFiles[0]]), [])
+  assert.deepEqual(search(row.modelLabel, [boxFiles[0], { ...boxFiles[1], id: 'deadbeef' }]), [])
+})
+
+test('preview RGB follows one local model ID across restoration and version paths only', () => {
+  const f = fixture()
+  const store = f.open()
+  const messages = sameNameTurns()
+  const answer = { ...messages[1], provider: 'local', previewHex: '#F5F5F2' }
+  messages[0].previewHex = '#fedcba'
+  messages[1] = answer
+  const id = store.save({
+    messages,
+    alternatives: [{ order: 1, messages: [messages[0], { ...answer, previewHex: '#000000' }] }],
+  })
+  const saved = store.snapshot(id)
+  assert.equal(saved.messages[1].previewHex, '#f5f5f2')
+  assert.equal(saved.messages[0].previewHex, undefined)
+  assert.equal(saved.messages[3].previewHex, undefined)
+  assert.equal(saved.alternatives[0].messages[1].previewHex, '#000000')
+  const loading = store.get(id, null).messages[1]
+  assert.equal(loading.missingModel, true)
+  assert.equal(loading.previewHex, '#f5f5f2')
+  assert.equal(store.get(id, [boxFiles[1]]).messages[1].previewHex, undefined)
+  assert.equal(f.open().get(id, boxFiles).messages[1].previewHex, '#f5f5f2')
+  const next = f.open()
+  for (const changes of [
+    { model: null },
+    { provider: 'codex' },
+    { modelOperation: undefined },
+    { settings: { materialIds: ['w'] } },
+    { modelId: 'other' },
+    { missingModel: true },
+    ...['#eee', '#FFFFFF00', '#123456\n', ' #ffffff', ['#eeeeee'], 'red'].map((previewHex) => ({
+      previewHex,
+    })),
+  ]) {
+    const key = next.save({ messages: [messages[0], { ...answer, ...changes }] })
+    assert.equal(next.snapshot(key).messages[1].previewHex, undefined, JSON.stringify(changes))
+  }
+})

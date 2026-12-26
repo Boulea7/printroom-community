@@ -1413,8 +1413,19 @@ function inputLabel(entry, messages, index) {
 }
 
 function AssistantMessage({ entry, index }) {
-  const { apply, preview, setPreview, busy, data, sources, messages, dockId, dockModel, stopScroll } =
-    useContext(ChatContext)
+  const {
+    apply,
+    preview,
+    setPreview,
+    busy,
+    data,
+    sources,
+    messages,
+    dockKey,
+    dockModel,
+    syncDock,
+    stopScroll,
+  } = useContext(ChatContext)
   const estimate = useMemo(() => modelEstimate(entry), [entry])
   return (
     <MessagePrimitive.Root asChild>
@@ -1444,7 +1455,8 @@ function AssistantMessage({ entry, index }) {
                 onInspectParameters={stopScroll}
                 onInspectEarlier={entry.key !== messages.at(-1)?.key ? stopScroll : undefined}
                 inputLabel={inputLabel(entry, messages, index)}
-                dockId={dockId}
+                dockKey={dockKey}
+                syncDock={syncDock}
                 dockModel={dockModel}
                 volume={data.catalog?.active?.volume}
                 entry={entry}

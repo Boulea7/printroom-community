@@ -287,3 +287,35 @@ test('a full tab or failed browser storage never evicts local history on retriev
   assert.equal(b.importConversation(snapshot, item), null)
   assert.equal(b.list().length, 0)
 })
+
+test('preview RGB round trips through an opted-in account copy and invalid RGB is rejected', async (t) => {
+  const { member, other } = await setup(t)
+  const a = member.device()
+  const b = other.device()
+  const messages = [
+    { role: 'user', content: '做个白盒', provider: 'local' },
+    {
+      role: 'assistant',
+      content: '已生成',
+      modelId: 'm1',
+      modelOperation: 'box',
+      provider: 'local',
+      previewHex: '#f5f5f2',
+    },
+  ]
+  const id = a.store.save({ messages })
+  await a.sync.publish(id)
+  const [remote] = await b.sync.list()
+  const saved = await b.sync.pull(remote)
+  assert.equal(b.store.get(saved, [{ id: 'm1' }]).messages[1].previewHex, '#f5f5f2')
+  const snapshot = a.store.snapshot(id)
+  snapshot.messages[1].previewHex = '#ffffff99'
+  await assert.rejects(
+    member.api(path, {
+      method: 'POST',
+      headers: { 'x-printroom-history': member.historyId },
+      body: { snapshot },
+    }),
+    { status: 400 },
+  )
+})

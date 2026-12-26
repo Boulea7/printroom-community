@@ -114,12 +114,11 @@ const instructions = [
 
 const isH3 = (device) => device.id === 'h3c' && device.support === 'h3c'
 const preferredNozzle = (device) => (device.nozzles.includes(0.4) ? 0.4 : device.nozzles[0])
-function context(ctx, user, model) {
+function context(ctx, user, model, a = ctx.assets()) {
   const device = ctx.catalog?.active ?? defaultCatalog.active
   const { id, brand, model: name, volume, nozzles, slotDiameters, support } = device
   const fits = (slot, diameter) => Number.isInteger(slot) && slotDiameters[slot - 1] === diameter
-  const a = ctx.assets(),
-    q = ctx.jobs(user),
+  const q = ctx.jobs(user),
     p = ctx.printer()
   return {
     printer: {
@@ -677,6 +676,41 @@ function rollAnswer({ candidates, requested, missing, excluded, grams, text, con
   return lines.join('\n\n')
 }
 
+// Match an explicit shade, not a palette alias or a comparison. This color
+// belongs only to the generated preview. It does not resolve the material.
+function sharedPreview(text, requested, matches, swatches) {
+  if (!swatches || requested.length !== 1 || matches.length < 2) return
+  if (/对比|比较|区别|怎么选|还是|不同之处|哪[个种款]|有什么不同|有哪些/.test(text)) return
+  if (!isDeepStrictEqual(colorNames(text), requested)) return
+  const byId = new Map(swatches.map(({ id, hex }) => [id, hex]))
+  let common
+  for (const { id } of matches) {
+    const hex = byId.get(id)
+    if (typeof hex !== 'string' || !/^#[0-9a-f]{6}$/i.test(hex)) return
+    if (common && common !== hex.toLowerCase()) return
+    common = hex.toLowerCase()
+  }
+  return common
+}
+
+// Only shorten a complete selection command. Leave extra clauses (usage,
+// scheduling, questions, exclusions, etc.) to the full response below.
+function onlyColorChange(text, color) {
+  const command = text
+    .replace(deferPrint, '')
+    .replace(/[\s,，。!！;；、.]/g, '')
+    .replace(
+      /(?:保持|保留|沿用)(?:原(?:来|有)?的?)?(?:尺寸(?:和模型)?|模型(?:和尺寸)?|参数)|(?:模型|尺寸|参数)不变/g,
+      '',
+    )
+  const action = command.match(
+    /^(?:请|帮我|给我)?(?:把)?(?:这版|这次|当前|这个)?(?:模型)?(?:的)?(?:颜色|配色|材料|耗材)?(?:改用|换用|选用|选择|选|用|改成|换成|改为|换为|调成|设为)(.+)$/,
+  )
+  if (!action) return false
+  const shade = action[1].replace(/^(?:PLA)?Basic的?|的?(?:PLA)?Basic$/i, '')
+  return shade === color || shade === color + '色'
+}
+
 function local(
   text,
   c,
@@ -684,7 +718,7 @@ function local(
   exclude = [],
   supports,
   scope = queryScope(text),
-  { roll, settingsOnly } = {},
+  { roll, settingsOnly, swatches } = {},
 ) {
   const { printer: p, queue: q, model, materials } = c
   const settings = {},
@@ -805,6 +839,7 @@ function local(
         : '库存未连接，无法判断指定配色是否有货。',
     )
   }
+  let previewHex
   if (matches.length) {
     parts.push('匹配到 ' + matches.map(materialText).join('、') + '。')
     const unique = requested.map((color) => matches.filter((m) => m.color.replace(/色$/, '') === color))
@@ -815,7 +850,10 @@ function local(
       unique.every((items) => items.length === 1)
     )
       settings.materialIds = matches.map((m) => m.id)
-    else if (!missing.length && !scope.both) parts.push('同色有多个系列，请指定系列后再选择。')
+    else if (!missing.length && !scope.both) {
+      parts.push('同色有多个系列，请指定系列后再选择。')
+      if (spec && !scope.filament.compare) previewHex = sharedPreview(text, requested, matches, swatches)
+    }
   } else if (
     !requested.length &&
     (family || colorQuery || scope.inventory || scope.excluded.size) &&
@@ -964,7 +1002,18 @@ function local(
     }
   }
   const estimateRequested = model && /多久|估时|用时|几分钟|多少时间|多长时间|耗时|试算/.test(text)
+  const colorOnly =
+    model &&
+    !spec &&
+    !exclude.length &&
+    requested.length === 1 &&
+    !scope.excluded.size &&
+    !scope.both &&
+    !scope.filament.compare &&
+    !Object.keys(changes).length &&
+    onlyColorChange(text, requested[0])
   if (
+    colorOnly ||
     settingsOnly ||
     Object.keys(changes).length ||
     exclude.length ||
@@ -1001,7 +1050,26 @@ function local(
     }
     if (changes.nozzle && previous.layerHeight > nozzle * 0.8) delete previous.layerHeight
     Object.assign(settings, defaults, previous, changes)
-    if (base.materialIds?.length && !settings.materialIds?.length) settings.materialIds = []
+    // The client overlays this turn on the original draft. Explicitly clear an
+    // unresolved choice even if the immediately preceding turn had no selection.
+    if ((colorOnly || base.materialIds?.length) && !settings.materialIds?.length) settings.materialIds = []
+    if (colorOnly && !isSoft && !isPalette) {
+      let choice
+      if (settings.materialIds?.length) {
+        const m = matches[0]
+        const status = !m.verifiedG ? '待验收' : m.pendingG ? '部分待验收' : '已验收'
+        const action = retainSeries ? '沿用原系列，草稿改为' : '草稿已选'
+        choice = `${action} ${m.material} ${m.color}（${status}）。`
+      } else if (matches.length) {
+        const series = [...new Set(matches.map((m) => m.material))]
+        const options = series.length > 1 && series.length <= 3 ? series.join('、') : '多个匹配项'
+        choice = requested[0] + '色有 ' + options + '，请指定系列，草稿暂未选料。'
+      } else {
+        const target = [retainSeries ? lastMaterial.material : family, requested[0]].filter(Boolean).join(' ')
+        choice = target + (c.inventory ? ' 暂无可用库存' : ' 库存未连接') + '，未自动替换，草稿暂未选料。'
+      }
+      return { colorOnly, settings, reply: choice + '模型和尺寸不变，未加入队列。' }
+    }
     if (!spec)
       parts.push(
         '建议从 ' +
@@ -1025,7 +1093,7 @@ function local(
     parts.push(
       '我能查队列、已上盘颜色、库存和打印参数。可以试试「做一个 40×18×2 mm 标签，孔径 4 mm」，或上传模型后说「缩放到 80%，减面到 5000 面」。',
     )
-  return { reply: parts.join('\n\n').slice(0, 3600), settings, spec }
+  return { reply: parts.join('\n\n').slice(0, 3600), settings, spec, previewHex }
 }
 
 function modelSummary(spec, axes) {
@@ -1442,7 +1510,8 @@ export default async function register(app, ctx) {
           localReason: '仅在本站核对附件，没有修改模型或打印参数。',
           reply: inspectAttachment(model, parsed.data.settings?.scale),
         })
-      const c = context(ctx, user, model)
+      const inventory = ctx.assets()
+      const c = context(ctx, user, model, inventory)
       const selected = parsed.data.settings?.materialIds?.map((id) => c.materials.find((m) => m.id === id))
       const { instruction, spoken } = readDraftRequest(message, draft, c.printer, selected, model)
       const withQueue = (answer, requested) => (requested ? local('排队', c).reply + '\n\n' : '') + answer
@@ -1508,6 +1577,8 @@ export default async function register(app, ctx) {
         const base = reset ? {} : (parsed.data.settings ?? carry(history))
         plan = local(spoken.text, c, base, spoken.exclude, spoken.supports, scope, {
           settingsOnly: spoken.settingsOnly,
+          // Keep swatches out of the shared context sent to external assistants.
+          swatches: inventory.materials,
         })
         plan.reply = withQueue(plan.reply, showQueue && !timing.test(draft))
       } else {
@@ -1639,6 +1710,7 @@ export default async function register(app, ctx) {
         output.stage('saving')
         result.model = await ctx.saveModel(user, filename, buffer)
         result.modelOperation = spec.kind
+        if (!online && plan.previewHex && !settings.materialIds?.length) result.previewHex = plan.previewHex
         const axes = ['width', 'depth', 'height'].filter((key) => spec[key] != null)
         result.settings = { ...settings }
         if (spec.kind !== 'edit' || spec.scale != null || axes.length) result.settings.scale = 100
@@ -1654,7 +1726,12 @@ export default async function register(app, ctx) {
           c.printer,
         )
         const draft = result.model ?? model
-        if ((result.provider === 'local' || spec) && draft?.dimensions?.length === 3 && !warning) {
+        if (
+          !plan.colorOnly &&
+          (result.provider === 'local' || spec) &&
+          draft?.dimensions?.length === 3 &&
+          !warning
+        ) {
           const cfg = settingsFrom(result.settings, c.printer)
           const size = draft.dimensions.map((x) => Number(((x * cfg.scale) / 100).toFixed(2))).join(' × ')
           if (!cfg.materialIds.length) cfg.materialIds = ['single']
