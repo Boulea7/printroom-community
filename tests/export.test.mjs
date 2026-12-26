@@ -51,6 +51,7 @@ test('only named source files may cross the release boundary', () => {
     'public/printers/unreviewed.glb',
     '.env',
     '.git/config',
+    '.github/workflows/unreviewed.yml',
     'src/unreviewed.jsx',
     'src/ui/LICENSE.unreviewed',
     'src/ui/ChatParts.bak',
@@ -120,6 +121,8 @@ test('only named source files may cross the release boundary', () => {
   ]) {
     checkFile(name, Buffer.from('public'))
   }
+  const workflow = '.github/workflows/ci.yml'
+  checkFile(workflow, readFileSync(new URL('../' + workflow, import.meta.url)))
   assert.throws(() => checkFile('.env.example', Buffer.from('# PRINTROOM_GOOGLE_CLIENT_ID=private')))
   checkFile('README.md', Buffer.from('operator@example.org'))
   assert.throws(() => checkFile('.env.example', Buffer.from('PRINTROOM_SMTP_PASS=example')))

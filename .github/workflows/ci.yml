@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Check the public snapshot without writing any files
+        run: node scripts/export-public.mjs "$RUNNER_TEMP/printroom-preview" > /dev/null
+      - name: Test chat, submission drafts, queue review and search
+        run: >
+          node --test --test-concurrency=2
+          tests/chat-dictation.test.mjs
+          tests/chat-draft.test.mjs
+          tests/chat-history.test.mjs
+          tests/chat-picker.test.mjs
+          tests/chat-reply.test.mjs
+          tests/chat-versions.test.mjs
+          tests/queue-review.test.mjs
+          tests/room-search.test.mjs
+          tests/submit-draft.test.mjs
+          tests/usage-export.test.mjs
+          tests/workshop-search.test.mjs
