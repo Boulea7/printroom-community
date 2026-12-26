@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { clearChatSession, createChatHistory } from '../src/chat-history.mjs'
+import { clearChatSession, createChatHistory, topicOutline } from '../src/chat-history.mjs'
 
 const a = 'a'.repeat(32)
 const b = 'b'.repeat(32)
@@ -756,4 +756,99 @@ test('long geometry topics use returned dimensions, preserving short and user-su
     const other = store.save(draft)
     assert.equal(store.get(other).title, draft.messages[0].content.slice(0, 32))
   }
+})
+
+const boxTopic = '收纳盒 · 96 × 64 × 32 mm'
+const revision = () => [
+  { role: 'user', key: 0, content: '做一个八十毫米的开口收纳盒，说错了，改成九十六毫米，暂不排队' },
+  {
+    role: 'assistant',
+    key: 1,
+    content: '已生成开口盒的 STL 草稿，未加入队列。\n单件 96 × 64 × 32 mm，2 份。',
+    model: { id: 'a', dimensions: [96, 64, 32] },
+    modelOperation: 'box',
+  },
+  { role: 'user', key: 2, content: '改成 150，不对，宽 120，保留别的参数' },
+  {
+    role: 'assistant',
+    key: 3,
+    content: '已放大。',
+    model: { id: 'b', dimensions: [120, 80, 40] },
+    sourceModel: { id: 'a' },
+    modelOperation: 'edit',
+  },
+]
+
+test('draft sizes follow the visible branch and leave history searchable by the first result', () => {
+  const f = fixture(),
+    store = f.open()
+  const messages = revision()
+  const id = store.save({ messages })
+  const row = store.list('96 × 64')[0]
+  assert.equal(row.id, id)
+  assert.equal(row.autoModelTitle, true)
+  const before = f.open().get(id)
+  const visible = store.get(
+    id,
+    messages.flatMap((turn) => (turn.model ? [turn.model] : [])),
+  ).messages
+  const { heading, questions } = topicOutline(visible, row.title, row.autoModelTitle)
+  assert.equal(heading, '收纳盒 · 新稿 · 120 × 80 × 40 mm')
+  assert.deepEqual(
+    questions.map((q) => [q.key, q.draft]),
+    [
+      [0, '96 × 64 × 32 mm'],
+      [2, '120 × 80 × 40 mm'],
+    ],
+  )
+  assert.equal(topicOutline(visible.slice(0, 2), row.title, true).heading, boxTopic)
+  assert.deepEqual(f.open().get(id), before)
+  assert.equal(row.title, boxTopic)
+  store.rename(id, '桌边收纳')
+  assert.equal(store.list()[0].autoModelTitle, undefined)
+  assert.equal(topicOutline(visible, store.list()[0].title).heading, '桌边收纳')
+  store.rename(id, boxTopic)
+  assert.equal(store.list()[0].autoModelTitle, undefined)
+  assert.equal(topicOutline(visible, boxTopic).heading, boxTopic)
+})
+
+test('directory reports measured drafts only, drops stale dimensions and keeps the selected question key', () => {
+  const messages = revision()
+  const view = () => topicOutline(messages, boxTopic, true)
+  const last = messages[3]
+  last.model.dimensions = [119.9999, 80, 40.357]
+  assert.equal(view().heading, '收纳盒 · 新稿 · 120 × 80 × 40.36 mm')
+  for (const sizes of [[120, 0, 40], [NaN, 3, 4], [0.0001, 3, 4], [-1, 2, 3], [1, 2], null]) {
+    last.model.dimensions = sizes
+    assert.equal(view().questions[1].draft, '尺寸待核')
+    assert.doesNotMatch(view().heading, /96|120|NaN/)
+  }
+  last.model = { id: 'b', dimensions: [120, 80, 40] }
+  last.modelId = 'c'
+  assert.equal(view().questions[1].draft, '模型不可用')
+  last.model = null
+  assert.equal(view().heading, '收纳盒 · 新稿 · 模型不可用')
+  messages.push(
+    { role: 'user', key: 7, content: '' },
+    { role: 'assistant', content: '单件 123 × 234 × 345 mm，', sourceModel: { id: 'c' } },
+  )
+  assert.deepEqual(view().questions.at(-1), { key: 7, text: '模型附件' })
+  assert.equal(view().heading, '收纳盒 · 新稿 · 模型不可用')
+})
+
+test('one outline can show related revisions and independent models without inventing a shared shape', () => {
+  const turns = revision()
+  turns.push(
+    { role: 'user', key: 4, content: '缩小一半' },
+    {
+      role: 'assistant',
+      modelOperation: 'edit',
+      sourceModelId: 'b',
+      model: { id: 'c', dimensions: [60, 40, 20] },
+    },
+  )
+  assert.equal(topicOutline(turns, boxTopic, true).heading, '收纳盒 · 新稿 · 60 × 40 × 20 mm')
+  turns[5].sourceModelId = 'other'
+  assert.equal(topicOutline(turns, boxTopic, true).heading, '最新草稿 · 60 × 40 × 20 mm')
+  assert.equal(topicOutline(turns, '临时对话').heading, '临时对话')
 })

@@ -47,6 +47,7 @@ import ChatHeaderTitle from '@lobehub/ui/es/chat/ChatHeader/ChatHeaderTitle'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import Segmented from '@lobehub/ui/es/Segmented/Segmented'
 import AssistantAvatar from './AssistantAvatar'
+import { topicOutline } from '../chat-history.mjs'
 import GlideMenu from '../upstream/beautiful/raw/components/primitives/GlideMenu'
 import { useMediaQuery } from '../upstream/coss/hooks/use-media-query'
 import { Toolbar as ToolbarRoot, ToolbarButton } from '../upstream/coss/ui/toolbar'
@@ -856,8 +857,9 @@ export function AssistantMenu({ chat }) {
 
 function Topic({ chat, compact }) {
   const { title, messages, locate, temporary } = chat
-  const questions = messages.filter((m) => m.role === 'user')
-  const label = temporary ? '临时对话' : title || '新对话'
+  const name = temporary ? '临时对话' : title || '新对话'
+  const automatic = !temporary && chat.rows.find((row) => row.id === chat.current)?.autoModelTitle
+  const { heading: label, questions } = topicOutline(messages, name, automatic)
   const sized = compact && label.match(/^(.+) · (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm$/)
   const heading = (
     <ChatHeaderTitle
@@ -883,7 +885,10 @@ function Topic({ chat, compact }) {
         {questions.map((q, i) => (
           <MenuItem key={q.key} onClick={() => locate(q.key)}>
             <span className="ctb-index">{i + 1}</span>
-            <bdi>{q.content || '模型附件'}</bdi>
+            <span className="ctb-question">
+              <bdi>{q.text}</bdi>
+              {q.draft && <small>{q.draft}</small>}
+            </span>
           </MenuItem>
         ))}
       </MenuPopup>

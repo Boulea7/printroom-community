@@ -129,7 +129,7 @@ function retainedOffset(active, paths) {
   return offset
 }
 
-function autoTitle(messages) {
+function modelTitle(messages) {
   const [first, result] = messages
   // Use the saved result, not a guessed dimension in a self-corrected prompt.
   // Only the first exchange labels a topic. Earlier versions keep their title.
@@ -140,12 +140,53 @@ function autoTitle(messages) {
     )
     if (shape && receipt) return shape + ' · ' + receipt[1] + ' mm'
   }
+}
+
+function autoTitle(messages) {
   return (
-    first.content
+    modelTitle(messages) ||
+    messages[0].content
       .slice(0, 32)
       .replace(/[\uD800-\uDBFF]$/, '')
-      .trim() || '未命名对话'
+      .trim() ||
+    '未命名对话'
   )
+}
+
+// The saved topic is a stable search key. The header and outline describe
+// only the active branch, from resolved library objects, never user text.
+export function topicOutline(messages, title, generatedTitle = false) {
+  const questions = []
+  const family = new Set()
+  let last
+  let draftCount = 0
+  for (const [index, turn] of messages.entries()) {
+    if (turn.role !== 'user') continue
+    const question = { key: turn.key, text: turn.content || '模型附件' }
+    questions.push(question)
+    const reply = messages[index + 1]
+    if (reply?.role !== 'assistant' || !reply.modelOperation || !(reply.model?.id || reply.modelId)) continue
+    const size = reply.model?.dimensions
+    const missing = reply.missingModel || !reply.model || (reply.modelId && reply.modelId !== reply.model.id)
+    const measured =
+      !missing && Array.isArray(size) && size.length === 3 && size.every((n) => Number.isFinite(n) && n > 0)
+    const rounded = measured ? size.map((n) => Number(n.toFixed(2))) : []
+    const dimension = measured && !rounded.includes(0) ? rounded.join(' × ') + ' mm' : ''
+    const status = missing ? '模型不可用' : dimension || '尺寸待核'
+    question.draft = status
+    draftCount += 1
+    const id = reply.model?.id ?? reply.modelId
+    const parent = reply.sourceModel?.id ?? reply.sourceModelId
+    if (draftCount === 1 || (reply.modelOperation === 'edit' && family.has(parent))) family.add(id)
+    last = { id, status }
+  }
+  // A renamed, forked or trimmed topic is never repurposed as a readout.
+  let heading = title
+  if (generatedTitle && draftCount > 1) {
+    const name = family.has(last.id) ? title.split(' · ')[0] + ' · 新稿' : '最新草稿'
+    heading = name + ' · ' + last.status
+  }
+  return { heading, questions }
 }
 
 function thread(raw, newPaths) {
@@ -421,6 +462,7 @@ export function createChatHistory(userId, options = {}) {
       for (const {
         id,
         title,
+        titleLocked,
         updatedAt,
         messages,
         pinned,
@@ -454,6 +496,7 @@ export function createChatHistory(userId, options = {}) {
         results.push({
           id,
           title,
+          ...(!titleLocked && title === modelTitle(messages) && { autoModelTitle: true }),
           updatedAt,
           pinned,
           archived,

@@ -474,6 +474,17 @@
 .ctb-outline[data-slot='menu-popup'] {
   width: min(350px, calc(100vw - 20px));
 }
+.ctb-question {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  line-height: 1.4;
+}
+.ctb-question small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+}
 .ctb-outline bdi {
   white-space: nowrap;
   overflow: hidden;
