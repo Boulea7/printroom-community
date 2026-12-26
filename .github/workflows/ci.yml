@@ -24,7 +24,9 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - name: Run dependency-free unit tests
+      - name: Check the public snapshot without writing any files
+        run: node scripts/export-public.mjs "$RUNNER_TEMP/printroom-preview" > /dev/null
+      - name: Test chat, submission drafts, queue review and search
         run: >
           node --test --test-concurrency=2
           tests/chat-dictation.test.mjs

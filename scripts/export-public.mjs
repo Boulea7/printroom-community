@@ -32,7 +32,7 @@ const projectDocs = [
 ]
 const allow = new Set(
   (
-    '.gitignore LICENSE .env.example package.json package-lock.json index.html vite.config.mjs ' +
+    '.github/workflows/ci.yml .gitignore LICENSE .env.example package.json package-lock.json index.html vite.config.mjs ' +
     'cli/.gitignore cli/README.md cli/package.json cli/pack-skill.mjs cli/printroom.mjs cli/client.mjs cli/LICENSE ' +
     'mcp/.gitignore mcp/main.mjs mcp/package.json mcp/package-lock.json mcp/pack.mjs mcp/LICENSE skills/printroom/SKILL.md ' +
     'scripts/compress-assets.mjs scripts/printer-gallery.py scripts/reel.py scripts/agent-codex.mjs scripts/blender-worker.py scripts/bundle.mjs scripts/export-public.mjs scripts/h3c-studio.py scripts/printer-snapshot.mjs scripts/printer-studio.mjs ' +
