@@ -1,9 +1,20 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import {
+  chmodSync,
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { checkFile, syncSnapshot } from '../scripts/export-public.mjs'
+import { checkFile, readBlobs, syncSnapshot } from '../scripts/export-public.mjs'
 
 test('only named source files may cross the release boundary', () => {
   for (const name of [
@@ -310,6 +321,57 @@ test('preview never writes; export is separate and refuses unsafe targets', (t) 
   assert.throws(() => syncSnapshot(join(dir, 'link'), entries, true), /符号链接/)
   assert.throws(() => syncSnapshot('relative', entries, true), /绝对路径/)
 })
+
+test('batch export preserves indexed bytes, order, duplicate IDs and binary boundaries', (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'printroom-batch-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const git = (args, input) => execFileSync('git', args, { cwd, input }).toString().trim()
+  git(['init', '--quiet', '--template='])
+  const binary = Buffer.from([10, 0, 255, 0, 10])
+  const utf8 = Buffer.from('这是暂存版本\n\n')
+  const empty = Buffer.alloc(0)
+  const samples = [binary, utf8, empty, binary]
+  const ids = samples.map((bytes) => git(['hash-object', '-w', '--stdin'], bytes))
+  assert.deepEqual(readBlobs(cwd, []), [])
+  assert.deepEqual(readBlobs(cwd, ids), samples)
+  assert.throws(() => readBlobs(cwd, [ids[0], '0'.repeat(ids[0].length)]), /无法读取/)
+  assert.throws(() => readBlobs(cwd, [ids.join('\n')]), /格式错误/)
+  assert.throws(() => readBlobs(cwd, [git(['mktree'], empty)]), /普通文件/)
+})
+
+test(
+  'restricted checkout keeps executable entry points stable without granting wider access',
+  {
+    skip: process.platform === 'win32',
+  },
+  (t) => {
+    const dir = mkdtempSync(join(tmpdir(), 'printroom-mode-'))
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    const dest = join(dir, 'checkout')
+    const name = 'cli/printroom.mjs'
+    const file = join(dest, name)
+    const entries = new Map([[name, { bytes: Buffer.from('#!/usr/bin/env node\n'), mode: 0o755 }]])
+    syncSnapshot(dest, entries, true)
+    // A local ignore rule keeps the fixture clean while we vary just the mode.
+    execFileSync('git', ['init', '--quiet', '--template=', dest])
+    const ignore = join(dir, 'ignore')
+    writeFileSync(ignore, '/' + name + '\n')
+    execFileSync('git', ['-C', dest, 'config', '--local', 'core.excludesFile', ignore])
+    chmodSync(file, 0o700)
+    assert.equal(syncSnapshot(dest, entries).changed, 0)
+    assert.equal(syncSnapshot(dest, entries, true).changed, 0)
+    assert.equal(lstatSync(file).mode & 0o777, 0o700)
+    chmodSync(file, 0o600)
+    assert.equal(syncSnapshot(dest, entries).changed, 1)
+    assert.equal(syncSnapshot(dest, entries, true).changed, 1)
+    assert.equal(syncSnapshot(dest, entries).changed, 0)
+    chmodSync(file, 0o610)
+    entries.get(name).mode = 0o644
+    assert.equal(syncSnapshot(dest, entries, true).changed, 1)
+    assert.equal(lstatSync(file).mode & 0o111, 0)
+    assert.equal(syncSnapshot(dest, entries).changed, 0)
+  },
+)
 
 test('reviewed CC0 notices are preserved only for the pinned download', () => {
   for (const key of [

@@ -15,8 +15,9 @@ import { dirname, join, resolve, isAbsolute, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
-const git = (cwd, ...args) =>
+const git = (cwd, args, input) =>
   execFileSync('git', ['-C', cwd, ...args], {
+    input,
     maxBuffer: 32 * 1024 * 1024,
     env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
   })
@@ -359,18 +360,54 @@ export function checkFile(name, bytes, blocked = []) {
     throw Error('内容需人工检查 ' + name + '。已隐藏命中值')
 }
 
+// Read staged content by object ID. Blob boundaries use the byte count, never a text delimiter.
+export function readBlobs(cwd, ids) {
+  if (ids.length === 0) return []
+  if (ids.some((id) => !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(id))) throw Error('索引对象 ID 格式错误')
+  let output
+  try {
+    output = git(cwd, ['cat-file', '--batch'], ids.join('\n') + '\n')
+  } catch (error) {
+    if (error.code !== 'ENOBUFS' || ids.length < 2) throw error
+    const half = Math.floor(ids.length / 2)
+    return [...readBlobs(cwd, ids.slice(0, half)), ...readBlobs(cwd, ids.slice(half))]
+  }
+  let offset = 0
+  const blobs = ids.map((id) => {
+    const end = output.indexOf(10, offset)
+    const header = end < 0 ? null : /^([a-f0-9]+) blob (\d+)$/.exec(output.toString('ascii', offset, end))
+    if (!header || header[1] !== id) throw Error('无法读取索引中的普通文件')
+    const next = end + 1 + Number(header[2])
+    if (output[next] !== 10) throw Error('索引文件长度不符')
+    offset = next + 1
+    return output.subarray(end + 1, next)
+  })
+  if (offset !== output.length) throw Error('索引快照长度不符')
+  return blobs
+}
+
 function snapshot(blocked) {
-  const paths = git(root, 'ls-files', '--stage', '-z').toString().split('\0').filter(Boolean)
-  const entries = new Map()
-  for (const line of paths) {
+  const paths = git(root, ['ls-files', '--stage', '-z']).toString().split('\0').filter(Boolean)
+  const files = paths.map((line, index) => {
     const match = /^(100644|100755) ([a-f0-9]+) 0\t(.+)$/.exec(line)
     if (!match) throw Error('索引有冲突、链接或非常规文件')
     const [, mode, id, path] = match
     if (!allow.has(path))
-      throw Error('发现未审核的暂存路径，请检查 git ls-files 中编号 ' + (entries.size + 1) + ' 的文件')
-    const bytes = git(root, 'cat-file', 'blob', id)
-    checkFile(path, bytes, blocked)
-    entries.set(path, { bytes, mode: mode === '100755' ? 0o755 : 0o644 })
+      throw Error('发现未审核的暂存路径，请检查 git ls-files 中编号 ' + (index + 1) + ' 的文件')
+    return { path, id, mode: mode === '100755' ? 0o755 : 0o644 }
+  })
+  const entries = new Map()
+  for (let i = 0; i < files.length; i += 64) {
+    const batch = files.slice(i, i + 64)
+    const blobs = readBlobs(
+      root,
+      batch.map((f) => f.id),
+    )
+    batch.forEach(({ path, mode }, index) => {
+      const bytes = blobs[index]
+      checkFile(path, bytes, blocked)
+      entries.set(path, { bytes, mode })
+    })
   }
   for (const key of [
     'LICENSE',
@@ -406,6 +443,13 @@ function files(dir, prefix = '') {
   return found
 }
 
+function matchesMode(file, mode) {
+  // Git tracks the owner's executable bit. A restrictive umask may yield 0700 for 100755.
+  // Non-executable sources, including models, must have no executable bits at all.
+  const actual = lstatSync(file).mode
+  return mode & 0o100 ? Boolean(actual & 0o100) : (actual & 0o111) === 0
+}
+
 export function syncSnapshot(dest, entries, apply = false) {
   if (!isAbsolute(dest)) throw Error('目标必须是绝对路径')
   dest = resolve(dest)
@@ -417,7 +461,7 @@ export function syncSnapshot(dest, entries, apply = false) {
     throw Error('源和目标必须相互独立')
   const prior = existsSync(dest) ? files(dest) : []
   if (existsSync(join(dest, '.git'))) {
-    if (git(dest, 'status', '--porcelain', '--untracked-files=all').length)
+    if (git(dest, ['status', '--porcelain', '--untracked-files=all']).length)
       throw Error('目标工作区存在未提交修改')
   } else if (prior.length) throw Error('首次导出需要空目录')
   if (prior.some((key) => !entries.has(key))) throw Error('目标存在过期或额外文件，请人工审阅并单独处理')
@@ -430,7 +474,7 @@ export function syncSnapshot(dest, entries, apply = false) {
     if (pinned.has(path) && pinned.get(path) !== hash) throw Error('导出摘要不匹配 ' + path)
     const action = !existsSync(file)
       ? 'add'
-      : hash === digest(readFileSync(file)) && (lstatSync(file).mode & 0o111) === (mode & 0o111)
+      : hash === digest(readFileSync(file)) && matchesMode(file, mode)
         ? 'same'
         : 'update'
     manifest.push({ path, action, sha256: hash, bytes: bytes.length })

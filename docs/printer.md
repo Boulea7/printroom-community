@@ -51,6 +51,12 @@ node scripts/printer-studio.mjs slice 交接编号
 
 在 Apple Silicon 与 [Studio 2.9.2.65](https://github.com/bambulab/BambuStudio/releases/tag/v02.09.02.65) 上，自制 10 mm 方块（PLA Basic、0.4 mm 喷嘴、100% 缩放、0.20 mm 层高、2 圈、15% 填充、免支撑）的 CLI 结果为 658 秒、0.694 g，并伴随 T65535 解析诊断。另测表内 19 组预设的双份方块，120% 缩放后每份 12 mm、底面 Z 为 0，合并后 24 个三角面。实测按几何核验，不证明实机已绑定、已接收或打印成功。无头模式不导出带机器指令的打印文件。
 
+### 预切有结果，为什么还会提示 T65535
+
+在 Bambu Studio 2.9.2.65 中，[H3C 的原厂结束模板](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/resources/profiles/BBL/machine/Bambu%20Lab%20H3C%200.4%20nozzle%20template%20machine_end_gcode.json)在退料到 AMS 的步骤包含 `T65535`。同版本[分析器的工具号检查](https://github.com/bambulab/BambuStudio/blob/v02.09.02.65/src/libslic3r/GCode/GCodeProcessor.cpp#L5519-L5540)将超过 254 且不在特殊列表内的编号报告为错误。按[估时复测方法](estimates.md)重跑的 51 组 PLA Basic 离线切片均出现这一诊断。
+
+本站保留这条诊断供机主复查。先在桌面 Studio 对照机型、材料、板面、切片路径与完整提示，无法确认就跳过采用。不要依据估时改写机器结束指令或直接开打。这里仅说明上述版本、模板与测试结果，其他版本和诊断需要单独判断。
+
 ### Classic 墙路径报错时如何复核
 
 Studio 2.9.2.65 即使返回成功，也可能在日志报告 `FillFloatingConcentric.cpp:487 detect_floating_line` 的路径裁剪错误。脚本会弃用该盘结果。仅在 PLA Basic 配 0.4 或 0.6 mm 喷嘴、Classic 墙生成器、诊断精确匹配、没有其他异常时，才用原厂 Arachne 墙生成器重新预切一次。已知的 T65535 提示仍会显示。每次预切使用独立沙盒，第二次需通过相同校验，且全部导出设置只能有 `wall_generator` 一项变化。浮壳、悬垂、窄区检测和竖壳厚度保障须保持开启。若出现其他错误、复切失败或结果不符，均不保存新回执。
