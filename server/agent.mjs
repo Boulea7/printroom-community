@@ -12,8 +12,9 @@ import {
   settingsFrom,
 } from '../src/preview-settings.mjs'
 import { z } from 'zod'
-import { colorNames, readSpoken, workshopGuide, filamentRequest } from './spoken.mjs'
+import { colorNames, readSpoken, workshopGuide, filamentRequest, rollQuestion } from './spoken.mjs'
 import { replaceStockExclusions } from '../src/search-terms.mjs'
+import { matchesRoll, rollLimitReason } from '../src/material-filter.mjs'
 import { stockOf } from '../src/material-stock.mjs'
 import { answerItem, offlineAdvice, readProviderStream, replyPreview } from './advice-stream.mjs'
 import { cliReady, codexExec } from '../scripts/agent-codex.mjs'
@@ -585,7 +586,53 @@ function materialChoices(text, scope) {
   return { isSoft, isPalette, requested: colorNames(normalized) }
 }
 
-function local(text, c, base = {}, exclude = [], supports, scope = queryScope(text)) {
+function rollAnswer({ candidates, requested, missing, excluded, grams, text, connected }) {
+  if (!connected) return '库存未连接，无法核对单卷余量。'
+  const rows = requested.length
+    ? candidates.filter((m) => requested.includes(m.color.replace(/色$/, '')))
+    : candidates
+  const exact = rows.filter((m) => grams && matchesRoll(m, grams))
+  const lines = []
+  if (grams) {
+    const target = '单卷需要 ' + grams + ' g。'
+    lines.push(
+      target + (exact.length ? '有 ' + exact.length + ' 款已验收的单卷够用。' : '目前没有确认够用的单卷。'),
+    )
+  }
+  if (missing.length) lines.push(missing.join('、') + '色暂无匹配的可用库存。')
+  if (!rows.length && !missing.length) lines.push('暂无匹配的可用库存。')
+  const ordered = [...exact, ...rows.filter((m) => !exact.includes(m))]
+  for (const m of ordered.slice(0, 12)) {
+    const label = m.material + ' ' + m.color + ' · '
+    if (!m.verifiedG) {
+      lines.push(label + '已验收 0 g，待验收共 ' + m.pendingG + ' g。')
+    } else if (grams && !matchesRoll(m, grams)) {
+      lines.push(label + rollLimitReason([m], grams))
+    } else {
+      const max = m.maxVerifiedRollG
+      lines.push(
+        label +
+          (max == null
+            ? '单卷余量待核。'
+            : '已验收单卷最多 ' + max + ' g。' + (max === grams ? '重量刚好，没有余量，请预留损耗。' : '')),
+      )
+    }
+  }
+  if (rows.length > 12) lines.push('这里只列出前 12 款。请到耗材库按颜色、系列与单卷重量筛选。')
+  if (
+    requested.includes('黑') &&
+    !requested.includes('半透黑') &&
+    !excluded.includes('半透黑') &&
+    !/纯黑|实黑|不透明|只要黑/.test(text)
+  ) {
+    const tint = candidates.find((m) => m.color.replace(/色$/, '') === '半透黑')
+    if (tint) lines.push(materialText(tint) + '单独记录，未计入纯黑。')
+  }
+  if (rows.length) lines.push('只计已验收的单卷。请核对实际装盘、上料和含损耗的切片用量。')
+  return lines.join('\n\n')
+}
+
+function local(text, c, base = {}, exclude = [], supports, scope = queryScope(text), roll) {
   const { printer: p, queue: q, model, materials } = c
   const settings = {},
     parts = []
@@ -670,6 +717,27 @@ function local(text, c, base = {}, exclude = [], supports, scope = queryScope(te
       (!/^PLA$/i.test(family || '') || !/Palette/i.test(m.material)),
   )
   const missing = requested.filter((color) => !matches.some((m) => m.color.replace(/色$/, '') === color))
+  if (roll) {
+    const previous =
+      !requested.length &&
+      !family &&
+      !scope.families.length &&
+      !scope.excluded.size &&
+      /这(?:一)?[卷盘款]|当前选|刚才选|选中的/.test(text)
+    const candidates = previous ? materialList.filter((m) => base.materialIds?.includes(m.id)) : materialList
+    if (previous && !candidates.length) return { reply: '请告诉我要核对的颜色或系列，并确认所需的单卷重量。' }
+    return {
+      reply: rollAnswer({
+        candidates,
+        requested,
+        missing,
+        excluded: exclude,
+        grams: roll.grams,
+        text,
+        connected: c.inventory,
+      }),
+    }
+  }
   const colorQuery = /颜色|什么料|耗材|材料|库存|余量|配色|有.*色|现货|验收|到货|缺货/.test(text)
   // A material-only request may show options. Never silently fill in a missing color.
   if (missing.length) {
@@ -1301,6 +1369,24 @@ export default async function register(app, ctx) {
           message,
         ) ||
         (timing.test(message) && !/(?:生成|新建|修改|做个|做一个|缩放|旋转|减面)/.test(message))
+      const roll = rollQuestion(spoken.text)
+      if (roll?.clarify) return clarify(roll.clarify)
+      if (roll) {
+        const answer = local(
+          spoken.text,
+          c,
+          parsed.data.settings,
+          spoken.exclude,
+          spoken.supports,
+          scope,
+          roll,
+        ).reply
+        return output.complete({
+          provider: 'local',
+          localReason: '已从本站核对单卷余量，不更改打印参数。',
+          reply: (queueOnly ? local('排队', c).reply + '\n\n' : '') + answer,
+        })
+      }
       const reset = /重新开始|重置参数|恢复默认|从头来/.test(message)
       if (provider === 'local' || queueOnly) {
         const base = reset ? {} : (parsed.data.settings ?? carry(history))

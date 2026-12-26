@@ -31,6 +31,49 @@ const beforeNumber =
 const afterNumber =
   /^\s*(?:毫米|mm\b|%|乘以?|[×*]|份|件|(?:到|至|或|还是)\s*[零〇一二两三四五六七八九十百千\d]|道墙|层墙|圈墙|度角|个(?:标签|盒子|收纳盒|脚垫|圆垫))/i
 
+// Recognize a read-only single-roll check before dispatching requests to a provider.
+// Keep these quantities separate from model dimensions, copy counts and print settings.
+export function rollQuestion(text) {
+  const weighed = /(?:\d|[零〇一二两三四五六七八九十百千半])\s*(?:kg\b|g\b|公斤|千克|克)/i.test(text)
+  const inventory = /库存|余量|现货|已验收|剩余|料卷|耗材|在库/.test(text)
+  const roll = /(?:单|一整|一|1|每|这|哪)卷/.test(text)
+  // “一盘” can equally mean a build plate, e.g. "这一盘还要多少时间".
+  const spool = /(?:单|一|1|每|这|哪)[盘轴]/.test(text) && (weighed || /余量|料盘|线轴|几克/.test(text))
+  const sufficiency = /够|至少|能否满足|能满足|还差|能覆盖|以上/.test(text)
+  if (!roll && !spool && !(inventory && sufficiency && weighed)) return
+  if (!weighed && /几件|几份|多少(?:件|个|份|小时|分钟|时间)|价格|多少钱|几小时|多久|切片|排队/.test(text))
+    return
+  if (!weighed && !sufficiency && !/多少|剩|几克|最多|余量|多重|查|哪些|能打/.test(text)) return
+  const clarify = '请给出一个确定的单卷用量，例如 350 克，包含支撑和损耗。可用克或公斤，最小精度为 0.01 克。'
+  const number =
+    /(?<![.\d零〇一二两三四五六七八九十百千点])([0-9零〇一二两三四五六七八九十百千]+?(?:[.点][\d〇零一二三四五六七八九]+)?|半)\s*(kg\b|g\b|公斤|千克|克)/gi
+  const normalized = text.replace(/\b(\d{1,3}),(\d{3})(?=\s*(?:kg\b|g\b|公斤|千克|克))/gi, '$1$2')
+  const values = [...normalized.matchAll(number)]
+  if (!values.length)
+    return !sufficiency && /多少|最多|余量|几克|多重|剩/.test(text) && !/\d\s*(?:斤|磅|毫克|盎司)/.test(text)
+      ? {}
+      : { clarify }
+  const last = values.at(-1)
+  const prefix = normalized.slice(0, last.index)
+  const tail = normalized.slice(last.index + last[0].length)
+  if (values.length > 1 && !correcting.test(prefix)) return { clarify }
+  // Do not turn a split numeral such as "9 8 4 克" into a four-gram request.
+  if (/\d\s+$/.test(prefix) || /(?:或|到|至|~|–|—|-)\s*\d+\s*$/.test(tail)) return { clarify }
+  if (
+    /(?:负|[−\-~–—至到或]|还是|或者|[0-9][,，])\s*$/.test(prefix) ||
+    numberCue.test(tail) ||
+    /^\s*(?:至|到|或|还是|[~–—-])\s*[\d一二两三四五六七八九十百千]/.test(tail)
+  )
+    return { clarify }
+  const [, raw, unit] = last
+  const weight = raw === '半' ? '0.5' : decimal(raw)
+  const kg = /^(?:kg|千克|公斤)$/i.test(unit)
+  if (!weight || (weight.split('.')[1]?.length ?? 0) > (kg ? 5 : 2)) return { clarify }
+  const hundredths = Math.round(Number(weight) * (kg ? 100000 : 100))
+  if (!Number.isSafeInteger(hundredths) || hundredths <= 0 || hundredths > 9999999999) return { clarify }
+  return { grams: hundredths / 100 }
+}
+
 function quantities(input) {
   // Dictation may transcribe 乘 as 成. Require a complete three-axis model size.
   if (/盒|标签|挂牌|吊牌/.test(input))
@@ -390,6 +433,7 @@ export function readSpoken(message, printer) {
   const commands = message.replace(/https?:\/\/[^\s，。！？]+|「[^」]*」|“[^”]*”|"[^"]*"/gi, (literal) => {
     const value = literal.slice(1, -1)
     if (colorValue.test(value) || subjects.has(value)) return value
+    if (/^[\d０-９.零〇一二两三四五六七八九十百千半点]+\s*(?:kg|g|克|千克|公斤)$/i.test(value)) return value
     return /^[\d０-９.零〇一二三四五六七八九十百两点乘以×x*毫米m%份件\s]+$/i.test(value) ? value : ' '
   })
   const parsed = quantities(terminology(commands.normalize('NFKC')))

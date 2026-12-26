@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
 import register from '../server/agent.mjs'
 import { conversationInput } from '../src/chat/draft.mjs'
-import { readSpoken } from '../server/spoken.mjs'
+import { readSpoken, rollQuestion } from '../server/spoken.mjs'
 import { workshopRoute } from '../src/workshop/search.mjs'
 import { makerModels } from '../src/workshop/makerworld.mjs'
 import { localModels } from '../src/workshop/catalog.mjs'
@@ -881,4 +881,162 @@ test('Online drafts reject each excluded family and allow a sibling series', asy
   proposed.materialIds = ['matte']
   const allowed = await ask('黑色，除了 PLA Basic、TPU 和 PETG 以外', params)
   assert.deepEqual(allowed.settings?.materialIds, ['matte'])
+})
+
+// A roll question must not be answered with a multi-roll total or change a draft.
+const singleRoll = {
+  id: 'orange',
+  material: 'PLA Basic',
+  color: '橙',
+  diameter: 1.75,
+  available: true,
+  verified: true,
+  verifiedG: 380,
+  verifiedRolls: 2,
+  maxVerifiedRollG: 200,
+  pendingG: 0,
+  grams: 380,
+}
+
+test('单卷核对按每种材料分别处理，不合计多卷、不改参数、不发给外部助手', async (t) => {
+  const { ask, models, prompts } = await session(t, [singleRoll])
+  for (const message of [
+    '橙色一卷够三百五十克吗？',
+    '橙色单卷至少 0.35 kg',
+    '橙色单卷要 200g，不对，是 350 克',
+  ]) {
+    const answer = await ask(message, {
+      provider: 'codex',
+      modelId: 'draft',
+      settings: { materialIds: ['白色'], copies: 2 },
+    })
+    assert.equal(answer.provider, 'local')
+    assert.match(answer.reply, /单卷.*350 g/)
+    assert.match(answer.reply, /PLA Basic 橙/)
+    assert.match(answer.reply, /200 g.*差 150 g/)
+    assert.match(answer.reply, /多卷合计/)
+    assert.doesNotMatch(answer.reply, /白色|建议从|喷嘴|生成草稿/)
+    assert.equal(answer.settings, undefined)
+    assert.equal(answer.model, undefined)
+  }
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})
+
+test('单卷比较保留小数精度，不把未验收卷、未知单卷和其他颜色当作可用', async (t) => {
+  const { ask } = await session(t, [
+    { ...singleRoll, grams: 1380, pendingG: 1000, verified: false },
+    { ...singleRoll, id: 'green', color: '绿', maxVerifiedRollG: null },
+    {
+      ...singleRoll,
+      id: 'purple',
+      color: '紫',
+      verifiedG: 0,
+      verifiedRolls: 0,
+      maxVerifiedRollG: 0,
+      grams: 1000,
+      pendingG: 1000,
+      verified: false,
+    },
+    { ...singleRoll, id: 'brown', color: '棕', available: false },
+  ])
+  assert.match((await ask('橙色单卷够 0.2 公斤吗')).reply, /单卷.*200 g.*够/)
+  assert.match((await ask('橙色单卷够 200.01克吗')).reply, /差 0.01 g/)
+  assert.match((await ask('橙色库存够半公斤吗？')).reply, /500 g.*[\s\S]*待验收/)
+  assert.match((await ask('紫色单卷够 350 克吗')).reply, /待验收/)
+  assert.match((await ask('绿色单卷够 350 克吗')).reply, /缺少单卷余量/)
+  assert.match((await ask('绿色单卷最多还剩多少克')).reply, /单卷余量待核/)
+  assert.match((await ask('棕色单卷够 70g 吗')).reply, /暂无匹配/)
+  assert.match((await ask('橙色单卷够一千克吗')).reply, /1000 g/)
+  assert.match((await ask('橙色库存里单卷够 1,000 g 吗')).reply, /1000 g/)
+})
+
+test('黑色单卷与半透黑分开显示，排除 TPU、PETG，不能用其他颜色直接替换', async (t) => {
+  const { ask } = await session(t, [
+    {
+      ...singleRoll,
+      id: 'semi',
+      color: '半透黑',
+      material: 'PLA Palette',
+      verifiedRolls: 1,
+      verifiedG: 700,
+      grams: 700,
+    },
+    { ...singleRoll, id: 'tpu', color: '黑', material: 'TPU 75A', diameter: 2.85 },
+    { ...singleRoll, id: 'petg', color: '黑', material: 'PETG HF' },
+  ])
+  const probe = await ask('黑色，不要 TPU、PETG，库存里有哪些料？单卷够 350 克吗？')
+  assert.match(probe.reply, /PLA Basic 黑色/)
+  assert.match(probe.reply, /半透黑.*单独/)
+  assert.doesNotMatch(probe.reply, /TPU|PETG|白色|喷嘴/)
+  assert.ok(!probe.settings)
+  const strict = await ask('纯黑色单卷够 350 克吗？')
+  assert.doesNotMatch(strict.reply, /半透黑/)
+  const selected = await ask('调色盘半透黑单卷至少350克')
+  assert.match(selected.reply, /半透黑.*700 g/)
+  assert.doesNotMatch(selected.reply, /PLA Basic/)
+})
+
+test('单卷重量不明确时先确认，多种用量、负数和更正不生成新草稿', async (t) => {
+  const { ask, prompts, models } = await session(t, [singleRoll])
+  for (const text of [
+    '一卷够 20 到 50 克吗',
+    '单卷够 200 克还是 350 克',
+    '单卷 -200g 够吗',
+    '单卷够 0 克吗',
+    '单卷够三百五克吗',
+    '单卷够10.125g吗',
+    '这一卷够吗？',
+    '单卷要 300 克，不对，400 毫米',
+  ]) {
+    const answer = await ask(text, { provider: 'codex' })
+    assert.equal(answer.provider, 'local', text)
+    assert.match(answer.reply, /请.*(?:克|重量|用量)/, text)
+    assert.ok(!answer.settings)
+  }
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(models, [])
+})
+
+test('单卷余量和单盘排版、剩余时间分开，只有明确的库存问题才按克数查', () => {
+  for (const request of [
+    '这一盘切片需要多少时间',
+    '单盘至少4份',
+    '一盘能打多少件？',
+    '一卷多少钱？',
+    '这一盘还要多久',
+    '至少打印 4 件，颜色选库存里的灰色',
+    '生成一个收纳盒，单个盒子约 350g',
+  ])
+    assert.equal(rollQuestion(request), undefined, request)
+  for (const [question, grams] of [
+    ['灰色单卷 350 克', 350],
+    ['1卷够三百五十克吗', 350],
+    ['单盘有 0.35 kg 吗', 350],
+    ['白色单卷够三百五十克，不对，改成四百克吗', 400],
+    ['一卷够 0.00001 kg 吗', 0.01],
+    ['单轴够半公斤吗', 500],
+    ['灰色单卷至少二百点零一克', 200.01],
+    ['这一卷够1千克吗', 1000],
+  ]) {
+    assert.equal(rollQuestion(readSpoken(question).text).grams, grams, question)
+  }
+})
+
+test('只核对所选卷，不丢排期，不读取不存在的旧选择', async (t) => {
+  const { ask, prompts } = await session(t, [singleRoll])
+  const exact = await ask('橙色单卷够「200 克」吗')
+  assert.match(exact.reply, /重量刚好，没有余量/)
+  assert.match((await ask('单卷够9 8 4 克吗')).reply, /请给出/)
+  const attached = await ask('这卷 350 克够吗？还要排队多久？', {
+    provider: 'codex',
+    settings: { materialIds: ['orange'] },
+  })
+  assert.match(attached.reply, /排队|队列|开打|工作量/)
+  assert.match(attached.reply, /PLA Basic 橙.*200 g.*150 g/)
+  assert.doesNotMatch(attached.reply, /白色/)
+  const stale = await ask('选中的这一卷够 300g 吗？', { settings: { materialIds: ['gone'] } })
+  assert.match(stale.reply, /颜色或系列/)
+  assert.ok(!stale.settings)
+  assert.deepEqual(prompts, [])
 })
