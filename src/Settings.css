@@ -150,13 +150,12 @@
   gap: 12px;
   margin-block-start: calc(-0.5 * var(--st-avatar-size));
 }
-.st-profile [data-slot='avatar'] {
-  --avatar-size: var(--st-avatar-size);
-  box-shadow: 0 0 0 4px var(--surface);
-}
-.st-profile [data-slot='avatar-fallback'] {
+.st-profile .st-profile-avatar {
+  width: var(--st-avatar-size);
+  height: var(--st-avatar-size);
   font-size: 21px;
   font-weight: 600;
+  box-shadow: 0 0 0 4px var(--surface);
 }
 .st-profile-head [data-slot='button'] {
   position: relative;

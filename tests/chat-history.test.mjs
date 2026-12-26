@@ -647,3 +647,113 @@ test('auto titles follow versions but manual titles, trimmed topics and branch l
   restored.save({ ...conversation('new'), id: long, versionOrder: 1 })
   assert.equal(f.open().get(long).title, '2')
 })
+
+test('topic filters combine time, project, pinned state and current model results without leaking a draft', () => {
+  const f = fixture(),
+    s = f.open()
+  const first = s.save({ ...conversation('盒子甲'), model: { id: 'c3', name: 'hidden.stl' } })
+  s.rename(first, '第一版', '工作间')
+  s.pin(first, true)
+  f.advance(2)
+  const next = s.save({ ...conversation('盒子乙'), private: true })
+  s.rename(next, '第二版', '工作间')
+  const withModel = s.save({
+    messages: [
+      { role: 'user', content: '再做一只盒子', sourceModelId: 'c4' },
+      { role: 'assistant', content: '已生成' },
+    ],
+  })
+  assert.equal(
+    s.list().some((x) => 'preview' in x),
+    false,
+  )
+  assert.equal(s.list('', { previews: true }).find((x) => x.id === first).preview, '盒子甲')
+  assert.equal('preview' in s.list('', { previews: true }).find((x) => x.id === next), false)
+  assert.equal(
+    s.list('', { previews: true }).some((x) => 'private' in x),
+    false,
+  )
+  const ids = (filter) => s.list('', filter).map((x) => x.id)
+  assert.deepEqual(ids({ project: '工作间', period: 'day' }), [next])
+  assert.deepEqual(ids({ kind: 'model', period: 'day' }), [withModel])
+  assert.deepEqual(ids({ kind: 'pinned', period: 'day' }), [])
+  assert.deepEqual(ids({ kind: 'model', project: '工作间', period: 'week' }), [first])
+  assert.deepEqual(ids({ kind: 'pinned', period: 'week' }), [first])
+  assert.equal(s.list('盒子', { period: 'day', kind: 'model', previews: true })[0].hitKey, 0)
+  f.advance(6)
+  assert.deepEqual(ids({ kind: 'pinned', period: 'week' }), [])
+  assert.deepEqual(ids({ kind: 'pinned', period: 'month' }), [first])
+  assert.deepEqual(ids({ period: 'day' }), [])
+  assert.equal(s.list().length, 3)
+})
+
+test('bulk project and pin operations are one metadata write, do not change drafts, and rollback on conflict', () => {
+  const f = fixture()
+  const s = f.open()
+  const a = s.save({ ...conversation('第一项'), private: true })
+  const b = s.save({ ...conversation('第二项'), model: { id: 'c2' } })
+  const initial = s.current()
+  let writes = 0
+  f.session.setItem = (...args) => {
+    writes++
+    Storage.prototype.setItem.call(f.session, ...args)
+  }
+  assert.equal(s.organize([a, b], 'move', '  工作室   2 '), true)
+  assert.equal(writes, 1)
+  assert.equal(s.list('', { project: '工作室 2' }).length, 2)
+  assert.equal(s.current().id, b)
+  assert.deepEqual(s.current().messages, initial.messages)
+  assert.equal(s.current().updatedAt, initial.updatedAt)
+  assert.equal(s.current().titleLocked, initial.titleLocked)
+  assert.equal(s.organize([b, 'missing'], 'unpin'), false)
+  assert.equal(s.organize([b], 'delete'), false)
+  assert.equal(s.organize([a, b], 'move', null), false)
+  assert.equal(writes, 1)
+  assert.equal(s.organize([a, b], 'pin'), true)
+  assert.equal(s.list('', { kind: 'pinned' }).length, 2)
+  assert.equal(s.organize([a, b], 'unpin'), true)
+  assert.equal(s.organize([a, b], 'move', ' '), true)
+  assert.equal(s.list('', { project: '' }).length, 2)
+  assert.equal(s.list('', { kind: 'pinned' }).length, 0)
+  assert.equal(writes, 4)
+  f.session.setItem = () => {
+    throw Error('quota')
+  }
+  assert.equal(s.organize([a, b], 'pin'), false)
+  assert.equal(s.list('', { kind: 'pinned' }).length, 0)
+  assert.ok(s.warning)
+  assert.equal(s.setPersistent(true), true)
+  const stale = f.open()
+  assert.equal(s.organize([a, b], 'move', '正式'), true)
+  assert.equal(stale.organize([a, b], 'move', '不该写入'), false)
+  assert.ok(stale.warning)
+  assert.equal(stale.list('', { project: '' }).length, 2)
+  assert.equal(f.open().list('', { project: '正式' }).length, 2)
+})
+
+test('long geometry topics use returned dimensions, preserving short and user-supplied titles', () => {
+  const f = fixture()
+  const store = f.open()
+  const question = '做一个九十六乘六十四乘三十二，不对，宽改成八十毫米的收纳盒'
+  const receipt =
+    '已生成开口盒的 STL 草稿，壁厚和底厚均为 1.6 mm，未加入队列。\n单件 80 × 64 × 32 mm，2 份按几何粗估 75 分钟，不含排队和清台。以切片为准。'
+  const proposal = (content, id = 'v1', reply = receipt) => ({
+    messages: [
+      { role: 'user', content },
+      { role: 'assistant', content: reply, modelOperation: 'box', modelId: id },
+    ],
+  })
+  const id = store.save(proposal(question))
+  assert.equal(store.get(id).title, '收纳盒 · 80 × 64 × 32 mm')
+  store.rename(id, '书桌用')
+  store.save({ ...proposal(question), id })
+  assert.equal(f.open().get(id).title, '书桌用')
+  for (const draft of [
+    proposal('换个盒子'),
+    proposal(question, null),
+    proposal(question, 'v1', '单件 80 × 64 × 32 mm，'),
+  ]) {
+    const other = store.save(draft)
+    assert.equal(store.get(other).title, draft.messages[0].content.slice(0, 32))
+  }
+})

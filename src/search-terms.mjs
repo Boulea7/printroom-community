@@ -1,0 +1,72 @@
+// Never guess whether "二三份" means two, three or twenty-three.
+export function decimal(raw) {
+  const digits = raw.replace(/[零〇一二两三四五六七八九点]/g, (token) =>
+    token === '点' ? '.' : token === '两' ? 2 : token === '〇' ? 0 : '零一二三四五六七八九'.indexOf(token),
+  )
+  const [whole, fraction] = digits.split('.')
+  if (/^\d+$/.test(whole)) {
+    if (whole.length > 1 && !/^\d/.test(raw)) return
+    return digits
+  }
+  const parts = whole.match(/^(?:([1-9])千)?(?:0?([1-9])百)?(?:0?([1-9]?)十)?(?:0?([1-9]))?$/)
+  if (!parts || /(?:千|百)[1-9]$/.test(whole)) return
+  const [, thousands = 0, hundreds = 0, tens = 0, units = 0] = parts
+  const value = thousands * 1000 + hundreds * 100 + (tens === '' ? 1 : tens) * 10 + Number(units)
+  return String(value) + (fraction ? '.' + fraction : '')
+}
+
+// Search only. Leave ordinary phrases like “零件” and “第一次提交” intact.
+// Keep URLs byte-for-byte for the workshop's strict link parser.
+export function searchText(query) {
+  if (/https?:\/\//i.test(query)) return query
+  return query
+    .normalize('NFKC')
+    .toLowerCase()
+    .trim()
+    .replace(/(?<=[零〇一二两三四五六七八九十百千点])\s+(?=[零〇一二两三四五六七八九十百千点])/g, '')
+    .replace(/[h哈]\s*[3三]\s*c/g, 'h3c')
+    .replace(/a\s*m\s*s\s*[3三]\s*h/g, 'ams3h')
+    .replace(/p\s*l\s*a|p\s*e\s*t\s*g|t\s*p\s*u|a\s*b\s*s|a\s*s\s*a/g, (s) => s.replace(/\s/g, ''))
+    .replace(/(非|排除|不含|不要|除了|non-?)\s+(?=pla|petg|tpu|abs|asa)/g, '$1')
+    .replace(/maker\s*worl?d\b/g, 'makerworld')
+    .replace(/(?:拓猪|拓筑|拓住|托竹)(?=\s*(?:h3c|打印机|ams|耗材|makerworld))/g, '拓竹')
+    .replace(
+      /[0-9零〇一二两三四五六七八九十百千]+(?:[点點.][0-9〇零一二三四五六七八九]+)?/g,
+      (raw, pos, text) => {
+        if (/^[\d.]+$/.test(raw)) return raw
+        const before = text.slice(0, pos)
+        const after = text.slice(pos + raw.length)
+        if (raw === '零' && after.startsWith('件')) return raw
+        if (
+          !/[点點.]/.test(raw) &&
+          !/(?:乘以?|[×*]|\d\s*x|[haxp]|线径|喷嘴|层高|直径)\s*$/.test(before) &&
+          !/^\s*(?:毫米|mm|号[头位槽]|乘以?|[×*]|x(?=\s*\d)|[ad]\b)/.test(after)
+        )
+          return raw
+        return decimal(raw.replace('點', '点')) ?? raw
+      },
+    )
+    .replace(/\btpu\s*(75|95)\s*a\b/g, 'tpu$1a')
+    .replace(/(\d)\s*毫米/g, '$1mm')
+    .replace(/喷口|喷咀/g, '喷嘴')
+    .replace(/料径/g, '线径')
+    .replace(/虚打/g, '空打')
+    .replace(/(\d)\s*号(?:位|槽|头)/g, '$1号')
+}
+
+// Diameter in a warning is not evidence that a spool matches that diameter.
+export function materialTerms(query) {
+  return searchText(query)
+    .replace(/(?:非|不含|排除|不要|除了|non[- ]?)\s*(pla|petg|tpu|abs|asa)/g, ' -$1 ')
+    .replace(/(?<![.\d])(?:线径\s*)?((?:1\.75|2\.85)0*)(?!\d)\s*(?:mm)?/g, ' $1 ')
+    .split(/[，,、\s]+/)
+    .filter(Boolean)
+}
+export function materialMatch(item, haystack, terms) {
+  return terms.every((term) => {
+    if (/^-(pla|petg|tpu|abs|asa)$/.test(term))
+      return !(item.family || item.material).toLowerCase().includes(term.slice(1))
+    if (/^(?:1\.75|2\.85)0*$/.test(term)) return Number(term) === item.diameter
+    return haystack.includes(term)
+  })
+}

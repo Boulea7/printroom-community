@@ -271,7 +271,7 @@ export default async function register(app, ctx) {
       materials: (job.settings?.materialIds || []).map((id) => {
         const m = materials.find((x) => x.id === id)
         return m
-          ? { id, material: m.material, color: m.color, diameter: m.diameter, loaded: m.loaded }
+          ? { id, brand: m.brand, material: m.material, color: m.color, hex: m.hex, diameter: m.diameter, loaded: m.loaded }
           : { id }
       }),
     }

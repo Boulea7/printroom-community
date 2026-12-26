@@ -1,5 +1,5 @@
 import './SearchField.css'
-// Beautiful UI SearchList · controlled input row · https://www.beautifului.dev/r/search-list.json · MIT, see ../ui/LICENSE.beautiful-ui
+// Beautiful UI SearchList · controlled input row · https://www.beautifului.dev/r/search.json · MIT, see ../ui/LICENSE.beautiful-ui
 // Lobe UI src/SearchBar/SearchBar.tsx · MIT, see ../upstream/lobe/LICENSE
 import { Kbd } from '../upstream/affect/kbd'
 import { useEffect, useRef, useState } from 'react'

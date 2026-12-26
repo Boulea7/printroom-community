@@ -5,7 +5,18 @@ import { parseArgs } from 'node:util'
 import { join, basename } from 'node:path'
 import { homedir } from 'node:os'
 import { mkdir, readFile, writeFile, stat } from 'node:fs/promises'
-import { client, getSite } from './client.mjs'
+import {
+  client,
+  getSite,
+  whoami,
+  workshop,
+  importWorkshop,
+  inventory,
+  ownModels,
+  pinCodex,
+  reviewJob,
+  supportedFile,
+} from './client.mjs'
 
 const usage = `Printroom · 共享打印
 用法  printroom 命令 [参数] [--site https://域名] [--json]
@@ -15,11 +26,15 @@ const usage = `Printroom · 共享打印
   whoami | logout                  查看当前账号或注销此站点
   filaments [关键词]                材料选型参考，现货请查 assets
   catalog                          当前机型、成型尺寸、兼容料槽与喷嘴
-  status | assets | slots          打印机、共享库存、实机及手动槽位
+  status | slots                   打印机、实机及手动槽位
+  assets [关键词] [--grams 克数]     共享库存和指定单卷用量核对
   queue [--mine] | wait            排队、暂缓、交付进度和预估等待
   job 任务ID [--watch 秒]           查看任务，可等待下一次状态或排位变化
   metrics [任务ID] [--rates]        本人任务耗时与费用，费率仅限管理员
-  models | upload 文件路径          模型库、上传 STL / OBJ / 3MF
+  workshop [关键词]                 查站内模型和 MakerWorld 精选链接
+    [--source all|local|makerworld] [--max-edge 最长边毫米]
+  import 工坊ID [--confirm]         预览站内模型，确认后入个人库，不入队
+  models [关键词] | upload 文件路径  模型库、上传 STL / OBJ / 3MF
   download 模型ID --out 路径        下载到新文件
   preview 模型ID --title 名称 --materials ID,ID  预检，不入队
   submit  模型ID --title 名称 --materials ID,ID  提交，默认公开
@@ -30,7 +45,7 @@ const usage = `Printroom · 共享打印
   cancel 任务ID                    取消允许撤回的任务
   chat "问题" [--model 模型ID] [--provider local|codex|claude]
   chat --interactive [--model 模型ID] [--provider local|codex|claude]
-  providers                        查看可用助手
+  providers                        查看可用助手，chat 可用 --codex-mode cli|api 锁定 Codex 连接方式
   notifications [--unread | --read-id 编号 | --read]  查通知、单条或全部已读
   skill install codex|claude       安装本地 Agent Skill，不覆盖现有文件
 `
@@ -41,7 +56,7 @@ const flags = {
   whoami: [],
   status: [],
   catalog: [],
-  assets: [],
+  assets: ['grams'],
   slots: [],
   queue: ['mine'],
   job: ['watch'],
@@ -49,6 +64,8 @@ const flags = {
   metrics: ['rates'],
   wait: [],
   models: [],
+  workshop: ['source', 'max-edge'],
+  import: ['confirm'],
   upload: [],
   download: ['out'],
   submit: [
@@ -68,7 +85,7 @@ const flags = {
     'shipping',
   ],
   cancel: [],
-  chat: ['model', 'provider', 'interactive'],
+  chat: ['model', 'provider', 'interactive', 'codex-mode'],
   providers: [],
   notifications: ['read', 'read-id', 'unread'],
   skill: [],
@@ -77,6 +94,7 @@ flags.preview = [...flags.submit]
 flags.submit.push('request-id')
 const booleanFlags = [
   'interactive',
+  'confirm',
   'unread',
   'json',
   'rates',
@@ -219,6 +237,7 @@ function ownMetrics({ admin, jobs, rates }, id, includeRates) {
 // online provider, including a reply routed locally by the server for privacy.
 async function converse(request, options) {
   const provider = options.provider ?? 'local'
+  const channel = await pinCodex(request, provider, options['codex-mode'])
   let modelId = options.model
   let settings
   let history = []
@@ -228,7 +247,12 @@ async function converse(request, options) {
     if (tty) process.stderr.write('你 › ')
   }
   if (tty)
-    process.stderr.write('当前助手 ' + provider + ' · /new 清空上下文 · /exit 退出。只生成草稿，不会入队。\n')
+    process.stderr.write(
+      '当前助手 ' +
+        provider +
+        (channel.codexMode ? ' ' + channel.codexMode : '') +
+        ' · /new 清空上下文 · /exit 退出。只生成草稿，不会入队。\n',
+    )
   prompt()
   try {
     for await (const input of lines) {
@@ -239,7 +263,7 @@ async function converse(request, options) {
         settings = undefined
         history = []
       } else if (message) {
-        const result = await request('chat', { message, provider, modelId, history, settings })
+        const result = await request('chat', { message, provider, ...channel, modelId, history, settings })
         if (result.provider === provider) {
           if (result.model?.id) modelId = result.model.id
           if (result.settings || result.model) settings = result.settings
@@ -251,6 +275,7 @@ async function converse(request, options) {
         }
         const response = { ...result, currentModelId: modelId ?? null }
         if (tty) {
+          if (result.localReason) console.log(clean(result.localReason))
           console.log(clean(result.reply))
           if (result.warning) console.log(clean(result.warning))
           if (result.settings) console.log('预览参数', JSON.stringify(result.settings))
@@ -306,11 +331,13 @@ async function main() {
   const count =
     cmd === 'chat' && o.interactive
       ? 1
-      : ['metrics', 'filaments'].includes(cmd) && arg
+      : ['metrics', 'filaments', 'models', 'workshop', 'assets'].includes(cmd) && arg
         ? 2
         : cmd === 'skill'
           ? 3
-          : ['login', 'job', 'upload', 'download', 'submit', 'preview', 'cancel', 'chat'].includes(cmd)
+          : ['login', 'job', 'upload', 'download', 'submit', 'preview', 'cancel', 'chat', 'import'].includes(
+                cmd,
+              )
             ? 2
             : 1
   if (positionals.length !== count || positionals.some((x) => !x.trim()))
@@ -330,11 +357,8 @@ async function main() {
       return login(arg, o['password-stdin'])
     case 'logout':
       return logout()
-    case 'whoami': {
-      const { user } = await request('me')
-      if (!user) throw Error('请重新登录')
-      return { site, username: user.username, role: user.role }
-    }
+    case 'whoami':
+      return whoami(request, site)
     case 'filaments': {
       const { filaments, filamentTiers } = await request('filaments')
       const normalize = (text) =>
@@ -359,7 +383,10 @@ async function main() {
     case 'status':
       return request('printer')
     case 'assets':
-      return request('assets')
+      return inventory(await request('assets'), {
+        query: arg,
+        grams: o.grams === undefined ? undefined : Number(o.grams),
+      })
     case 'slots': {
       const [p, a] = await Promise.all([request('printer'), request('assets')])
       return {
@@ -443,11 +470,21 @@ async function main() {
           )
       return { jobs: queue, ...summary }
     }
-    case 'models':
-      return request('models')
+    case 'workshop':
+      return workshop(request, site, {
+        query: arg,
+        source: o.source,
+        maxEdge: o['max-edge'] === undefined ? undefined : Number(o['max-edge']),
+      })
+    case 'import':
+      return importWorkshop(request, site, arg, () => o.confirm)
+    case 'models': {
+      const { models, usage } = await request('models')
+      return { models: ownModels(models, arg), usage }
+    }
     case 'upload': {
       const info = await stat(arg)
-      if (!info.isFile() || info.size <= 0 || info.size > 80 * 1024 * 1024 || !/[.](stl|obj|3mf)$/i.test(arg))
+      if (!info.isFile() || info.size <= 0 || info.size > 80 * 1024 * 1024 || !supportedFile(basename(arg)))
         throw Error('请选择 80 MiB 以内的 STL、OBJ 或 3MF 文件')
       const data = new FormData()
       data.append('file', new Blob([await readFile(arg)]), basename(arg))
@@ -477,12 +514,11 @@ async function main() {
       if (o['request-id'] !== undefined && !/^[A-Za-z0-9_-]{1,100}$/.test(o['request-id']))
         throw Error('请求编号限 1–100 位英文字母、数字、下划线与连字符')
       // Packaged CLI and source checkouts use the same shared preflight rules.
-      const { estimate, materialWarning, fitWarning, settingsFrom } = await import('./estimate.mjs').catch(
-        (err) => {
+      const { estimate, usesGeometry, materialWarning, materialAdvisories, fitWarning, settingsFrom } =
+        await import('./estimate.mjs').catch((err) => {
           if (err.code !== 'ERR_MODULE_NOT_FOUND') throw err
           return import('../src/preview-settings.mjs')
-        },
-      )
+        })
       const job = makeJob(arg, o, active, settingsFrom({}, active))
       const [{ models }, { materials, connected }, { waitMin, estimated }, printer] = await Promise.all(
         ['models', 'assets', 'jobs', 'printer'].map((path) => request(path)),
@@ -496,14 +532,31 @@ async function main() {
       const warning =
         fitWarning(model, job.settings, active) || materialWarning(selected, job.settings, active)
       if (warning) throw Error(warning)
-      if (cmd === 'submit')
-        return request('jobs', job, { idempotencyKey: o['request-id'], printerId: active.id })
+      const checks = reviewJob(
+        job,
+        model,
+        selected,
+        printer,
+        materialAdvisories(selected, job.settings, active),
+      )
+      if (cmd === 'submit') {
+        const result = await request('jobs', job, { idempotencyKey: o['request-id'], printerId: active.id })
+        return { ...result, ...checks }
+      }
       const durationMin = job.durationMin ?? estimate(model, job.settings, active)
       return {
         active,
         submitted: false,
+        ...checks,
         durationMin,
         durationSource: job.durationMin ? 'user' : 'geometry',
+        durationBasis: job.durationMin
+          ? 'user'
+          : usesGeometry(model)
+            ? 'mesh'
+            : model.dimensions?.every((x) => x > 0)
+              ? 'bounds'
+              : 'placeholder',
         job,
         model,
         materials: selected,
@@ -520,12 +573,14 @@ async function main() {
         throw Error('仅能撤销本人可取消的任务，请先查 queue --mine')
       return request('jobs/' + id + '/action', { action: 'cancel' })
     }
-    case 'chat':
+    case 'chat': {
       if (o.provider !== undefined && !['local', 'codex', 'claude'].includes(o.provider))
         throw Error('请选择 local、codex 或 claude')
       if (o.model !== undefined) idPath(o.model)
       if (o.interactive) return converse(request, o)
-      return request('chat', { message: arg, modelId: o.model, provider: o.provider })
+      const channel = await pinCodex(request, o.provider ?? 'local', o['codex-mode'])
+      return request('chat', { message: arg, modelId: o.model, provider: o.provider, ...channel })
+    }
     case 'providers':
       return request('chat')
     case 'notifications': {

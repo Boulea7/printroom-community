@@ -126,17 +126,18 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
 }
 .pc2 .pc2-upload {
   color: var(--pc2-ink);
-  background: transparent;
   border: 0;
-  padding: 0 10px;
-  height: 40px;
-  min-height: 40px;
-  gap: 7px;
-  font-weight: 500;
+  height: 36px;
+  padding-inline: 9px;
+  gap: 6px;
   font-size: 14px;
   white-space: nowrap;
-  box-shadow: none;
-  border-radius: 11px 0 0 11px;
+  border-radius: 10px;
+  background: var(--pc2-soft);
+}
+.pc2 .pc2-upload svg {
+  width: 17px;
+  height: 17px;
 }
 .pc2 :is(.pc2-upload, .pc2-file-preview, .pc2-setting):hover {
   background: var(--pc2-hover);
@@ -221,8 +222,8 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   min-width: 0;
   color: var(--pc2-dim);
 }
-.pc2 .pc2-mode {
-  height: 34px;
+.pc2 :is(.pc2-mode, .pc2-find) {
+  height: 36px;
   border: none;
   padding-inline: 8px;
   font-size: 13px;
@@ -232,12 +233,12 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   gap: 5px;
   white-space: nowrap;
 }
-.pc2 .pc2-mode:hover,
+.pc2 :is(.pc2-mode, .pc2-find):hover,
 .pc2 .pc2-mode[data-popup-open] {
   background: var(--pc2-hover);
   color: var(--pc2-ink);
 }
-.pc2 .pc2-mode svg {
+.pc2 :is(.pc2-mode, .pc2-find) svg {
   width: 16px;
   height: 16px;
 }
@@ -266,14 +267,39 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   opacity: 0.91;
   cursor: default;
 }
-.pc2 .pc2-form [data-slot='composer-send'] svg {
+/* @lobehub/editor v7.4.1 src/react/SendButton/components/StopIcon.tsx,
+   MIT © 2025 LobeHub. Retain the two independent layers under reduced motion. */
+.pc2 .pc2-form .pc2-send-icon {
+  display: block;
+  flex: none;
   width: 15px;
   height: 15px;
-  fill: currentColor;
 }
-.pc2 .pc2-form [data-slot='composer-send'] svg.lucide-send-horizontal {
-  transform: rotate(-28deg);
-  stroke-width: 1.6;
+.pc2 .pc2-stop-icon {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  height: 26px;
+  width: 26px;
+  line-height: 1;
+}
+.pc2 .pc2-stop-icon svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pc2 .pc2-stop-icon svg:last-child {
+    transform-origin: 50% 50%;
+    animation: pc2-stop-spin 1s linear infinite;
+  }
+  @keyframes pc2-stop-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
 }
 @media (max-width: 768px) {
   .pc2 .pc2-textarea textarea[name='input'] {
@@ -289,12 +315,36 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
     min-width: 38px;
   }
 }
-@container (max-width:365px) {
+@container (max-width:530px) {
   .pc2 .pc2-mode {
     display: none;
   }
 }
+@container (min-width:531px) {
+  .pc2 .lobe-chat-input-action-bar-left {
+    gap: 10px;
+  }
+}
+@container (max-width:540px) {
+  .pc2 .pc2-upload .pc2-upload-label {
+    display: none;
+  }
+  .pc2 .pc2-upload {
+    flex: none;
+    width: 40px;
+    min-height: 40px;
+    padding: 0;
+  }
+}
+@container (max-width:390px) {
+  .pc2 .pc2-find {
+    display: none;
+  }
+}
 @container (max-width:275px) {
+  .pc2 .pc2-upload {
+    display: none;
+  }
   .pc2 .pc2-form [data-slot='composer-toolbar'] .pc2-action-bar .pc2-btn {
     min-width: 34px;
     width: 34px;
@@ -305,8 +355,10 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   overflow-wrap: anywhere;
   max-height: 4.5em;
   overflow-y: auto;
+  white-space: pre-wrap;
   line-height: 1.5;
   font-size: 14px;
+  color: var(--pc2-dim);
 }
 .pc2-preview [data-slot='dialog-header'] {
   padding-right: 48px;
@@ -347,10 +399,6 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
 .pc2 [data-slot='composer-send'] svg {
   stroke-width: 2.3;
 }
-.pc2 [data-slot='composer-send'] svg.lucide-square {
-  width: 15px;
-  height: 15px;
-}
 .pc2 [data-slot='composer-send']:disabled {
   background: var(--pc2-disabled);
   color: var(--pc2-bg);
@@ -361,24 +409,12 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   cursor: default;
   opacity: 0.45;
 }
-.pc2 .pc2-anchor {
-  width: 1px;
-  height: 1px;
-  pointer-events: none !important;
-  position: absolute;
-  inset-inline-start: 10px;
-  bottom: 16px;
-  opacity: 0;
-}
 .pc2 [hidden] {
   display: none;
 }
 .pc2 .pc2-length {
   justify-self: end;
   margin-right: 10px;
-}
-.pc2 .pc2-length,
-.pc2 .pc2-recording {
   color: var(--pc2-dim);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -521,16 +557,6 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
     display: none;
   }
 }
-.pc2-menu .pc2-model-row {
-  display: grid;
-  gap: 2px;
-  flex: 1;
-}
-.pc2-menu .pc2-model-row small {
-  margin-left: 0;
-  font-size: 13px;
-  white-space: normal;
-}
 .pc2-layer {
   z-index: 160;
   max-width: calc(100vw - 24px);
@@ -587,9 +613,7 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   cursor: default;
   opacity: 0.45;
 }
-.pc2-item > svg,
-.pc2-search > svg,
-.pc2-library .pc2-btn > svg {
+.pc2-item > svg {
   width: 18px;
   height: 18px;
   flex: none;
@@ -643,52 +667,23 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
 .pc2 .pc2-commands .pc2-item span {
   flex: none;
 }
-.pc2-library,
 .pc2-voice {
   padding: 10px;
   position: relative;
   width: min(340px, calc(100vw - 26px));
 }
-.pc2-library .pc2-btn {
-  position: absolute;
-  top: 8px;
-  right: 9px;
-}
-.pc2-search {
-  display: flex;
-  align-items: center;
-  color: var(--pc2-dim);
-  gap: 6px;
-  background: var(--pc2-soft);
-  padding: 0 12px;
-  margin: 6px 0;
-  border-radius: 15px;
-}
 .pc2 .pc2-file-picker {
   display: none;
 }
-.pc2-search [data-slot='input-control'] {
-  flex: 1;
-  min-width: 0;
-}
-.pc2-search input {
-  display: block;
-  height: auto;
-  width: 100%;
-  line-height: 1.4;
-  background: transparent;
-  border: 0;
-  outline: 0;
-  box-shadow: none;
-  min-width: 0;
-  font-size: 16px;
-  color: var(--pc2-ink);
-  padding: 9px 0;
-}
-.pc2-search:focus-within {
-  outline: 1px solid var(--pc2-dim);
+.pc2-reply-audio {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
 }
 .pc2-voice > div {
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -729,4 +724,34 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
 }
 .pc2 .pc2-commands .pc2-mention span {
   flex: 1;
+}
+.pc2 .pc2-commands .pc2-mention small {
+  flex: none;
+  max-width: 71%;
+  font-variant-numeric: tabular-nums;
+}
+.pc2 .pc2-maker {
+  display: flex;
+  width: 100%;
+  height: auto;
+  min-height: 44px;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 12px;
+  color: var(--pc2-ink);
+  background: var(--pc2-soft);
+  font-size: 13px;
+}
+.pc2 .pc2-maker > span:last-child {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+@media (max-width: 640px) {
+  .pc2 .pc2-commands .pc2-mention small {
+    max-width: 100%;
+    white-space: normal;
+  }
 }

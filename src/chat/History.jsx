@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Archive,
+  Cloud,
   Search,
   RotateCcw,
   Folder,
@@ -16,22 +17,29 @@ import {
   Pin,
   PinOff,
   ShieldCheck,
+  SlidersHorizontal,
+  Box,
   Trash2,
 } from 'lucide-react'
 import SearchBar from '@lobehub/ui/es/SearchBar/SearchBar'
+import EntityCard from '@lobehub/ui/es/EntityCard/EntityCard'
+import { SegmentedControl } from '../ui/SegmentedControl'
 import { Select, SelectItem, SelectTrigger, SelectValue, SelectPopup } from '../upstream/coss/ui/select'
 import { threadCommands } from '../upstream/assistant/thread-shortcuts'
 import { Hotkey } from './Sidebar'
 import { Kbd } from '../upstream/affect/kbd'
 import { Button, Checkbox, Input, Switch, Dialog, DialogPopup, DialogTitle } from '../ui/coss'
 import GlideMenu from '../upstream/beautiful/raw/components/primitives/GlideMenu'
+import ConversationSync, { useSyncChanges } from './ConversationSync'
 import './History.css'
+export { SyncStatus } from './ConversationSync'
 
 const labels = {
   shortcuts: '键盘快捷键',
   search: '搜索对话',
   archive: '已归档的对话',
   privacy: '对话记录与隐私',
+  sync: '跨设备同步',
   manage: '管理对话',
   rename: '重命名对话',
   delete: '删除这条对话？',
@@ -112,6 +120,90 @@ const sortChoices = [
   { label: '最早更新', value: 'oldest' },
   { label: '按标题', value: 'title' },
 ]
+const topicKinds = [
+  { label: '全部类型', value: 'any' },
+  { label: '含模型', value: 'model' },
+  { label: '已置顶', value: 'pinned' },
+]
+const topicPeriods = [
+  { label: '不限时间', value: 'any' },
+  { label: '最近 24 小时', value: 'day' },
+  { label: '最近 7 天', value: 'week' },
+  { label: '最近 30 天', value: 'month' },
+]
+
+// Lobe UI EntityCard (MIT). The real button is its sibling so keyboard search,
+// range selection and the separate menu still use the standard result actions.
+function TopicCard({ item, query, batch, checked, current, busy, open, manage, toggle }) {
+  const date = formatDate.format(item.updatedAt)
+  const flags = [item.pinned && '已置顶', item.hasModel && '含模型', item.archived && '已归档'].filter(
+    Boolean,
+  )
+  const action = batch ? '选择' : item.archived ? '恢复并打开' : '打开'
+  const description = item.snippet || item.preview
+  return (
+    <div className="ph-card" data-selected={batch ? checked : current}>
+      <EntityCard
+        className="ph-entity"
+        classNames={{ body: 'ph-entity-body', title: 'ph-entity-title' }}
+        subtitle={
+          <span className="ph-entity-project">
+            {item.pinned ? (
+              <Pin size={13} />
+            ) : item.hasModel ? (
+              <Box size={14} />
+            ) : (
+              <MessageCircle size={14} />
+            )}
+            <Match text={item.project || '未分组'} query={query} />
+          </span>
+        }
+        title={<Match text={item.title} query={query} />}
+        description={
+          description && description !== item.title ? <Match text={description} query={query} /> : undefined
+        }
+        meta={
+          <span className="ph-entity-meta">
+            {date} · {item.count} 条消息{item.hasModel ? ' · 含模型' : ''}
+            {item.archived ? ' · 已归档' : ''}
+          </span>
+        }
+      />
+      <button
+        type="button"
+        data-thread-id={item.id}
+        disabled={!!busy}
+        aria-label={[action + ' ' + item.title, item.project, date, item.count + ' 条消息', ...flags]
+          .filter(Boolean)
+          .join('，')}
+        aria-pressed={batch ? checked : undefined}
+        aria-current={!batch && current ? 'page' : undefined}
+        onClick={(event) => open(item, event.shiftKey)}
+      />
+      {batch ? (
+        <span className="ph-corner">
+          <Checkbox
+            aria-label={'选中 ' + item.title}
+            checked={checked}
+            disabled={!!busy}
+            onCheckedChange={(_, details) => toggle(item.id, details?.event?.shiftKey)}
+          />
+        </span>
+      ) : (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="ph-corner"
+          aria-label={'管理对话 ' + item.title}
+          disabled={!!busy}
+          onClick={manage}
+        >
+          <Ellipsis />
+        </Button>
+      )}
+    </div>
+  )
+}
 function projects(rows) {
   return [...new Set(rows.map((r) => r.project).filter(Boolean))].sort((a, b) =>
     a.localeCompare(b, 'zh-CN', { numeric: true }),
@@ -137,6 +229,51 @@ function Filter({ label, value, onChange, options }) {
         ))}
       </SelectPopup>
     </Select>
+  )
+}
+
+function ProjectField({ items, project, setProject, composingTitle, busy, autoFocus = false }) {
+  return (
+    <div className="ph-editor">
+      <label htmlFor="ph-project">项目</label>
+      <Input
+        id="ph-project"
+        aria-label="项目"
+        nativeInput
+        autoFocus={autoFocus}
+        value={project}
+        placeholder="输入项目名，留空取消分组"
+        maxLength={32}
+        disabled={!!busy}
+        autoComplete="off"
+        onChange={(e) => setProject(e.target.value)}
+        onCompositionStart={() => {
+          composingTitle.current = true
+        }}
+        onCompositionEnd={() => {
+          composingTitle.current = false
+        }}
+        onKeyDownCapture={(e) => {
+          if (composing(e)) e.stopPropagation()
+        }}
+      />
+      {!!projects(items).length && (
+        <div className="ph-tags">
+          {projects(items).map((name) => (
+            <Button
+              key={name}
+              type="button"
+              size="sm"
+              variant={project === name ? 'default' : 'outline'}
+              aria-pressed={project === name}
+              onClick={() => setProject(name === project ? '' : name)}
+            >
+              <span>{name}</span>
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -206,11 +343,20 @@ function SearchList({ chat, archive, close, update }) {
   const [batch, setBatch] = useState(false)
   const [selection, setSelection] = useState([])
   const [confirm, setConfirm] = useState(false)
+  const [targetProject, setTargetProject] = useState('')
+  const movingIme = useRef(false)
   const input = useRef(null)
   const items = useRef(null)
   const { store, rows, busy, setAction } = chat
   const [sort, setSort] = useState(chat.action.sort || 'recent')
   const [project, setProject] = useState(chat.action.project)
+  const [layout, setLayout] = useState(chat.action.layout || '列表')
+  const [kind, setKind] = useState(chat.action.topicKind || 'any')
+  const [period, setPeriod] = useState(chat.action.period || 'any')
+  const [refine, setRefine] = useState(!!chat.action.refine)
+  const cards = layout === '卡片'
+  const filtered = kind !== 'any' || period !== 'any'
+  const countFilters = Number(kind !== 'any') + Number(period !== 'any')
   const projectChoices = useMemo(
     () => [
       { label: '全部项目', value: 'all' },
@@ -225,9 +371,9 @@ function SearchList({ chat, archive, close, update }) {
   const results = useMemo(
     () =>
       store
-        .list(query, { project, sort, models: chat.models })
+        .list(query, { project, sort, models: chat.models, period, kind, previews: cards })
         .filter((item) => (archive ? item.archived : query.trim() || !item.archived)),
-    [query, project, sort, store, rows, archive, chat.models],
+    [query, project, sort, store, rows, archive, chat.models, period, kind, cards],
   )
   const selected = results.filter((row) => selection.includes(row.id))
   const allSelected = selected.length === results.length && selected.length > 0
@@ -256,7 +402,32 @@ function SearchList({ chat, archive, close, update }) {
     items.current?.scrollTo({ top: 0 })
   }
   function apply(operation) {
-    if (busy || !selected.length || (operation === 'delete' && !confirm)) return
+    if (
+      busy ||
+      !selected.length ||
+      (operation === 'delete' && confirm !== 'delete') ||
+      (operation === 'move' && confirm !== 'move')
+    )
+      return
+    if (['pin', 'unpin', 'move'].includes(operation)) {
+      const moving = operation === 'move'
+      const target = selected
+        .filter((row) => moving || (!row.archived && row.pinned !== (operation === 'pin')))
+        .map((row) => row.id)
+      if (!target.length || !update(store.organize(target, operation, targetProject))) return
+      setConfirm(false)
+      setBatch(false)
+      setSelection([])
+      const verb = moving
+        ? targetProject.trim()
+          ? '移入项目'
+          : '移出项目'
+        : operation === 'pin'
+          ? '置顶'
+          : '取消置顶'
+      chat.notify('已' + verb + ' ' + target.length + ' 条对话')
+      return
+    }
     const changed = []
     let ok = true
     for (const item of selected) {
@@ -275,7 +446,7 @@ function SearchList({ chat, archive, close, update }) {
     setConfirm(false)
     setSelection([])
     setBatch(false)
-    if (changed.includes(chat.current)) chat.newChat()
+    if (['archive', 'delete'].includes(operation) && changed.includes(chat.current)) chat.newChat()
     if (!saved) {
       chat.notify('已完成 ' + changed.length + ' 条，后续操作已停止。请核对浏览器存储状态。', 'error')
       return
@@ -290,11 +461,19 @@ function SearchList({ chat, archive, close, update }) {
   }
   const activeCount = selected.filter((r) => !r.archived).length
   const archivedCount = selected.length - activeCount
+  const pinAction = selected.some((r) => !r.archived && !r.pinned) ? 'pin' : 'unpin'
   const returnTo = {
     kind: archive ? 'archive' : 'search',
     query,
     project,
     sort,
+    period,
+    layout,
+    topicKind: kind,
+    refine,
+  }
+  function manage(item) {
+    setAction({ id: item.id, title: item.title, kind: 'manage', returnTo: { ...returnTo, focusId: item.id } })
   }
   const focusId = chat.action.focusId
   useEffect(() => {
@@ -308,12 +487,17 @@ function SearchList({ chat, archive, close, update }) {
   }, [archive, focusId])
   const empty = results.length === 0
   const labels = {
-    placeholder: archive ? '搜索归档…' : '搜索标题、内容、项目或模型…',
+    placeholder: archive ? '搜索归档…' : chat.mobile ? '搜索对话、项目或模型' : '搜索标题、内容、项目或模型…',
     ariaLabel: archive ? '搜索归档' : '搜索对话',
     emptyTitle:
-      query.trim() || project !== undefined ? '没有匹配的对话' : archive ? '暂无归档' : '还没有对话',
-    emptyHint:
-      project !== undefined
+      query.trim() || project !== undefined || filtered
+        ? '没有匹配的对话'
+        : archive
+          ? '暂无归档'
+          : '还没有对话',
+    emptyHint: filtered
+      ? '可以扩大时间范围或清除筛选。'
+      : project !== undefined
         ? '试试全部项目'
         : query.trim()
           ? '换个关键词试试'
@@ -328,7 +512,6 @@ function SearchList({ chat, archive, close, update }) {
       toggle(row.id, extend)
       return
     }
-    if (row.archived && !update(store.archive(row.id, false))) return
     close()
     chat.setDrawer(false)
     chat.choose(row.id, row.hitKey)
@@ -384,21 +567,42 @@ function SearchList({ chat, archive, close, update }) {
       choices[event.key === 'Home' ? 0 : choices.length - 1]?.focus()
       return
     }
+    if (
+      cards &&
+      !fromInput &&
+      ['ArrowLeft', 'ArrowRight'].includes(event.key) &&
+      event.target.matches('[data-thread-id]')
+    ) {
+      const options = [...items.current.querySelectorAll('[data-thread-id]')]
+      const candidate = options[options.indexOf(event.target) + (event.key === 'ArrowRight' ? 1 : -1)]
+      if (candidate) {
+        event.preventDefault()
+        candidate.focus()
+      }
+      return
+    }
     if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return
     const options = [...items.current.querySelectorAll('[data-thread-id]')]
     const index = options.indexOf(event.target.closest('[data-thread-id]'))
-    const next = event.key === 'ArrowDown' ? index + 1 : fromInput ? options.length - 1 : index - 1
+    const step =
+      cards &&
+      !fromInput &&
+      options.length > 1 &&
+      options[0].parentElement.offsetTop === options[1].parentElement.offsetTop
+        ? 2
+        : 1
+    const next = event.key === 'ArrowDown' ? index + step : fromInput ? options.length - 1 : index - step
     event.preventDefault()
     ;(options[next] || input.current)?.focus()
   }
   return (
-    <div className="ph-search" onKeyDownCapture={move}>
+    <div className="ph-search" data-cards={cards} onKeyDownCapture={move}>
       <div className="ph-field">
         <SearchBar
           ref={input}
           value={query}
           onInputChange={reset}
-          disabled={confirm}
+          disabled={!!confirm}
           maxLength={160}
           spellCheck={false}
           autoComplete="off"
@@ -428,6 +632,60 @@ function SearchList({ chat, archive, close, update }) {
               reset(query)
             }}
           />
+          <Button
+            variant={filtered ? 'outline' : 'ghost'}
+            size="icon"
+            className="ph-narrow"
+            aria-expanded={refine}
+            aria-label={filtered ? '筛选对话，已选 ' + countFilters + ' 项' : '筛选对话'}
+            onClick={() => setRefine((v) => !v)}
+          >
+            <SlidersHorizontal />
+            {filtered && <span aria-hidden>{countFilters}</span>}
+          </Button>
+          <SegmentedControl
+            options={['列表', '卡片']}
+            value={layout}
+            onChange={(v) => {
+              setLayout(v)
+              reset(query)
+            }}
+            label="对话视图"
+          />
+        </div>
+      )}
+      {refine && !batch && (
+        <div className="ph-filters ph-refine">
+          <Filter
+            label="内容类型"
+            options={topicKinds}
+            value={kind}
+            onChange={(v) => {
+              setKind(v)
+              reset(query)
+            }}
+          />
+          <Filter
+            label="更新时间"
+            options={topicPeriods}
+            value={period}
+            onChange={(v) => {
+              setPeriod(v)
+              reset(query)
+            }}
+          />
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={!filtered}
+            onClick={() => {
+              setKind('any')
+              setPeriod('any')
+              reset(query)
+            }}
+          >
+            清除筛选
+          </Button>
         </div>
       )}
       <div className="ph-caption">
@@ -456,14 +714,12 @@ function SearchList({ chat, archive, close, update }) {
                 size="sm"
                 onClick={() =>
                   setAction({
+                    ...returnTo,
                     kind: archive ? 'search' : 'archive',
-                    query,
-                    project,
-                    sort,
                   })
                 }
               >
-                {archive ? '全部对话' : '仅归档'}
+                {archive ? (query.trim() ? '全部对话' : '最近对话') : '仅归档'}
               </Button>
             )}
             {(!empty || batch) && (
@@ -484,10 +740,43 @@ function SearchList({ chat, archive, close, update }) {
           </>
         )}
       </div>
-      {confirm ? (
+      {confirm === 'move' ? (
+        <form
+          className="ph-body"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (!movingIme.current) apply('move')
+          }}
+        >
+          <strong>调整 {selected.length} 条对话的项目</strong>
+          <ProjectField
+            items={store.list()}
+            project={targetProject}
+            setProject={setTargetProject}
+            composingTitle={movingIme}
+            busy={!!busy}
+            autoFocus
+          />
+          <footer className="ph-footer">
+            <Button type="button" variant="outline" onClick={() => setConfirm(false)}>
+              取消
+            </Button>
+            <Button
+              type="submit"
+              disabled={
+                !!busy ||
+                !selected.length ||
+                (!targetProject.trim() && !selected.some((item) => item.project))
+              }
+            >
+              {targetProject.trim() ? '移入项目' : '移出项目'}
+            </Button>
+          </footer>
+        </form>
+      ) : confirm ? (
         <div className="ph-body" role="alert">
-          <strong>永久删除已选的 {selected.length} 条对话？</strong>
-          <p>此操作无法撤销。不会删除已保存的模型或打印任务。</p>
+          <strong>删除本机已选的 {selected.length} 条对话？</strong>
+          <p>此操作无法撤销。账号副本、模型和打印任务都会保留。</p>
           <ul className="ph-selected">
             {selected.map((r) => (
               <li key={r.id}>{r.title}</li>
@@ -508,7 +797,7 @@ function SearchList({ chat, archive, close, update }) {
         </div>
       ) : (
         <>
-          {!archive && !batch && !query.trim() && project === undefined && (
+          {!archive && !batch && !query.trim() && project === undefined && !filtered && (
             <Button
               variant="ghost"
               className="ph-new"
@@ -531,6 +820,18 @@ function SearchList({ chat, archive, close, update }) {
                 </span>
                 <strong>{labels.emptyTitle}</strong>
                 <span>{labels.emptyHint}</span>
+              </div>
+            ) : cards ? (
+              <div className="ph-grid">
+                {results.map((item) => (
+                  <TopicCard
+                    key={item.id}
+                    {...{ item, query, batch, busy, open, toggle }}
+                    manage={() => manage(item)}
+                    current={chat.current === item.id}
+                    checked={selection.includes(item.id)}
+                  />
+                ))}
               </div>
             ) : (
               <GlideMenu className="ph-menu" highlightClassName="ph-highlight">
@@ -588,14 +889,7 @@ function SearchList({ chat, archive, close, update }) {
                         size="icon"
                         aria-label={'管理对话 ' + item.title}
                         disabled={!!busy}
-                        onClick={() =>
-                          setAction({
-                            id: item.id,
-                            title: item.title,
-                            kind: 'manage',
-                            returnTo: { ...returnTo, focusId: item.id },
-                          })
-                        }
+                        onClick={() => manage(item)}
                       >
                         <Ellipsis />
                       </Button>
@@ -609,6 +903,11 @@ function SearchList({ chat, archive, close, update }) {
             <footer className="ph-footer ph-batch">
               {!chat.mobile && !selected.length && <small>按住 Shift 点选可连续选择</small>}
               {!!activeCount && (
+                <Button variant="outline" disabled={!!busy} onClick={() => apply(pinAction)}>
+                  {pinAction === 'pin' ? '置顶' : '取消置顶'}
+                </Button>
+              )}
+              {!!activeCount && (
                 <Button variant="outline" disabled={!!busy} onClick={() => apply('archive')}>
                   归档 {activeCount} 条
                 </Button>
@@ -618,10 +917,23 @@ function SearchList({ chat, archive, close, update }) {
                   恢复 {archivedCount} 条
                 </Button>
               )}
+              {!!selected.length && (
+                <Button
+                  variant="outline"
+                  disabled={!!busy}
+                  onClick={() => {
+                    setTargetProject('')
+                    movingIme.current = false
+                    setConfirm('move')
+                  }}
+                >
+                  调整项目
+                </Button>
+              )}
               <Button
                 variant="destructive-outline"
                 disabled={!!busy || !selected.length}
-                onClick={() => setConfirm(true)}
+                onClick={() => setConfirm('delete')}
               >
                 删除所选
               </Button>
@@ -693,7 +1005,12 @@ function HistoryBody({ chat, close }) {
     <>
       <DialogTitle className="ph-title">
         {action.returnTo && (
-          <Button variant="ghost" size="icon" aria-label="返回搜索结果" onClick={back}>
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={kind === 'sync' ? '返回对话记录与隐私' : '返回搜索结果'}
+            onClick={back}
+          >
             <ArrowLeft />
           </Button>
         )}
@@ -703,6 +1020,7 @@ function HistoryBody({ chat, close }) {
       {(kind === 'search' || kind === 'archive') && (
         <SearchList {...{ chat, close, update }} archive={kind === 'archive'} />
       )}
+      {kind === 'sync' && <ConversationSync chat={chat} />}
       {kind === 'privacy' && (
         <div className="ph-body">
           <div className="ph-option">
@@ -726,6 +1044,15 @@ function HistoryBody({ chat, close }) {
             最多 32 条对话，每条保留最近 80 条消息和最多 8 个历史版本。空间不足时会优先移除旧版本。
           </p>
           <div className="ph-tools">
+            <Button
+              className="ph-line"
+              disabled={!chat.user?.historyId}
+              onClick={() => setAction({ kind: 'sync', returnTo: action })}
+            >
+              <Cloud />
+              跨设备同步 <small>按对话选择</small>
+              <ChevronRight />
+            </Button>
             <Button
               className="ph-line"
               disabled={!!busy || temporary}
@@ -767,44 +1094,7 @@ function HistoryBody({ chat, close }) {
             isChineseInput={composingTitle}
             busy={!!busy}
           />
-          <div className="ph-editor">
-            <label htmlFor="ph-project">项目</label>
-            <Input
-              id="ph-project"
-              nativeInput
-              value={project}
-              placeholder="输入项目名，留空取消分组"
-              maxLength={32}
-              disabled={!!busy}
-              autoComplete="off"
-              onChange={(e) => setProject(e.target.value)}
-              onCompositionStart={() => {
-                composingTitle.current = true
-              }}
-              onCompositionEnd={() => {
-                composingTitle.current = false
-              }}
-              onKeyDownCapture={(e) => {
-                if (composing(e)) e.stopPropagation()
-              }}
-            />
-            {!!projects(items).length && (
-              <div className="ph-tags">
-                {projects(items).map((name) => (
-                  <Button
-                    key={name}
-                    type="button"
-                    size="sm"
-                    variant={project === name ? 'default' : 'outline'}
-                    aria-pressed={project === name}
-                    onClick={() => setProject(name === project ? '' : name)}
-                  >
-                    <span>{name}</span>
-                  </Button>
-                ))}
-              </div>
-            )}
-          </div>
+          <ProjectField {...{ items, project, setProject, composingTitle, busy }} />
           {kind === 'manage' && (
             <div className="ph-tools">
               <Button
@@ -866,8 +1156,8 @@ function HistoryBody({ chat, close }) {
               ? store.persistent
                 ? '将清除本浏览器内你的全部对话，包括归档。'
                 : '将清除当前标签页内你的全部对话，包括归档。'
-              : '将永久删除「' + (row?.title || action.title || '此对话') + '」。'}
-            此操作无法撤销，已保存的模型和打印任务不会删除。
+              : '将从本机删除「' + (row?.title || action.title || '此对话') + '」。'}
+            此操作无法撤销。账号副本、模型和打印任务都会保留。
           </p>
           {buttons(kind === 'clear' ? '全部清空' : '删除')}
         </div>
@@ -882,6 +1172,7 @@ function HistoryBody({ chat, close }) {
 }
 
 export default function History({ chat }) {
+  useSyncChanges(chat)
   if (!chat.action) return null
   const close = () => chat.setAction(null)
   return (

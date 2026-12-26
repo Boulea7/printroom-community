@@ -1,3 +1,4 @@
+import { formatFileSize as bytes } from '../model-size.mjs'
 // SearchList and RecordsTable (Tag, sort controller) adapted from Beautiful UI.
 // See src/upstream/beautiful/raw/components/primitives and LICENSE.beautiful-ui.
 // ChatGPT Library interaction reference: select a file, preview, then start a new chat.
@@ -31,6 +32,10 @@ import {
   Upload,
   X,
 } from 'lucide-react'
+import EntityCard from '@lobehub/ui/es/EntityCard/index'
+import { localModels } from '../workshop/catalog.mjs'
+import { replaceModel } from '../submit-draft.mjs'
+import { Empty, EmptyHeader, EmptyDescription } from '../upstream/coss/ui/empty'
 import { EmptyState } from '../upstream/affect/empty-state'
 import { FileDropzone } from '../upstream/arc/file-dropzone'
 import { SegmentedControl } from './SegmentedControl'
@@ -58,10 +63,10 @@ import { Kbd } from '../upstream/coss/ui/kbd'
 import { Progress } from '../upstream/coss/ui/progress'
 import { ToggleGroup, ToggleGroupItem } from '../upstream/coss/ui/toggle-group'
 import ModelViewer from '../ModelViewer'
+import { libraryMatches } from '../room-search.mjs'
+import { ModelSourceDetails } from '../workshop/SourceDetails'
 import './ModelLibrary.css'
 
-const bytes = (n) =>
-  n < 1024 ? n + ' B' : n < 1024 ** 2 ? (n / 1024).toFixed(1) + ' KiB' : (n / 1024 ** 2).toFixed(1) + ' MiB'
 const time = new Intl.DateTimeFormat('zh-CN', {
   dateStyle: 'medium',
   timeStyle: 'short',
@@ -246,29 +251,7 @@ const ListRow = memo(function ListRow({ item, active, grid, onSelect }) {
 })
 
 function searchModels(items, query, sort) {
-  const terms = query
-    .normalize('NFKC')
-    .trim()
-    .toLowerCase()
-    .replace(/(\d)\s*[x×]\s*(?=\d)/g, '$1x')
-    .replace(/(\d)\s*mm(?=\s|$)/g, '$1')
-    .split(/\s+/)
-    .filter(Boolean)
-  const rows = items.filter((item) => {
-    const name = item.name.normalize('NFKC').toLowerCase()
-    const axes = item.dimensions.join('x')
-    return terms.every((term) =>
-      term.startsWith('#')
-        ? item.id.startsWith(term.slice(1))
-        : term.startsWith('type:')
-          ? item.format === term.slice(5)
-          : name.includes(term) ||
-            item.id.includes(term) ||
-            item.format === term ||
-            axes === term ||
-            item.dimensions.some((axis) => String(axis) === term),
-    )
-  })
+  const rows = libraryMatches(items, query)
   return rows.sort((a, b) => {
     const value =
       sort.key === 'name'
@@ -474,7 +457,8 @@ function DeletePrompt({ model, onClose, onRemove, pending, error }) {
           <AlertDialogDescription className="break-all">
             {model && (
               <>
-                <strong>{model.name}</strong> · #{model.id.slice(0, 8)} · {bytes(model.size)}
+                <strong>{model.name}</strong> · #{model.id.slice(0, 8)} · {model.dimensions.join(' × ')} mm ·{' '}
+                {bytes(model.size)}
                 <br />
               </>
             )}
@@ -599,6 +583,7 @@ async function importFiles(api, tasks, existing, signal, report) {
       report(task.key, {
         status: known.has(model.id) ? 'duplicate' : 'done',
         modelId: model.id,
+        dimensions: model.dimensions,
         file: null,
       })
       known.add(model.id)
@@ -660,6 +645,12 @@ function ImportReport({ entries, busy, retry, dismiss, preview }) {
               <p className="truncate" title={e.name}>
                 {e.name}
               </p>
+              {e.modelId && (
+                <p className="ml-detail">
+                  #{e.modelId.slice(0, 8)}
+                  {e.dimensions && ' · ' + e.dimensions.join(' × ') + ' mm'}
+                </p>
+              )}
               {e.problem && <p className="ml-error">{e.problem}</p>}
             </div>
             <ValuePill tone={e.status === 'failed' ? 'red' : e.status === 'done' ? 'green' : 'neutral'}>
@@ -680,7 +671,7 @@ function ImportReport({ entries, busy, retry, dismiss, preview }) {
               <Button
                 size="sm"
                 variant="ghost"
-                aria-label={'预览 ' + e.name}
+                aria-label={'预览 ' + e.name + '，编号 ' + e.modelId.slice(0, 8)}
                 onClick={() => preview(e.modelId)}
               >
                 预览
@@ -693,7 +684,7 @@ function ImportReport({ entries, busy, retry, dismiss, preview }) {
   )
 }
 
-export default function ModelLibrary({ data, notify, api, refresh, navigate, setInitial }) {
+export default function ModelLibrary({ data, notify, api, refresh, navigate, initial, setInitial }) {
   const compact = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot)
   const [id, select] = useState(null)
   const returnPosition = useRef(null)
@@ -749,10 +740,20 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
       returnPosition.current = null
     }
   }, [compact, model?.id])
+  function workshop(workshopModelId) {
+    const { settings, draft } = replaceModel(initial, null)
+    setInitial({
+      ...initial,
+      workshopModelId,
+      workshopDraft: initial?.libraryDraft ? { settings, draft } : undefined,
+    })
+    navigate('workshop')
+  }
   function ask(m) {
     setInitial({
-      model: m,
+      ...replaceModel(initial, m),
       chatDraft: {
+        provider: 'default',
         text: m ? '这个模型适合什么材料？需要哪些打印参数？' : '做一个 40×18×2 mm 的标签，孔径 4 mm',
       },
     })
@@ -765,6 +766,24 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
     if (scroll) onSelect(modelId)
     else select(getSnapshot() ? null : modelId)
   }
+
+  // The shell may still be fetching the library when a palette result opens.
+  // Do not substitute the first hit (or a different file with the same name).
+  const requestedId = initial?.libraryModelId
+  useEffect(() => {
+    if (!requestedId || (!usage && !models.length)) return
+    if (models.some((item) => item.id === requestedId)) {
+      setQuery('')
+      setFilter('全部')
+      onSelect(requestedId)
+    } else {
+      select(null)
+      notify('找不到该模型，可能已移除。请刷新模型库。', 'error')
+    }
+    setInitial((prev) =>
+      prev.libraryModelId === requestedId ? { ...prev, libraryModelId: undefined } : prev,
+    )
+  }, [requestedId, models, usage, setInitial, notify, onSelect])
 
   async function upload(files, retry) {
     if (!files?.length) return
@@ -811,6 +830,9 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
         body: { confirmId: m.id },
       })
       select(null)
+      setInitial((prev) =>
+        prev?.model?.id === m.id ? { ...replaceModel(prev, null), libraryDraft: prev.libraryDraft } : prev,
+      )
       setEntries((old) => old.filter((e) => e.modelId !== m.id))
       setAsking(null)
       notify(result.cleanupPending ? '已移出模型库，原文件待服务器清理' : '已删除模型')
@@ -894,10 +916,10 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
     >
       <header className="ml-intro" hidden={compact && !!model}>
         <div>
-          <h1>我的模型</h1>
+          <h1>模型库</h1>
           <p className="ml-private">
             <LockKeyhole size={14} />
-            仅你和管理员可查看原件，公开排队也不会公开文件。
+            仅你和机主可查看原件。加入队列后，文件仍然保密。
           </p>
         </div>
         <div className="ml-actions">
@@ -933,7 +955,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
               aria-label="创意工坊"
               title="创意工坊"
               disabled={!!busy}
-              onClick={() => navigate('workshop')}
+              onClick={() => workshop()}
             >
               <span>创意工坊</span>
             </LobeButton>
@@ -949,6 +971,14 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
           </LobeButton>
         </div>
       </header>
+      {initial?.libraryDraft && !(compact && model) && (
+        <div className="ml-resume">
+          <Button variant="outline" size="sm" disabled={!!busy} onClick={() => navigate('submit')}>
+            <ChevronLeft /> 返回打印草稿
+          </Button>
+          <span>更换文件只保留选材、可见范围和交付方式。</span>
+        </div>
+      )}
       <ImportReport
         entries={entries}
         busy={busy}
@@ -964,19 +994,43 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
           <LoadingState label="正在读取模型库" />
         </div>
       ) : !models.length ? (
-        <div className="ml-center">
-          <h2>{busy === 'upload' ? '导入模型' : '还没有模型'}</h2>
+        <Empty className="ml-center ml-onboard">
+          <EmptyHeader>
+            <h2>{busy === 'upload' ? '正在导入模型' : '添加第一个模型'}</h2>
+            <EmptyDescription>先预览尺寸和外形，再决定是否打印。</EmptyDescription>
+          </EmptyHeader>
           {dropzone}
-          <div className="ml-start">
-            <LobeButton icon={Shapes} disabled={!!busy} onClick={() => navigate('workshop')}>
-              逛创意工坊
-            </LobeButton>
-            <LobeButton icon={MessagesSquare} disabled={!!busy} onClick={() => ask()}>
-              从对话开始
-            </LobeButton>
+          <div className="ml-examples">
+            <div className="ml-examples-heading">
+              <h3>从工坊选一个试试</h3>
+              <LobeButton size="small" variant="ghost" disabled={!!busy} onClick={() => workshop()}>
+                创意工坊 <ChevronRight size={14} />
+              </LobeButton>
+            </div>
+            <div className="ml-gallery" inert={!!busy}>
+              {localModels.slice(0, 3).map((item) => (
+                <EntityCard
+                  key={item.id}
+                  layout="vertical"
+                  image={item.image}
+                  imageAlt=""
+                  title={item.title}
+                  className="ml-sample"
+                  classNames={{
+                    image: 'ml-sample-image',
+                    body: 'ml-sample-body',
+                    title: 'ml-sample-title',
+                  }}
+                  onClick={() => workshop(item.id)}
+                />
+              ))}
+            </div>
           </div>
+          <LobeButton icon={MessagesSquare} disabled={!!busy} onClick={() => ask()}>
+            从对话开始
+          </LobeButton>
           <Usage usage={usage} />
-        </div>
+        </Empty>
       ) : (
         <div className="ml-content">
           <div ref={library} className="min-w-0" hidden={compact && !!model}>
@@ -1079,6 +1133,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                     <dd>{bytes(model.size)}</dd>
                   </div>
                 </dl>
+                <ModelSourceDetails key={model.id} source={model.source} />
                 <div className="ml-actions">
                   <LobeButton
                     size="large"
@@ -1086,7 +1141,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                     icon={Printer}
                     disabled={busy === 'upload'}
                     onClick={() => {
-                      setInitial({ model })
+                      setInitial(replaceModel(initial, model))
                       navigate('submit')
                     }}
                   >
@@ -1125,9 +1180,11 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, set
                   )}
                 </div>
                 <p className="ml-note">
-                  {compact && '原件仅你和管理员可见。'}
+                  {compact && '原件仅你和机主可见。'}
                   {model.referenced && '任务已引用，原件需保留。'}
-                  设置打印后仍需确认提交。
+                  {initial?.model && initial.model.id !== model.id
+                    ? '换成这个模型会重置打印参数、名称和备注，保留选材、可见范围和交付方式。'
+                    : '设置打印后仍需确认提交。'}
                 </p>
               </>
             ) : (

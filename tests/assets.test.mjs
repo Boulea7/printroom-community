@@ -6,6 +6,15 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Fastify from 'fastify'
 import register from '../server/assets.mjs'
+import { stockOf } from '../src/material-stock.mjs'
+import {
+  matchesFacets,
+  matchesRoll,
+  matchesStock,
+  parseRollMinimum,
+  rollLimitReason,
+  stockTotals,
+} from '../src/material-filter.mjs'
 
 const sample = {
   brand: '拓竹',
@@ -88,6 +97,18 @@ test('read-only inventory projection de-duplicates, accounts for use, denies uns
   assert.equal(materials.length, 2)
   assert.equal(materials[0].grams, 1912.68)
   assert.equal(materials[0].verified, false)
+  assert.deepEqual(stockOf(materials[0]), {
+    verifiedG: 958,
+    pendingG: 954.68,
+    verifiedRolls: 1,
+    maxVerifiedRollG: 958,
+  })
+  assert.deepEqual(stockOf(materials[1]), {
+    verifiedG: 0,
+    pendingG: 1000,
+    verifiedRolls: 0,
+    maxVerifiedRollG: 0,
+  })
   assert.equal(materials[0].pack, '混合包装')
   assert.equal(materials[0].rolls, 2)
   assert.deepEqual(tools, [{ name: '纹理 PEI 打印板', count: 1, verified: false, category: '打印板' }])
@@ -98,6 +119,12 @@ test('read-only inventory projection de-duplicates, accounts for use, denies uns
   const current = ctx.assets().materials.find((m) => m.id === materials[0].id)
   assert.equal(current.grams, 958)
   assert.equal(current.verified, true)
+  assert.deepEqual(stockOf(current), {
+    verifiedG: 958,
+    pendingG: 0,
+    verifiedRolls: 1,
+    maxVerifiedRollG: 958,
+  })
   assert.equal(current.rolls, 1)
   data.prints[0].lines[0].grams = 1001
   set(data)
@@ -217,6 +244,8 @@ test('standalone inventory supports first job, optimistic edits, deactivation, r
   await save('material', { ...material, grams: -500 }, 400)
   await save('material', { ...material, rolls: 0 }, 400)
   const first = (await save('material', material)).materials[0]
+  assert.equal((await request('assets')).json().materials[0].pendingG, 970.5)
+  assert.equal('verifiedG' in first, false)
   await save('material', material, 409)
   const firstTool = (await save('tool', tool)).tools[0]
   await save('tool', { ...firstTool, active: false })
@@ -275,7 +304,15 @@ test('standalone inventory supports first job, optimistic edits, deactivation, r
   cookie = 'printroom=' + reg.cookies[0].value
   await request('jobs', { ...job, title: 'not available' }, 409)
   cookie = owner
-  await save('material', { ...inactive, active: true })
+  const multi = (await save('material', { ...inactive, active: true, rolls: 2, verified: true })).materials[0]
+  const combined = (await request('assets')).json().materials[0]
+  assert.equal(combined.verifiedG, 830.75)
+  assert.equal(combined.pendingG, 0)
+  assert.equal(combined.verifiedRolls, 2)
+  assert.equal(combined.maxVerifiedRollG, null)
+  assert.equal(matchesRoll(combined, 600), false)
+  await save('material', { ...multi, rolls: 1 })
+  assert.equal((await request('assets')).json().materials[0].maxVerifiedRollG, 830.75)
   assert.equal((await request('assets')).json().materials[0].id, first.id)
 })
 
@@ -359,4 +396,250 @@ test('material templates are opt-in and their series and diameters can be entere
     assert.equal(saved.statusCode, 200, f.material)
   }
   assert.equal(ctx.assets().materials.length, filaments.length)
+})
+
+test('mixed verification keeps a single-roll limit apart from the total and pending stock', async (t) => {
+  const { ctx, app, set } = await fixture(t)
+  const data = source()
+  data.rolls = [
+    { ...sample, id: 'private-A', verified: true },
+    { ...sample, id: 'private-B', verified: true, pack: '补充装' },
+    { ...sample, id: 'private-C' },
+    { ...sample, id: 'private-D', verified: true, shared: false },
+    { ...sample, id: 'private-E', verified: true },
+  ]
+  data.prints = [
+    {
+      lines: [
+        { rollId: 'private-A', grams: 800 },
+        { rollId: 'private-B', grams: 820.11 },
+        { rollId: 'private-E', grams: 1000 },
+      ],
+    },
+  ]
+  data.adjustments = [{ rollId: 'private-B', delta: 0.11 }]
+  set(data)
+  const res = await app.inject({ url: '/api/assets', headers: { role: 'member' } })
+  assert.equal(res.statusCode, 200)
+  assert.doesNotMatch(res.body, /private|8777|location|orderId|rollId|adjustments|note|reason|price|netG/)
+  const [m] = res.json().materials
+  assert.equal(m.rolls, 3)
+  assert.equal(m.grams, 1380)
+  assert.equal(m.verified, false)
+  assert.equal(m.verifiedG, 380)
+  assert.equal(m.pendingG, 1000)
+  assert.equal(m.verifiedRolls, 2)
+  assert.equal(m.maxVerifiedRollG, 200)
+  assert.equal(matchesRoll(m, 350), false)
+  assert.match(rollLimitReason([m], 350), /200 g，还差 150 g.*分盘或续料/)
+  assert.match(rollLimitReason([m], 400), /待验收卷/)
+  assert.match(rollLimitReason([m], 1400), /账面合计都不足/)
+  assert.match(rollLimitReason([{ ...m, maxVerifiedRollG: null }], 350), /缺少单卷余量/)
+  assert.match(rollLimitReason([{ ...m, available: false }], 350), /没有适配当前机型/)
+  assert.equal(matchesRoll(m, 200), true)
+  assert.equal(matchesRoll(m, 200.01), false)
+  assert.equal(matchesRoll({ ...m, available: false }, 200), false)
+  assert.equal(matchesFacets(m, { verification: ['有已验收卷'] }), true)
+  assert.equal(matchesFacets(m, { verification: ['含待验收卷'], pack: ['混合包装'] }), true)
+  assert.equal(matchesFacets(m, { diameter: ['2.85 mm'] }), false)
+  data.rolls.reverse()
+  set(data)
+  assert.deepEqual(ctx.assets().materials, [m])
+  data.rolls.find((r) => r.id === 'private-C').verified = true
+  set(data)
+  const all = ctx.assets().materials[0]
+  assert.equal(all.id, m.id)
+  assert.equal(all.verifiedG, 1380)
+  assert.equal(all.pendingG, 0)
+  assert.equal(all.maxVerifiedRollG, 1000)
+  assert.equal(matchesFacets(all, { verification: ['含待验收卷'] }), false)
+})
+
+test('a slot estimate is telemetry for one matched slot, never a ledger adjustment', async (t) => {
+  const { ctx, printer, save } = await fixture(t)
+  const [basic, tpu] = ctx.assets().materials
+  const one = { slot: 1, materialId: basic.id }
+  const soft = { slot: 8, materialId: tpu.id }
+  assert.equal((await save([one])).statusCode, 200)
+  printer.connected = true
+  printer.slots = [
+    { ...one, grams: 0 },
+    { ...soft, grams: 90.36 },
+    { slot: 2, grams: 123 },
+  ]
+  const live = ctx.assets()
+  assert.deepEqual(live.liveSlots, [
+    { ...one, reportedG: 0 },
+    { slot: 2, materialId: null },
+    { ...soft, reportedG: 90.36 },
+  ])
+  assert.equal(live.materials[0].grams, basic.grams)
+  assert.equal(live.materials[1].verifiedG, 0)
+  assert.deepEqual(live.materials[1].loaded, [8])
+  printer.slots = [one, { ...one, grams: 123 }, { ...soft, grams: -20 }]
+  assert.deepEqual(ctx.assets().liveSlots, [{ slot: 1, materialId: null }, soft])
+  printer.connected = false
+  const offline = ctx.assets()
+  assert.deepEqual(offline.liveSlots, [])
+  assert.deepEqual(offline.manualSlots, [one])
+  assert.deepEqual(offline.materials, [basic, tpu])
+})
+
+test('invalid share flags never expose private stock or tools', async (t) => {
+  const { ctx, set } = await fixture(t)
+  for (const group of ['rolls', 'assets']) {
+    const data = source()
+    data[group][0].shared = 'false'
+    set(data)
+    assert.equal(ctx.assets().connected, false)
+    assert.deepEqual(ctx.assets().materials, [])
+    assert.deepEqual(ctx.assets().tools, [])
+  }
+})
+
+test('stock search handles spoken material names, palette aliases, exclusions and invalid thresholds', () => {
+  const magenta = { ...sample, material: 'PLA Palette', color: '品红' }
+  const cyan = { ...magenta, color: '青' }
+  const tpu = { ...sample, material: 'TPU 75A', diameter: 2.85 }
+  for (const term of ['非 P L A', 'non-PLA', '排除 PLA', '不含ＰＬＡ']) {
+    assert.equal(matchesStock(magenta, term), false)
+    assert.equal(matchesStock(tpu, term), true)
+  }
+  for (const term of ['粉色', '调色盘 品红', 'CMYKW magenta', 'P L A　粉'])
+    assert.ok(matchesStock(magenta, term))
+  for (const term of ['蓝色', '调色盘 青', 'cyan']) assert.ok(matchesStock(cyan, term))
+  assert.equal(matchesStock(sample, 'private alias'), false)
+  assert.equal(matchesStock(tpu, '软料 2.85mm'), true)
+  assert.equal(matchesStock(sample, '粉色'), false)
+  assert.equal(parseRollMinimum(''), 0)
+  assert.equal(parseRollMinimum('３５０．５'), 350.5)
+  for (const invalid of ['0', '-1', '100.001', '1e2', 'abc', '300 kg', 'Infinity']) {
+    assert.equal(parseRollMinimum(invalid), null)
+    assert.equal(
+      matchesRoll({ available: true, verified: true, rolls: 1, grams: 500 }, parseRollMinimum(invalid)),
+      false,
+    )
+  }
+  assert.deepEqual(
+    stockTotals([
+      { verified: true, grams: 0.1 },
+      { verified: true, grams: 0.2 },
+      { verified: false, grams: 0.1 },
+    ]),
+    { grams: 0.4, verifiedG: 0.3, pendingG: 0.1 },
+  )
+  assert.equal(stockOf({ verified: true, rolls: 2, grams: 1000 }).maxVerifiedRollG, null)
+  assert.equal(stockOf({ verified: false, rolls: 1, grams: 1000 }).maxVerifiedRollG, 0)
+})
+
+test('H3C recognizes common TPU label variants only on the matching diameter', async (t) => {
+  const { ctx, set, save } = await fixture(t)
+  const data = source()
+  for (const material of ['TPU75A', 'TPU-75A', '拓竹 TPU 75A', 'tpu 75A', 'NOTTPU', 'TPUish', 'PLA']) {
+    data.rolls[2].material = material
+    set(data)
+    const item = ctx.assets().materials.find((m) => m.diameter === 2.85)
+    const accepted = !['NOTTPU', 'TPUish', 'PLA'].includes(material)
+    assert.equal(item.available, accepted, material)
+    assert.equal((await save([{ slot: 8, materialId: item.id }])).statusCode, accepted ? 200 : 400)
+    assert.equal((await save([{ slot: 1, materialId: item.id }])).statusCode, 400)
+  }
+})
+
+test('PLA Glow preset distinguishes recommended nozzle sizes from unavailable equipment', async () => {
+  const { filaments } = await import('../src/filaments.mjs')
+  const glow = filaments.find((f) => f.id === 'pla-glow')
+  assert.match(glow.compatibility, /勿用 0\.2 mm/)
+  assert.match(glow.risk, /不适用 AMS Lite/)
+  assert.equal(glow.source, 'https://bambulab.cn/zh-cn/filament-guide')
+})
+
+test('standalone restocking preserves existing receipts and validates partial and explicit roll weights', async (t) => {
+  const { addPendingStock, receiptMode, setReceipt } = await import('../src/material-receipt.mjs')
+  const db = new DatabaseSync(':memory:')
+  const app = Fastify()
+  t.after(async () => {
+    await app.close()
+    db.close()
+  })
+  const ctx = { db, config: { inventoryFile: '' } }
+  app.addHook('preHandler', async (req) => {
+    req.user = { role: req.headers.role }
+  })
+  await register(app, ctx)
+  async function save(item, status = 200) {
+    const response = await app.inject({
+      url: '/api/admin/inventory',
+      method: 'POST',
+      headers: { role: 'admin' },
+      payload: { kind: 'material', item },
+    })
+    assert.equal(response.statusCode, status, response.body)
+    return response.json().materials?.[0]
+  }
+  async function read() {
+    const response = await app.inject({ url: '/api/assets', headers: { role: 'member' } })
+    return response.json().materials[0]
+  }
+  const before = await save({
+    brand: 'Test',
+    material: 'PLA',
+    color: '白',
+    diameter: 1.75,
+    hex: '#FFFFFF',
+    pack: '带盘',
+    rolls: 1,
+    grams: 210.65,
+    verified: true,
+  })
+  const mixed = addPendingStock(before, 3, 2210.65)
+  assert.equal(receiptMode(mixed), 'partial')
+  assert.equal(mixed.verifiedG, 210.65)
+  assert.equal(mixed.verifiedRolls, 1)
+
+  for (const invalid of [
+    { verified: true },
+    { verifiedG: undefined },
+    { verifiedRolls: undefined },
+    { verifiedRolls: 3 },
+    { verifiedG: 2210.65 },
+    { verifiedG: 2210.64 },
+    { verifiedG: 181.425 },
+    { maxVerifiedRollG: 0 },
+    { maxVerifiedRollG: 200 },
+    { verifiedRolls: 2, verifiedG: 480, maxVerifiedRollG: 230 },
+    { verifiedRolls: 2, verifiedG: 480, maxVerifiedRollG: 480 },
+    { verifiedRolls: 2, verifiedG: 0.01 },
+    { pendingG: 666 },
+  ])
+    await save({ ...mixed, ...invalid }, 400)
+  assert.equal((await read()).verifiedG, 210.65)
+  const stored = await save(mixed)
+  assert.deepEqual(stockOf(await read()), {
+    verifiedRolls: 1,
+    verifiedG: 210.65,
+    pendingG: 2000,
+    maxVerifiedRollG: 210.65,
+  })
+  const checked = await save({ ...stored, verifiedRolls: 2, verifiedG: 1210.65, maxVerifiedRollG: 1000 })
+  const refill = await save(addPendingStock(checked, 4, 3210.65))
+  assert.deepEqual(stockOf(await read()), {
+    verifiedRolls: 2,
+    verifiedG: 1210.65,
+    pendingG: 2000,
+    maxVerifiedRollG: 1000,
+  })
+  const full = setReceipt(refill, 'all')
+  assert.equal(receiptMode(full), 'all')
+  assert.equal('verifiedG' in full, false)
+  assert.equal('maxVerifiedRollG' in full, false)
+  const fullSaved = await save(full)
+  assert.equal((await read()).maxVerifiedRollG, null)
+  assert.equal((await read()).verifiedG, 3210.65)
+  const pending = setReceipt(fullSaved, 'pending')
+  await save({ ...pending, maxVerifiedRollG: 300 }, 400)
+  assert.equal(receiptMode(addPendingStock(pending, 5, 4210.65)), 'pending')
+  await save(pending)
+  assert.equal((await read()).verifiedRolls, 0)
+  assert.equal((await read()).maxVerifiedRollG, 0)
 })

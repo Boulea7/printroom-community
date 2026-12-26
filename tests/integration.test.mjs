@@ -4,6 +4,8 @@ import { randomUUID } from 'node:crypto'
 import { mkdtemp, writeFile, mkdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { gunzipSync, brotliDecompressSync } from 'node:zlib'
+import { compressAssets } from '../scripts/compress-assets.mjs'
 import { buildApp } from '../server/app.mjs'
 import { filaments, filamentTiers } from '../src/filaments.mjs'
 
@@ -88,12 +90,51 @@ async function setup(t, google = false, catalog = null) {
   return {
     request,
     admin,
+    distDir,
     restart: async () => {
       await app.close()
       app = await buildApp(options)
     },
   }
 }
+
+test('static JS and geometry accept Brotli, gzip and uncompressed requests independently of account data', async (t) => {
+  const { request, distDir } = await setup(t)
+  const bytes = Buffer.from('export const name = "Printroom";\n'.repeat(512))
+  await mkdir(join(distDir, 'assets'))
+  await writeFile(join(distDir, 'assets/demo-hash.js'), bytes)
+  await writeFile(join(distDir, 'device.glb'), bytes)
+  const sizes = compressAssets(distDir)
+  assert.equal(sizes.files, 2)
+  assert.ok(sizes.br < sizes.identity && sizes.gzip < sizes.identity)
+  for (const [accept, encoding, decode] of [
+    ['br', 'br', brotliDecompressSync],
+    ['gzip', 'gzip', gunzipSync],
+    ['br;q=0, gzip;q=1', 'gzip', gunzipSync],
+    ['identity', undefined, (x) => x],
+    ['gzip;q=0, br;q=0', undefined, (x) => x],
+  ]) {
+    for (const name of ['/assets/demo-hash.js', '/device.glb']) {
+      const result = await request(name, undefined, null, { 'accept-encoding': accept })
+      assert.equal(result.headers['content-encoding'], encoding)
+      assert.match(result.headers.vary, /accept-encoding/i)
+      assert.equal(+result.headers['content-length'], result.rawPayload.length)
+      assert.deepEqual(decode(result.rawPayload), bytes)
+      if (name.endsWith('.js')) {
+        assert.match(result.headers['content-type'], /javascript/)
+        assert.match(result.headers['cache-control'], /immutable/)
+      } else assert.equal(result.headers['cache-control'], 'no-cache')
+    }
+  }
+  assert.equal(
+    (await request('/', undefined, null, { 'accept-encoding': 'gzip' })).headers['content-encoding'],
+    undefined,
+  )
+  assert.equal(
+    (await request('/api/catalog', undefined, null, { 'accept-encoding': 'br' })).headers['content-encoding'],
+    undefined,
+  )
+})
 
 function session(response) {
   const cookie = response.cookies.find((c) => c.name === 'printroom')

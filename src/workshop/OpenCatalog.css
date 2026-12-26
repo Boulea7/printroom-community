@@ -1,0 +1,103 @@
+.ws .ws-hero.museum-hero {
+  background: linear-gradient(105deg, #eff4f9, #dbe5ed);
+}
+[data-theme='dark'] .ws .ws-hero.museum-hero {
+  background: linear-gradient(105deg, #20232a, #1d3243);
+}
+.museum-hero > img {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 50%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(4px 12px 10px var(--ws-cast));
+}
+.museum-hero .ws-feature {
+  width: 55%;
+  padding-right: 5%;
+}
+.ws .museum-hero .ws-feature p {
+  display: block;
+  overflow: visible;
+}
+.museum-status button {
+  margin-inline-start: auto;
+}
+.museum-more {
+  justify-self: center;
+}
+.museum-credit,
+.museum-credit a,
+.museum-detail a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.museum-credit a {
+  margin-right: 8px;
+  color: var(--text);
+}
+.museum-credit a:hover {
+  text-decoration: underline;
+}
+.ws .ws-market.museum-grid .ws-card .ws-body {
+  padding: 0;
+}
+.ws-popup.museum-detail.ws-link .ws-info {
+  padding: 0;
+}
+.museum-detail .ws-eyebrow {
+  padding-right: 30px;
+}
+.museum-detail small,
+.museum-detail [data-slot='dialog-description'] {
+  overflow-wrap: anywhere;
+}
+.museum-parts {
+  display: grid;
+  max-height: 38dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.museum-parts button {
+  padding: 12px 10px;
+  cursor: pointer;
+  text-align: start;
+  border-block-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  outline-offset: -3px;
+}
+.museum-parts button:hover {
+  background: var(--soft);
+}
+.museum-parts small {
+  display: block;
+  font-size: 12px;
+}
+.museum-parts button:disabled {
+  cursor: progress;
+}
+@container workshop (max-width: 520px) {
+  .museum-hero .ws-feature {
+    width: 100%;
+    padding: 20px;
+  }
+  .museum-hero > img {
+    top: 5px;
+    right: 4px;
+    width: 32%;
+    height: 80px;
+  }
+  .museum-hero .ws-feature .ws-eyebrow {
+    max-width: 68%;
+    font-size: 11px;
+  }
+  .museum-hero .ws-feature p {
+    font-size: 13px;
+    margin-top: 5px;
+  }
+  .museum-status button {
+    margin-inline-start: 0;
+  }
+}

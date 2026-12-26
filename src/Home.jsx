@@ -2,10 +2,13 @@
 /*! Beautiful UI · MIT © 2026 Shane Levine. Source adaptations below, see
  * src/upstream/beautiful/{LICENSE,manifest.json,raw/components/primitives}. */
 import { Accordion as BaseUIAccordion } from '@base-ui/react/accordion'
-import ChatInputAreaInner from '@lobehub/ui/es/chat/ChatInputArea/components/ChatInputAreaInner'
-import ChatInputActionBar from '@lobehub/ui/es/chat/ChatInputArea/components/ChatInputActionBar'
 import LobeButton from '@lobehub/ui/es/Button/Button'
-import Block from '@lobehub/ui/es/Block/Block'
+import Grid from '@lobehub/ui/es/Grid/Grid'
+import Reel from './Reel'
+import { stockOf } from './material-stock.mjs'
+import { stockSummary } from './room-search.mjs'
+import { replaceModel } from './submit-draft.mjs'
+import { validateFile } from './workshop/import.mjs'
 import { Flexbox } from '@lobehub/ui/es/Flex/index'
 import EntityCard from '@lobehub/ui/es/EntityCard/EntityCard'
 import FollowUp from '@lobehub/ui/es/FollowUp/FollowUp'
@@ -21,34 +24,18 @@ import {
   ChevronDown,
   Clock3,
   CloudOff,
-  FileBox,
   FolderOpen,
   Layers3,
   LockKeyhole,
-  Compass,
-  Send,
-  ListOrdered,
-  Spool,
-  Plus,
   Tag,
   Upload,
-  X,
 } from 'lucide-react'
-import { ChatComposer } from './upstream/beautiful/Chat'
-import { StreamText } from './upstream/beautiful/raw/components/atoms/StreamText'
-import { AssistantAvatar } from './chat/AssistantAvatar'
 import { SegmentedControl } from './upstream/affect/segmented-control'
 import { StatusDot } from './upstream/arc/status-dot'
 import { AnimatedCounter } from './upstream/arc/animated-counter'
 import { Button } from './upstream/coss/ui/button'
-import {
-  Menu,
-  MenuTrigger,
-  MenuPopup,
-  MenuRadioGroup,
-  MenuRadioItem,
-  MenuItem,
-} from './upstream/coss/ui/menu'
+import { Group } from './upstream/coss/ui/group'
+import { Menu, MenuTrigger, MenuPopup, MenuItem } from './upstream/coss/ui/menu'
 import { Badge } from './upstream/coss/ui/badge'
 import { Card } from './upstream/coss/ui/card'
 import { Progress } from './upstream/coss/ui/progress'
@@ -81,10 +68,6 @@ const formatTime = (minutes) => {
   return n < 60 ? n + ' 分钟' : Math.floor(n / 60) + ' 小时' + (n % 60 ? ' ' + (n % 60) + ' 分钟' : '')
 }
 const fullName = (m) => m.material + ' · ' + m.color + (m.color.length === 1 ? '色' : '')
-const quantity = (m) =>
-  (m.verified ? '' : '约 ') +
-  (m.grams >= 1000 && m.grams % 10 === 0 ? m.grams / 1000 + ' kg' : m.grams + ' g')
-
 function deviceProfile(catalog, printer) {
   if (catalog?.active) return catalog.active
   if (!printer.model) return h3c
@@ -99,181 +82,39 @@ function deviceProfile(catalog, printer) {
   )
 }
 
-// Beautiful UI StreamText animates the fixed page title only. Keep the full
-// accessible heading in flow for stable measurements and a single announcement.
-const title = '今天想打印什么？'
-let introduced = false
-function Welcome() {
-  const [animate, setAnimate] = useState(
-    () =>
-      !introduced &&
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches,
-  )
-  useEffect(() => {
-    introduced = true
-  }, [])
+// Lobe UI Grid + Button. Open one specific local model or the full catalogue.
+function WorkshopStrip({ navigate, setInitial }) {
   return (
-    <h1 id="ph-question">
-      <span className={animate ? 'opacity-0' : undefined}>{title}</span>
-      {animate && (
-        <span aria-hidden="true" className="absolute inset-0 pointer-events-none">
-          <StreamText
-            text={title}
-            charsPerTick={1}
-            tickMs={34}
-            blurTail={2}
-            caret={false}
-            onDone={() => setAnimate(false)}
-          />
-        </span>
-      )}
-    </h1>
-  )
-}
-
-function fileIssue(file) {
-  return !/\.(stl|obj|3mf)$/i.test(file.name) || !file.size || file.size > 80 * 1024 * 1024
-    ? '请选择不超过 80 MiB 的 STL、OBJ 或 3MF 文件。'
-    : ''
-}
-
-const sources = { local: '本地规则', codex: 'Codex', claude: 'Claude' }
-function useAssistant(api, user) {
-  const preferenceKey = user?.historyId ? 'printroom:local-only:' + user.historyId : null
-  const [access, setAccess] = useState(null)
-  const [choice, setChoice] = useState(null)
-  const [attempt, retry] = useState(0)
-  const apiRef = useRef(api)
-  apiRef.current = api
-  useEffect(() => {
-    const controller = new AbortController()
-    async function load() {
-      try {
-        const result = await apiRef.current('/api/chat', {
-          signal: controller.signal,
-        })
-        if (controller.signal.aborted) return
-        const providers = result.providers.filter((id) => Object.hasOwn(sources, id))
-        if (!providers.length) throw Error('暂无可用助手')
-        let preferred = result.defaultProvider
-        try {
-          if (preferenceKey && sessionStorage.getItem(preferenceKey) === '1') preferred = 'local'
-        } catch {}
-        setAccess({
-          providers,
-          codexMode: result.codexMode,
-          preferred: providers.includes(preferred) ? preferred : 'local',
-        })
-      } catch {
-        if (!controller.signal.aborted) setAccess({ providers: [], error: true })
-      }
-    }
-    load()
-    return () => controller.abort()
-  }, [attempt, preferenceKey])
-  function choose(id) {
-    if (!access?.providers.includes(id)) return
-    setChoice(id)
-    if (preferenceKey) {
-      try {
-        if (id === 'local') sessionStorage.setItem(preferenceKey, '1')
-        else sessionStorage.removeItem(preferenceKey)
-      } catch {}
-    }
-  }
-  return {
-    provider: choice ?? access?.preferred ?? 'default',
-    access,
-    choose,
-    reconnect() {
-      setAccess(null)
-      retry((n) => n + 1)
-    },
-  }
-}
-
-function ProviderMenu({ assistant }) {
-  const { access, provider, choose, reconnect } = assistant
-  const label =
-    provider === 'codex' && access?.codexMode === 'cli'
-      ? '本机 Codex'
-      : (sources[provider] ?? (access?.error ? '重新连接' : '打印助手'))
-  const [shown, setShown] = useState(false)
-  return (
-    <Menu open={shown} onOpenChange={setShown}>
-      <MenuTrigger
-        render={<Button variant="ghost" className="ph-assistant" aria-label={'选择助手 · ' + label} />}
-      >
-        <AssistantAvatar provider={provider} size={30} />
-        <span>{label}</span>
-        <ChevronDown size={14} />
-      </MenuTrigger>
-      <MenuPopup align="start" className="bui-theme ph-provider-menu">
-        {access?.error ? (
-          <MenuItem onClick={reconnect}>重新连接助手</MenuItem>
-        ) : !access ? (
-          <p role="status">正在读取助手…</p>
-        ) : (
-          <MenuRadioGroup
-            value={provider}
-            aria-label="可用助手"
-            onValueChange={(id) => {
-              choose(id)
-              setShown(false)
-            }}
-          >
-            {access.providers.map((id) => (
-              <MenuRadioItem key={id} value={id} label={sources[id]}>
-                <span className="ph-provider-choice">
-                  <AssistantAvatar provider={id} size={24} />
-                  {sources[id]}
-                  {id === 'codex' && <small>{access.codexMode === 'cli' ? '本机 CLI' : 'OpenAI API'}</small>}
-                </span>
-              </MenuRadioItem>
-            ))}
-          </MenuRadioGroup>
-        )}
-        <p>在对话页确认后发送</p>
-      </MenuPopup>
-    </Menu>
-  )
-}
-
-// The ready-to-print models here are local. MakerWorld links are handled inside Workshop.
-function WorkshopStrip({ navigate, setInitial, disabled }) {
-  return (
-    <Block className="ph-discover" variant="outlined">
-      <LobeButton variant="ghost" disabled={disabled} onClick={() => navigate('workshop')}>
-        <Compass size={18} />
-        创意工坊
-        <ArrowUpRight size={15} />
-      </LobeButton>
-      <span className="ph-hint">挑选现成模型，或逛逛 MakerWorld</span>
-      <Flexbox horizontal gap={6} className="ph-models">
+    <section className="ph-discover" aria-label="工坊精选">
+      <div className="ph-rowhead">
+        <h2>工坊精选</h2>
+        <Button size="sm" variant="ghost" onClick={() => navigate('workshop')}>
+          全部模型 <ArrowUpRight />
+        </Button>
+      </div>
+      <Grid rows={2} maxItemWidth={100} gap={12} className="ph-models">
         {localModels.slice(0, 4).map(({ id, image, title, dimensions }) => (
           <LobeButton
             key={id}
             variant="ghost"
-            disabled={disabled}
             className="ph-sample"
             aria-label={'预览工坊模型 · ' + title}
-            title={title + ' · ' + dimensions.join(' × ') + ' mm'}
+            title={title + ' · ' + dimensions.map(Math.round).join(' × ') + ' mm'}
             onClick={() => {
               setInitial((prev) => ({ ...prev, workshopModelId: id }))
               navigate('workshop')
             }}
           >
-            <img src={image} alt="" width={72} height={54} />
+            <img src={image} alt="" width={144} height={108} />
+            <span>{title}</span>
           </LobeButton>
         ))}
-      </Flexbox>
-    </Block>
+      </Grid>
+    </section>
   )
 }
 
-function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
-  const hasDraft = Boolean(initial?.model || initial?.draft || initial?.settings)
+function Actions({ openChat, navigate, api, initial, setInitial }) {
   const [uploading, setUploading] = useState(false)
   const [uploadError, setUploadError] = useState('')
   const uploadControl = useRef(null)
@@ -281,22 +122,21 @@ function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
   useEffect(() => () => uploadControl.current?.abort(), [])
   async function uploadModel(modelFile) {
     if (!modelFile || uploadControl.current) return
-    const problem = fileIssue(modelFile)
-    setUploadError(problem)
-    if (problem) return
+    setUploadError('')
     const request = new AbortController()
     uploadControl.current = request
     setUploading(true)
     try {
       const body = new FormData()
-      body.append('file', modelFile)
+      body.append('file', validateFile(modelFile))
       const { model } = await api('/api/models', {
         method: 'POST',
         body,
         signal: request.signal,
       })
       if (request.signal.aborted) return
-      setInitial({ model })
+      if (!model?.id) throw Error('未收到模型编号，请先到模型库核对。')
+      setInitial(replaceModel(initial, model))
       navigate('submit')
     } catch (error) {
       if (!request.signal.aborted) setUploadError(error.message || '上传未完成，请重试。')
@@ -305,147 +145,8 @@ function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
       if (!request.signal.aborted) setUploading(false)
     }
   }
-  const [text, setText] = useState('')
-  const [file, setFile] = useState(null)
-  const [error, setError] = useState('')
-  const input = useRef(null)
-  const picker = useRef(null)
-  function attach(event) {
-    const upload = event.target.files?.[0]
-    event.target.value = ''
-    if (!upload) return
-    const problem = fileIssue(upload)
-    setError(problem)
-    if (problem) return
-    setFile(upload)
-    input.current?.focus()
-  }
-  function proceed() {
-    if (!uploadControl.current) open({ text, file })
-  }
   return (
-    <section className="ph-start" aria-labelledby="ph-question">
-      <Flexbox className="ph-heading" horizontal justify="space-between" align="end">
-        <Flexbox gap={12}>
-          <Flexbox horizontal align="center" gap={9} className="ph-home-title">
-            <PrintMark size={24} /> 打印助手
-          </Flexbox>
-          <Welcome />
-        </Flexbox>
-        <Flexbox horizontal align="center" gap={16} aria-hidden="true" className="ph-mascot">
-          <Block variant="outlined" className="ph-speech">
-            有想法就告诉我
-          </Block>
-          <img
-            className="ph-portrait"
-            src="/workshop/printmark.webp"
-            alt=""
-            width={660}
-            height={560}
-            draggable={false}
-          />
-        </Flexbox>
-      </Flexbox>
-      <input
-        type="file"
-        ref={picker}
-        accept=".stl,.obj,.3mf"
-        hidden
-        aria-label="选择模型文件"
-        onChange={attach}
-      />
-      <div className="ph-prompt">
-        <ChatComposer
-          allowEmpty
-          disabled={uploading}
-          className="ph-entry"
-          value={text}
-          onChange={setText}
-          inputRef={input}
-          Input={ChatInputAreaInner}
-          Send={LobeButton}
-          inputProps={{
-            // Delegate Enter and Chinese IME composition to Lobe UI.
-            onKeyDown: undefined,
-            onSend: proceed,
-            disabled: uploading,
-            autoSize: { minRows: 2, maxRows: 7 },
-            'aria-describedby': 'ph-guidance',
-            name: 'prompt',
-            autoComplete: 'off',
-            'aria-label': '描述想打印的物件',
-          }}
-          placeholder="描述想法，或附上模型询问打印建议…"
-          maxLength={2000}
-          onSubmit={proceed}
-          sendProps={{
-            'aria-label': text.trim() || file ? '在对话中继续' : '打开打印助手对话',
-            title: '在对话中继续，确认后发送',
-            variant: 'primary',
-            shape: 'circle',
-            style: {},
-          }}
-          attachment={
-            <>
-              {file && (
-                <div className="ph-attach">
-                  <FileBox />
-                  <span className="truncate">{file.name}</span>
-                  <Button variant="ghost" size="icon-xs" aria-label="移除附件" onClick={() => setFile(null)}>
-                    <X />
-                  </Button>
-                </div>
-              )}
-              {error && (
-                <p role="alert">
-                  {error}
-                  <Button variant="ghost" size="icon-xs" onClick={() => setError('')} aria-label="清除提示">
-                    <X />
-                  </Button>
-                </p>
-              )}
-            </>
-          }
-          actions={
-            <ChatInputActionBar
-              padding={0}
-              className="ph-bar"
-              leftAddons={
-                <LobeButton
-                  variant="ghost"
-                  className="ph-file"
-                  title="仅加入对话草稿，可选 STL、OBJ 或 3MF"
-                  aria-label={file ? '更换对话附件' : '添加对话附件'}
-                  disabled={uploading}
-                  onClick={() => picker.current?.click()}
-                >
-                  <Plus size={18} />
-                  <span>{file ? '更换附件' : '对话附件'}</span>
-                </LobeButton>
-              }
-              rightAddons={
-                <>
-                  {text.length > 1800 && <small className="ph-length">{text.length}/2000</small>}
-                  <ProviderMenu assistant={assistant} />
-                </>
-              }
-            />
-          }
-        >
-          <Send size={17} />
-        </ChatComposer>
-      </div>
-      <p id="ph-guidance" className="ph-guidance" aria-live="polite">
-        {assistant.provider === 'codex' || assistant.provider === 'claude'
-          ? '确认发送后，' +
-            (assistant.provider === 'claude'
-              ? 'Anthropic API'
-              : assistant.access?.codexMode === 'cli'
-                ? '官方 Codex'
-                : 'OpenAI API') +
-            ' 将处理文字和打印摘要，不传模型文件。'
-          : '进入对话后，你可以修改草稿再发送。'}
-      </p>
+    <div className="ph-actions">
       <input
         type="file"
         hidden
@@ -459,34 +160,56 @@ function QuickChat({ open, navigate, api, initial, setInitial, assistant }) {
         }}
       />
       <Flexbox horizontal wrap="wrap" align="center" className="ph-home-actions" gap={8}>
-        <LobeButton
-          variant="primary"
-          shape="round"
-          disabled={uploading}
-          onClick={() => (file ? uploadModel(file) : modelPicker.current?.click())}
-          title={file ? '上传附件并设置参数，确认后才排队' : '上传模型并设置参数，确认后才排队'}
-        >
-          <Upload size={16} />
-          {uploading ? '正在上传…' : file ? '用附件设置打印' : '上传模型'}
+        <Group className="ph-import" aria-label="添加模型">
+          <Button
+            disabled={uploading}
+            onClick={() => modelPicker.current?.click()}
+            title="上传模型并设置参数，确认后才排队"
+          >
+            <Upload size={17} /> {uploading ? '上传中' : '上传模型'}
+          </Button>
+          <Menu>
+            <MenuTrigger
+              render={
+                <Button
+                  size="icon-xl"
+                  disabled={uploading}
+                  aria-label="我的模型与打印设置"
+                  title="我的模型与打印设置"
+                />
+              }
+            >
+              <ChevronDown />
+            </MenuTrigger>
+            <MenuPopup align="start">
+              <MenuItem onClick={() => navigate('models')}>
+                <FolderOpen />
+                我的模型
+              </MenuItem>
+              <MenuItem onClick={() => navigate('submit')}>
+                <ArrowRight />
+                {initial?.model || initial?.settings?.materialIds?.length ? '继续配置任务' : '手动设置参数'}
+              </MenuItem>
+            </MenuPopup>
+          </Menu>
+        </Group>
+        <LobeButton shape="round" variant="outline" disabled={uploading} onClick={() => openChat()}>
+          <PrintMark size={20} /> 与助手设计
         </LobeButton>
-        <LobeButton shape="round" variant="outline" disabled={uploading} onClick={() => navigate('submit')}>
-          {hasDraft ? '继续配置任务' : '新建空白任务'}
-        </LobeButton>
-        <LobeButton shape="round" variant="ghost" disabled={uploading} onClick={() => navigate('models')}>
-          <FolderOpen size={16} />
-          我的模型
+        <LobeButton shape="round" variant="ghost" disabled={uploading} onClick={() => navigate('workshop')}>
+          创意工坊 <ArrowRight size={16} />
         </LobeButton>
       </Flexbox>
-      <WorkshopStrip {...{ navigate, setInitial }} disabled={uploading} />
       {uploadError && (
         <p className="mt-2 text-center text-sm text-destructive-foreground" role="alert">
           {uploadError}
         </p>
       )}
-    </section>
+    </div>
   )
 }
-function Device({ profile, printer, materials, active, waitMin, turnaroundMin, navigate }) {
+
+function Device({ children, profile, printer, materials, active, waitMin, turnaroundMin, navigate }) {
   const { brand, model, volume } = profile
   const isH3C = profile.id === h3c.id
   const hasVolume = volume?.length === 3 && volume.every((n) => Number.isFinite(n) && n > 0)
@@ -499,11 +222,9 @@ function Device({ profile, printer, materials, active, waitMin, turnaroundMin, n
   const progress =
     printing && Number.isFinite(printer.progress) ? Math.max(0, Math.min(100, printer.progress)) : null
   let note = '提交任务后，机主会核对材料和切片。'
-  if (blocked) note = '上一件等待取件，清台后才能开始下一单。'
-  else if (offline)
-    note =
-      pendingNote ||
-      (active.length ? '可提前提交模型，机主会核对材料和切片。' : '可先提交模型，实际开打时间由机主确认。')
+  if (profile.support === 'display') note = '当前机型仅供展示，暂不接受任务。'
+  else if (blocked) note = '上一件等待取件，清台后才能开始下一单。'
+  else if (offline) note = pendingNote || '先提交模型，机主确认后开打。'
   else if (state === 'paused') note = '打印已暂停，恢复后重新估算等待时间。'
   else if (state === 'error') note = '设备需要机主处理，开打时间待确认。'
   else if (printing)
@@ -538,60 +259,76 @@ function Device({ profile, printer, materials, active, waitMin, turnaroundMin, n
       error: 'degraded',
     }[state] || 'offline'
   return (
-    <Card className="ph-device" render={<section aria-label="设备概况" />}>
+    <section className="ph-device" aria-label="设备概况">
       <div className="ph-machine">
-        <div className="min-w-0">
-          <StatusDot status={signal} label={status} pulse={state === 'printing'} announce size="sm" />
-          <h2>
-            {brand} {model}
-          </h2>
-          <div className="ph-spec">
-            {isH3C && <span>AMS 3H</span>}
-            {hasVolume && <span>{volume.join(' × ')} mm</span>}
-          </div>
-          <p>{note}</p>
-          {progress !== null && (
-            <div className="flex items-center gap-2">
-              <Progress value={progress} aria-label="设备打印进度" />
-              <span>{Math.round(progress)}%</span>
-            </div>
+        <div className="ph-state">
+          <span>{brand}</span>
+          <StatusDot
+            status={signal}
+            label={status}
+            pulse={state === 'printing'}
+            shape={offline ? 'dot' : undefined}
+            color={offline ? '#ed742e' : undefined}
+            announce
+          />
+        </div>
+        <h1>
+          <span className="sr-only">{brand} </span>
+          {model}
+          <span aria-hidden="true" className="ph-period">
+            .
+          </span>
+        </h1>
+        <div className="ph-spec">
+          {isH3C && <span>AMS 3H</span>}
+          {hasVolume && (
+            <span aria-label={'成型空间 ' + volume.join(' × ') + ' mm'}>{volume.join(' × ')} mm</span>
           )}
         </div>
-        <div className="ph-model">
-          <Printer3D printer={printer} materials={materials} profile={profile} />
-          {offline && isH3C && <span className="ph-illustration">料卷配色仅为示意</span>}
-        </div>
+        <p>{note}</p>
+        {progress !== null && (
+          <div className="flex items-center gap-2">
+            <Progress value={progress} aria-label="设备打印进度" />
+            <span>{Math.round(progress)}%</span>
+          </div>
+        )}
       </div>
-      <dl className="ph-figures">
-        <div>
-          <dt>队列任务</dt>
-          <dd>
-            <AnimatedCounter value={active.length} locale="zh-CN" /> 项
-          </dd>
-        </div>
-        <div>
-          <dt>
-            {split
-              ? '队列工作量'
-              : waitingForDevice
-                ? '预计开打'
-                : active.length || printing
-                  ? '队列剩余估时（含清台）'
-                  : '新任务预计等待'}
-          </dt>
-          <dd>{unknown ? '待确认' : formatTime(waitMin)}</dd>
-        </div>
-        <Button size="icon" variant="ghost" aria-label="进入打印队列" onClick={() => navigate('queue')}>
-          <ArrowUpRight />
+      <div className="ph-model">
+        <Printer3D printer={printer} materials={materials} profile={profile} />
+        {isH3C && <span className="ph-illustration">{offline ? '配色示意' : '装料以设备上报为准'}</span>}
+      </div>
+      {children}
+      <div className="ph-queue">
+        <dl className="ph-figures">
+          <div>
+            <dt>队列任务</dt>
+            <dd>
+              <AnimatedCounter value={active.length} locale="zh-CN" /> 项
+            </dd>
+          </div>
+          <div>
+            <dt>
+              {split
+                ? '队列工作量'
+                : waitingForDevice
+                  ? '预计开打'
+                  : active.length || printing
+                    ? '队列剩余估时（含清台）'
+                    : '新任务预计等待'}
+            </dt>
+            <dd>{unknown ? '待确认' : formatTime(waitMin)}</dd>
+          </div>
+        </dl>
+        <Button size="sm" variant="ghost" aria-label="进入打印队列" onClick={() => navigate('queue')}>
+          查看队列 <ArrowUpRight />
         </Button>
-      </dl>
-      {split ? (
-        <p className="ph-split">
-          打印 {formatTime(waitMin - clearance)} · 清台 {formatTime(clearance)}
-          {offline ? ' · 开打时间待确认' : ''}
-        </p>
-      ) : null}
-    </Card>
+        {split ? (
+          <p className="ph-split">
+            打印 {formatTime(waitMin - clearance)} · 清台 {formatTime(clearance)}
+          </p>
+        ) : null}
+      </div>
+    </section>
   )
 }
 
@@ -761,9 +498,9 @@ function Jobs({ active, open, go, openChat, turnaroundMin }) {
           ? '待恢复'
           : j.status === 'printing'
             ? '剩 ' + formatTime(j.remainingMin)
-            : formatTime(j.durationMin),
+            : (j.estimated ? '粗估 ' : '') + formatTime(j.durationMin),
     details: [
-      { label: '预计用时', meta: formatTime(j.durationMin) },
+      { label: j.estimated ? '尺寸粗估' : '预计用时', meta: formatTime(j.durationMin) },
       ...(turnaroundMin > 0 ? [{ label: '清台预留', meta: formatTime(turnaroundMin) }] : []),
       ...(['printing', 'paused'].includes(j.status)
         ? [{ label: '剩余用时', meta: formatTime(j.remainingMin) }]
@@ -780,10 +517,7 @@ function Jobs({ active, open, go, openChat, turnaroundMin }) {
   return (
     <section>
       <div className="ph-rowhead">
-        <h2>
-          <ListOrdered />
-          打印队列
-        </h2>
+        <h2>打印队列</h2>
         <Button variant="ghost" size="sm" onClick={go}>
           全部任务
           <ArrowUpRight />
@@ -805,49 +539,59 @@ const shelfModes = [
 // mass in the preview, so wrapping the final row never suggests more stock.
 function AllocationCard({ segments, select, bySlot }) {
   const [selected, setSelected] = useState()
+  // Aggregate in the same order as the stock list. Report slot order verbatim.
+  const groups = new Map()
+  for (const item of segments) {
+    const key = bySlot ? '' : item.material
+    if (!groups.has(key)) groups.set(key, [])
+    groups.get(key).push(item)
+  }
   const active = segments.find((s) => s.name === selected && s.id) ?? segments.find((s) => s.id)
   return (
     <>
       {(segments.length > 1 || bySlot) && (
         <TooltipProvider delay={180}>
-          <div className="ph-segments mt-4" role="group" aria-label="选择耗材颜色">
-            {segments.map((s) => (
-              <Tooltip key={s.name}>
-                <TooltipTrigger
-                  render={<Button variant="ghost" size="icon" disabled={!s.id} />}
-                  disabled={!s.id}
-                  aria-pressed={active === s}
-                  aria-label={[s.label, s.notice, s.brand, s.code].filter(Boolean).join(' · ')}
-                  onClick={() => setSelected(s.name)}
-                  className="relative h-full overflow-hidden rounded-full transition-[opacity,transform,box-shadow] duration-300 active:scale-[0.98]"
-                  style={{
-                    background: s.hex,
-                    transitionTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
-                  }}
-                >
-                  <span
-                    className="absolute inset-y-1 left-1 rounded-full bg-white/25 transition-[width,opacity] duration-500"
-                    style={{
-                      width: active === s ? 'calc(100% - 8px)' : '0%',
-                      opacity: active === s ? 1 : 0,
-                    }}
-                  />
-                  {active === s &&
-                    (s.verified && s.available ? (
-                      <Check className="relative rounded-full bg-white p-0.5 text-black" />
-                    ) : (
-                      <Clock3 className="relative rounded-full bg-white text-black" />
-                    ))}
-                </TooltipTrigger>
-                <TooltipPopup sideOffset={8}>
-                  <strong className="block font-medium">
-                    {[s.brand, s.label, s.code].filter(Boolean).join(' · ')}
-                  </strong>
-                  {s.id && (
-                    <span>{[s.amount, s.diameter + ' mm', s.notice].filter(Boolean).join(' · ')}</span>
-                  )}
-                </TooltipPopup>
-              </Tooltip>
+          <div className="ph-palette" role="group" aria-label="选择耗材颜色">
+            {Array.from(groups, ([key, colors]) => (
+              <div key={key} className="ph-color-group" role="group" aria-label={key || '料槽'}>
+                {key && <span className="ph-family">{key}</span>}
+                <div className="ph-segments">
+                  {colors.map((s) => (
+                    <Tooltip key={s.name}>
+                      <TooltipTrigger
+                        render={<Button variant="ghost" size="icon" disabled={!s.id} />}
+                        disabled={!s.id}
+                        aria-pressed={active === s}
+                        aria-label={[s.label, s.notice, s.brand, s.code].filter(Boolean).join(' · ')}
+                        onClick={() => setSelected(s.name)}
+                        className="relative h-full overflow-hidden rounded-full transition-[opacity,transform,box-shadow] duration-300 active:scale-[0.98]"
+                        style={{
+                          '--swatch': s.hex,
+                          transitionTimingFunction: 'cubic-bezier(0.16,1,0.3,1)',
+                        }}
+                      >
+                        <span className="ph-swatch">
+                          {active === s &&
+                            (s.hasVerified && s.available ? (
+                              <Check className="relative rounded-full bg-white p-0.5 text-black" />
+                            ) : (
+                              <Clock3 className="relative rounded-full bg-white text-black" />
+                            ))}
+                        </span>
+                        {bySlot && <span className="ph-slot-no">{s.slot}</span>}
+                      </TooltipTrigger>
+                      <TooltipPopup sideOffset={8}>
+                        <strong className="block font-medium">
+                          {[s.brand, s.label, s.code].filter(Boolean).join(' · ')}
+                        </strong>
+                        {s.id && (
+                          <span>{[s.amount, s.diameter + ' mm', s.notice].filter(Boolean).join(' · ')}</span>
+                        )}
+                      </TooltipPopup>
+                    </Tooltip>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         </TooltipProvider>
@@ -862,21 +606,21 @@ function AllocationCard({ segments, select, bySlot }) {
             actions: 'ph-entity-actions',
             title: 'ph-entity-title',
           }}
-          image={<span className="ph-reel" aria-hidden style={{ '--spool': active.hex }} />}
+          image={<Reel key={active.id} hex={active.hex} refill={active.pack === '补充装'} />}
           badge={active.notice ? { label: active.notice, color: 'warning' } : null}
           title={[active.label, active.code].filter(Boolean).join(' · ')}
-          subtitle={[active.brand, active.amount, active.diameter + ' mm'].filter(Boolean).join(' · ')}
-          description={
-            active.available && !active.verified ? '数量为预估，需机主验收并装料后才能打印。' : null
-          }
+          subtitle={[active.brand, active.rolls + ' 卷', active.diameter + ' mm', active.pack]
+            .filter(Boolean)
+            .join(' · ')}
+          description={<span aria-live="polite">{active.amount}</span>}
           actions={
-            active.available
+            active.available && active.grams > 0
               ? [
                   {
                     key: active.id,
                     label: (
                       <>
-                        {active.verified ? '用此材料' : '预选材料'}
+                        {active.hasVerified ? '用此材料' : '预选材料'}
                         <ArrowRight />
                       </>
                     ),
@@ -897,20 +641,37 @@ function Shelf({ data, select, go, admin }) {
   const [mode, change] = useState('stock')
   const { materials = [], manualSlots = [], liveSlots = [], connected, printer } = data
   const bySlot = mode !== 'stock'
-  const slots = mode === 'live' ? liveSlots : manualSlots
+  const slots = mode === 'live' ? (printer?.connected ? liveSlots : []) : manualSlots
+  const stock = materials.filter((m) => m.available && m.grams > 0)
   const colors = bySlot
     ? slots.map((s) => ({
         ...s,
         ...materials.find((m) => m.id === s.materialId),
       }))
-    : materials.filter((m) => m.available)
-  const segments = colors.map((m) => ({
-    ...m,
-    name: m.slot ?? m.id,
-    amount: m.id ? quantity(m) : '',
-    notice: !m.id ? '' : !m.available ? '暂不可选' : !m.verified ? '待验收' : '',
-    label: (m.slot ? '槽 ' + m.slot + ' · ' : '') + (m.id ? fullName(m) : '未匹配库存'),
-  }))
+    : stock
+  const segments = colors.map((m) => {
+    const { verifiedG, pendingG } = stockOf(m)
+    const slotMass = Number.isFinite(m.reportedG) ? '设备上报约 ' + m.reportedG + ' g' : '槽内余量未知'
+    return {
+      ...m,
+      name: m.slot ?? m.id,
+      amount: !m.id ? '' : mode === 'live' ? slotMass + ' · 库存' + stockSummary(m) : stockSummary(m),
+      hasVerified: verifiedG > 0,
+      notice: !m.id
+        ? ''
+        : !m.available || !m.grams
+          ? '暂不可选'
+          : pendingG
+            ? verifiedG
+              ? '部分验收'
+              : '待验收'
+            : '',
+      label: (m.slot ? '槽 ' + m.slot + ' · ' : '') + (m.id ? fullName(m) : '未匹配库存'),
+    }
+  })
+
+  const rolls = stock.reduce((total, m) => total + m.rolls, 0)
+  const checked = stock.reduce((sum, m) => sum + stockOf(m).verifiedRolls, 0)
   const empty = !connected
     ? '库存未连接，暂时无法确认可用材料。'
     : mode === 'live'
@@ -923,12 +684,9 @@ function Shelf({ data, select, go, admin }) {
           ? '尚无可用耗材，登记后即可供成员选择。'
           : '暂无可用耗材，仍可上传模型，等机主补料后再排队。'
   return (
-    <Card className="ph-shelf" render={<section aria-label="可选耗材" />}>
+    <section className="ph-shelf" aria-label="可选耗材">
       <div className="ph-rowhead">
-        <h2>
-          <Spool />
-          可选耗材
-        </h2>
+        <h2>可选耗材</h2>
         <Button variant="ghost" size="sm" onClick={go}>
           材料与工具
           <ArrowUpRight />
@@ -936,13 +694,38 @@ function Shelf({ data, select, go, admin }) {
       </div>
       <SegmentedControl
         fullWidth
-        size="sm"
-        className="mt-2"
+        size="md"
         aria-label="耗材来源"
         options={shelfModes}
         value={mode}
         onChange={change}
       />
+      {connected && !!stock.length && mode === 'stock' && (
+        <p className="ph-quantity">
+          <strong>
+            {stock.length} 款 · {rolls} 卷
+          </strong>
+          <span>
+            {checked === 0
+              ? '全部待验收'
+              : checked === rolls
+                ? '全部已验收'
+                : '已验收 ' + checked + ' 卷 · 待验收 ' + (rolls - checked) + ' 卷'}
+          </span>
+          <span>
+            {!printer?.connected
+              ? '机上未知'
+              : liveSlots.length
+                ? '机上 ' + liveSlots.length + ' 槽已上报'
+                : '料槽未上报'}
+          </span>
+        </p>
+      )}
+      {bySlot && !!segments.length && (
+        <p className="ph-quantity">
+          {mode === 'live' ? '按设备上报显示，槽内和库存余量分开计算。' : '机主手动登记，请核对实际装载。'}
+        </p>
+      )}
       {segments.length ? (
         <AllocationCard key={mode} segments={segments} select={select} bySlot={bySlot} />
       ) : (
@@ -957,7 +740,7 @@ function Shelf({ data, select, go, admin }) {
           )}
         </Empty>
       )}
-    </Card>
+    </section>
   )
 }
 
@@ -965,9 +748,8 @@ export default function Home({ data, navigate, initial, setInitial, api, user })
   const { printer = {}, materials = [], jobs = [], waitMin } = data
   const profile = deviceProfile(data.catalog, printer)
   const active = jobs.filter((j) => j.position != null && Object.hasOwn(jobLabels, j.status))
-  const assistant = useAssistant(api, user)
-  function openChat(chatDraft) {
-    setInitial({ chatDraft: { ...chatDraft, provider: assistant.provider } })
+  function openChat({ text = '' } = {}) {
+    setInitial((prev) => ({ ...prev, chatDraft: { text, provider: 'default', fresh: true } }))
     navigate('chat')
   }
   function open(id) {
@@ -977,26 +759,22 @@ export default function Home({ data, navigate, initial, setInitial, api, user })
   function select(id) {
     setInitial({
       ...initial,
+      draft: { ...initial?.draft, durationMin: '' },
       settings: { ...initial?.settings, materialIds: [id] },
     })
     navigate('submit')
   }
   return (
     <div className="ph bui-theme">
-      <QuickChat
-        assistant={assistant}
-        initial={initial}
-        open={openChat}
-        navigate={navigate}
-        api={api}
-        setInitial={setInitial}
-      />
+      <Device
+        {...{ profile, printer, materials, active, waitMin, navigate }}
+        turnaroundMin={data.turnaroundMin}
+      >
+        <Actions {...{ openChat, initial, navigate, api, setInitial }} />
+      </Device>
       <div className="ph-summary">
-        <Device
-          {...{ profile, printer, materials, active, waitMin, navigate }}
-          turnaroundMin={data.turnaroundMin}
-        />
         <Shelf {...{ data, select }} admin={user?.role === 'admin'} go={() => navigate('materials')} />
+        <WorkshopStrip {...{ navigate, setInitial }} />
       </div>
       <Jobs {...{ active, open, openChat }} turnaroundMin={data.turnaroundMin} go={() => navigate('queue')} />
     </div>

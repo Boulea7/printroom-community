@@ -1094,7 +1094,7 @@
 .mat-slots .mat-rail {
   margin-top: 14px;
 }
-.mat-card:only-child {
+.fv-item:only-child .mat-card {
   grid-column: 1/-1;
   display: grid;
   grid-template-columns: clamp(142px, 25%, 230px) minmax(0, 1fr);
@@ -1103,7 +1103,7 @@
   text-align: start;
   padding: 20px;
 }
-.mat-card:only-child .reel {
+.fv-item:only-child .mat-card .reel {
   grid-row: 1/6;
   grid-column: 1;
   height: 160px;
@@ -1111,27 +1111,27 @@
   margin: 0;
   background: linear-gradient(150deg, var(--soft), var(--surface));
 }
-.mat-card:only-child .reel canvas {
+.fv-item:only-child .mat-card .reel canvas {
   height: 85%;
 }
-.mat-card:only-child .reel:after {
+.fv-item:only-child .mat-card .reel:after {
   bottom: 6%;
 }
-.mat-card:only-child > .mat-between:nth-child(3) {
+.fv-item:only-child .mat-card > .mat-between:nth-child(3) {
   justify-content: start;
   gap: 14px;
   flex-wrap: wrap;
 }
-.mat-card:only-child .mat-name {
+.fv-item:only-child .mat-card .mat-name {
   font-size: 20px;
 }
-.mat-card:only-child .mat-amount {
+.fv-item:only-child .mat-card .mat-amount {
   color: var(--muted);
 }
-.mat-card:only-child .mat-sub {
+.fv-item:only-child .mat-card .mat-sub {
   font-size: 13px;
 }
-.mat-card:only-child .mat-status {
+.fv-item:only-child .mat-card .mat-status {
   margin-top: 0;
   padding-top: 0;
 }
@@ -1161,18 +1161,18 @@
     flex: 1;
     min-width: 130px;
   }
-  .mat-card:only-child {
+  .fv-item:only-child .mat-card {
     grid-template-columns: 32% minmax(0, 1fr);
     gap: 4px 12px;
     padding: 12px;
   }
-  .mat-card:only-child .reel {
+  .fv-item:only-child .mat-card .reel {
     height: 118px;
   }
-  .mat-card:only-child .mat-name {
+  .fv-item:only-child .mat-card .mat-name {
     font-size: 16px;
   }
-  .mat-card:only-child .mat-sub {
+  .fv-item:only-child .mat-card .mat-sub {
     font-size: 12px;
   }
   .mat-swatch-line {
@@ -1348,5 +1348,116 @@
   }
   .mat-type-picker + .mat-types {
     display: none;
+  }
+}
+
+.mat-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(184px, 212px);
+  gap: 16px 12px;
+  align-items: center;
+}
+.mat-controls .mat-filter,
+.mat-controls .mat-min-error {
+  grid-column: 1/-1;
+}
+.mat-controls .mat-min-error {
+  color: var(--destructive, var(--text));
+  margin-top: -6px;
+}
+.mat-controls .mat-minimum {
+  min-height: 40px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mat-minimum input {
+  color: var(--text);
+  text-align: end;
+  min-width: 0;
+}
+.mat-minimum:focus-within {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.mat-card .mat-status {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.55;
+}
+.mat-card .mat-between {
+  min-width: 0;
+}
+.mat-card .mat-between:nth-child(3) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+.mat-card .mat-amount {
+  font-variant-numeric: tabular-nums;
+  max-width: 100%;
+  white-space: normal;
+}
+.mat-card .mat-sub {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 720px) {
+  .mat-controls {
+    grid-template-columns: minmax(156px, 1fr) minmax(0, 1fr);
+    gap: 10px 8px;
+  }
+  .mat-controls .mat-filter {
+    display: contents;
+  }
+  .mat-controls .mat-sources,
+  .mat-controls .mat-search-wrap,
+  .mat-controls:not(:has(.mat-type-picker)) .mat-minimum {
+    grid-column: 1/-1;
+  }
+  .mat-controls .mat-type-picker {
+    grid-column: 2;
+    grid-row: 2;
+    min-width: 0;
+  }
+  .mat-controls .mat-type-picker [data-slot='select-trigger'] {
+    min-width: 0;
+    height: 44px;
+    max-width: 100%;
+    font-size: 13px;
+  }
+  .mat-controls .mat-type-picker [data-slot='select-value'] {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mat-controls .mat-minimum {
+    min-height: 44px;
+    font-size: 12px;
+  }
+  .mat-minimum [data-slot='input-group-addon'] {
+    padding-inline: 8px 0;
+  }
+  .mat-minimum [data-align='inline-end'] {
+    padding-inline: 0 8px;
+  }
+  .mat-minimum input {
+    font-size: 16px;
+  }
+  .mat-page .mat-note > span:last-child {
+    font-size: 12px;
+  }
+  .mat-card .mat-status,
+  .mat-card .mat-sub {
+    font-size: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .mat-controls .mat-type-picker [data-slot='select-trigger'] {
+    padding-inline: 7px;
+    gap: 4px;
+    font-size: 12px;
+  }
+  .mat-rail {
+    grid-template-columns: repeat(min(2, var(--mat-slots)), minmax(0, 1fr));
   }
 }

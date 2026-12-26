@@ -1,7 +1,8 @@
+import { formatFileSize as size } from './model-size.mjs'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import WorkshopButton from '@lobehub/ui/es/Button/Button'
 import Descriptions from '@lobehub/ui/es/Descriptions/Descriptions'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   Box,
@@ -12,6 +13,9 @@ import {
   Library,
   Check,
   ChevronDown,
+  ChevronUp,
+  Info,
+  Scale,
   Clock3,
   Download,
   FileBox,
@@ -30,7 +34,10 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
+import { enqueue } from './submit-draft.mjs'
 import { Form } from './upstream/coss/ui/form'
+import { Alert, AlertDescription } from './upstream/coss/ui/alert'
+import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from './upstream/coss/ui/collapsible'
 import { Field, FieldLabel, FieldDescription, FieldError } from './upstream/coss/ui/field'
 import { Input } from './upstream/coss/ui/input'
 import { Textarea } from './upstream/coss/ui/textarea'
@@ -69,10 +76,25 @@ import {
   formatTime,
   estimate,
   materialWarning,
+  materialAdvisories,
   fitWarning,
   maxScale,
 } from './preview-settings.mjs'
 import { h3c } from './catalog.mjs'
+import { SearchField } from './guides/SearchField'
+import { matchesStock } from './material-filter.mjs'
+import { stockOf } from './material-stock.mjs'
+import { draftModel, transferPreferences, submissionMemory } from './task-preferences.mjs'
+import {
+  mass,
+  stockLine,
+  stockCheck,
+  slotLine,
+  selectionKey,
+  changedSetup,
+  timeBasis,
+  verifySelection,
+} from './submission-check.mjs'
 import './Submit.css'
 
 const nfmt = (n) => Number(n.toFixed(2)).toLocaleString('zh-CN')
@@ -82,12 +104,13 @@ const basename = (model) =>
     .slice(0, 120)
     .replace(/[\uD800-\uDBFF]$/, '')
 const label = (m) => m.color + ' · ' + m.material
-const size = (n) => (n >= 1048576 ? nfmt(n / 1048576) + ' MiB' : Math.ceil(n / 1024) + ' KiB')
-const mass = (n) => (n >= 1000 ? nfmt(n / 1000) + ' kg' : nfmt(n) + ' g')
+const shortId = (model) => '#' + model.id.slice(0, 8)
+const modelDescription = (model) =>
+  [model.name, model.dimensions && dimensionsText(model.dimensions), shortId(model)]
+    .filter(Boolean)
+    .join(' · ')
 const dimension = (model, scale) => model?.dimensions?.map((n) => (n * scale) / 100)
 const dimensionsText = (v) => v?.map(nfmt).join(' × ') + ' mm'
-
-// Lobe UI src/FormKit/Field.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
 function FormField({ label, required, extra, desc, children }) {
   const note = extra ?? desc
   return (
@@ -126,7 +149,7 @@ function SubmitFooter({ busy, warning, error, hint, connected, summary }) {
           loading={submitting}
           disabled={!!busy || !!hint || !connected || !!warning}
         >
-          加入打印队列
+          核对打印任务
           <ArrowRight />
         </Button>
       </div>
@@ -433,7 +456,13 @@ function fileIssue(files) {
   if (!matchesAccept(file, modelAccept)) return '不支持此格式，请选择 STL、OBJ 或纯几何 3MF。'
   if (!file.size) return '文件为空，请重新导出模型。'
   if (file.size > maxFileSize)
-    return '文件大小为 ' + size(file.size) + '，超过 80 MiB。请先减面或改用二进制 STL。'
+    return (
+      '文件大小为 ' +
+      size(file.size) +
+      '（' +
+      file.size.toLocaleString() +
+      ' B），超过 80 MiB。请先减面或改用二进制 STL。'
+    )
   return ''
 }
 function UploadStatus({ pending }) {
@@ -509,7 +538,7 @@ function ModelInput({ upload }) {
         multiple={false}
         maxFiles={1}
         maxSize={maxFileSize}
-        label="选择文件，或拖到这里"
+        label="选择模型文件，或拖到这里"
         description="STL、OBJ 或纯几何 3MF"
         note="每次 1 个文件 · 最多 80 MiB / 200 万面"
         dropLabel="松开即可上传"
@@ -553,9 +582,9 @@ function FileArea({
   const dims = scale > 0 ? dimension(model, scale) : null
   const oversize = dims?.some((d, i) => d > active.volume[i])
   const tooLarge = scale > maxScale(model, active) + 1e-7
-  const entries = models.map((m) => ({ value: m.id, label: m.name }))
+  const entries = models.map((m) => ({ value: m.id, label: m.name + ' · ' + shortId(m) }))
   return (
-    <div className="ps-file">
+    <div className="ps-file" id="ps-preview" tabIndex={-1}>
       <div className="ps-head ps-filetop">
         <h2>
           <Box />
@@ -593,8 +622,38 @@ function FileArea({
       {!model || replace || uploading ? (
         <div className="ps-uploader" aria-busy={uploading}>
           {uploading ? <UploadStatus pending={pending} /> : <ModelInput upload={upload} />}
-          <p className="ps-caption">只有你和机主可下载模型。请勿上传含设备指令的切片文件。</p>
-          <p className="ps-caption">OBJ 请移除外部材质库，3MF 需未加密，解包后不超过 128 MiB。</p>
+          {replace && <p className="ps-caption">换成其他文件后，只保留选材、可见范围和交付方式。</p>}
+          <div className="ps-head ps-file-help">
+            <span className="ps-caption">
+              <LockKeyhole size={14} /> 仅你和机主可下载原件
+            </span>
+            <Dialog>
+              <DialogTrigger render={<Button variant="ghost" size="sm" />}>文件要求</DialogTrigger>
+              <DialogPopup className="ps-dialog">
+                <DialogHeader>
+                  <DialogTitle>准备模型文件</DialogTitle>
+                  <DialogDescription>请选择原始几何模型，请勿上传含设备指令的切片文件。</DialogDescription>
+                </DialogHeader>
+                <DialogPanel>
+                  <Descriptions
+                    column={1}
+                    colon={false}
+                    items={[
+                      {
+                        label: 'STL',
+                        children: '请按毫米导出，上传后核对尺寸。',
+                      },
+                      { label: 'OBJ', children: '请移除外部材质库。' },
+                      {
+                        label: '3MF',
+                        children: '请导出未加密的纯几何模型，解包后不超过 128 MiB。',
+                      },
+                    ]}
+                  />
+                </DialogPanel>
+              </DialogPopup>
+            </Dialog>
+          </div>
         </div>
       ) : (
         <>
@@ -608,7 +667,7 @@ function FileArea({
             <div>
               <strong title={model.name}>{model.name}</strong>
               <span className="ps-caption">
-                {size(model.size)} · {model.triangles?.toLocaleString()} 面
+                {shortId(model)} · {size(model.size)} · {model.triangles?.toLocaleString()} 面
               </span>
             </div>
             <Button
@@ -647,7 +706,7 @@ function FileArea({
               ]}
             />
           )}
-          {swatch && (
+          {palette.length > 1 && (
             <div className="ps-swatches" role="group" aria-label="预览选色">
               <span className="ps-caption">预览色</span>
               {palette.map((m) => (
@@ -659,7 +718,7 @@ function FileArea({
                   aria-pressed={m.id === swatch.id}
                   onClick={() => setPreviewId(m.id)}
                 >
-                  <EntityChip name={m.color} color={m.hex} monogram="" />
+                  <EntityChip name={label(m)} color={m.hex} monogram="" />
                 </Button>
               ))}
             </div>
@@ -683,7 +742,15 @@ function FileArea({
               </Button>
             </div>
           )}
-          <p className="ps-caption">{!swatch && '未选材料，橙色为示意色。'}旋转只改变视角。</p>
+          <p className="ps-caption">
+            {!swatch
+              ? '橙色为示意色。'
+              : palette.length > 1
+                ? '预览显示单色，不代表分区上色。'
+                : '预览色仅作参考。'}
+            旋转只改变视角。
+            {model?.format === '3mf' && '网页只取几何。请在切片软件中核对分色、多口径和逐层换料。'}
+          </p>
         </>
       )}
       {fileError && (
@@ -692,7 +759,7 @@ function FileArea({
           {fileError}
         </p>
       )}
-      <div className="ps-library">
+      <div className="ps-library" data-empty={!models.length || undefined}>
         {models.length > 0 && (
           <Select
             items={entries}
@@ -706,32 +773,21 @@ function FileArea({
             <SelectPopup alignItemWithTrigger={false}>
               {models.map((m) => (
                 <SelectItem key={m.id} value={m.id}>
-                  <span className="ps-model-option">
-                    {m.name} · {size(m.size)} · {m.id.slice(0, 6)}
+                  <span className="ps-model-option" title={modelDescription(m)}>
+                    <span>{m.name}</span>
+                    <small>
+                      {shortId(m)} · {m.dimensions ? dimensionsText(m.dimensions) : size(m.size)}
+                    </small>
                   </span>
                 </SelectItem>
               ))}
             </SelectPopup>
           </Select>
         )}
-        {(models.length > 0 || fileError) && (
-          <Dialog>
-            <DialogTrigger render={<Button variant="ghost" disabled={uploading} />}>
-              <Library />
-              模型库
-            </DialogTrigger>
-            <DialogPopup className="ps-dialog overflow-y-auto overscroll-contain">
-              <DialogHeader>
-                <DialogTitle>前往模型库？</DialogTitle>
-                <DialogDescription>当前的打印草稿会重置，已上传的文件仍保存在模型库。</DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <DialogClose render={<Button variant="ghost" />}>继续编辑</DialogClose>
-                <Button onClick={openLibrary}>前往模型库</Button>
-              </DialogFooter>
-            </DialogPopup>
-          </Dialog>
-        )}
+        <Button variant={models.length ? 'ghost' : 'outline'} disabled={uploading} onClick={openLibrary}>
+          <Library />
+          模型库
+        </Button>
         <Button
           className="ps-chat"
           aria-label={model ? '带着模型和参数去对话' : '描述想打印的东西'}
@@ -751,16 +807,92 @@ function FileArea({
     </div>
   )
 }
-function Materials({ active, list, selected, ids, choose, manualSlots, connected }) {
+function StockCheck({ selected, needs, setNeeds }) {
+  const filled = selected.filter((m) => needs[m.id] > 0)
+  return (
+    <Collapsible className="ps-stock">
+      <CollapsibleTrigger render={<Button variant="ghost" size="sm" type="button" />}>
+        <Scale /> 核对单卷余量
+        <span>{filled.length ? '已填 ' + filled.length + ' / ' + selected.length : '有切片用量时选填'}</span>
+        <ChevronDown />
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="ps-stock-body">
+          <p className="ps-caption">
+            按颜色填写全部份数的切片用量，含支撑和擦料。仅本页核对，不扣料、不随任务发送。改参数后需重填。
+          </p>
+          {selected.map((m) => (
+            <div key={m.id}>
+              <InputNumber
+                text={label(m)}
+                unit="g"
+                format={{ useGrouping: false, maximumFractionDigits: 2 }}
+                step={0.01}
+                min={0}
+                max={99999999.99}
+                optional
+                value={needs[m.id] ?? ''}
+                placeholder="切片总克数"
+                onChange={(v) => setNeeds((prev) => ({ ...prev, [m.id]: v }))}
+              />
+              <p className="ps-caption" role="status">
+                {stockCheck(m, needs[m.id]) || stockLine(m)}
+              </p>
+            </div>
+          ))}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  )
+}
+
+function MaterialTips({ tips }) {
+  if (!tips.length) return null
+  return (
+    <Alert className="ps-guidance" role="status">
+      <Info aria-hidden />
+      <AlertDescription>
+        {tips.map((tip) => (
+          <p key={tip}>{tip}</p>
+        ))}
+      </AlertDescription>
+    </Alert>
+  )
+}
+
+function Materials({
+  active,
+  list,
+  selected,
+  ids,
+  choose,
+  manualSlots,
+  connected,
+  online,
+  needs,
+  setNeeds,
+  tips,
+  issue,
+}) {
   const [expanded, setExpanded] = useState(false)
+  const [query, setQuery] = useState('')
+  const options = useRef(null)
   const fits = (m) => active.slotDiameters.includes(m.diameter)
   const disabled = (m) => !ids.includes(m.id) && (!fits(m) || !m.available || !m.grams)
   const toggle = (id) => choose(ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id])
-  const ordered = [...list].sort((a, b) => Boolean(b.loaded?.length) - Boolean(a.loaded?.length))
-  const groupNames = [...new Set(ordered.map((m) => m.material))]
+  const ordered = online
+    ? [...list].sort((a, b) => Boolean(b.loaded?.length) - Boolean(a.loaded?.length))
+    : list
+  const groups = new Map()
+  for (const item of ordered) {
+    if (!groups.has(item.material)) groups.set(item.material, [])
+    groups.get(item.material).push(item)
+  }
   const first = selected[0]
   const compact = list.length <= 3
   const showNames = compact || expanded
+  const search = expanded && !compact
+  const visible = search && query ? ordered.filter((m) => matchesStock(m, query)) : ordered
   return (
     <div className="ps-materials">
       <div className="ps-head">
@@ -792,53 +924,58 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
         <>
           {!compact && (
             <>
-              {groupNames.map((name) => (
+              {Array.from(groups, ([name, items]) => (
                 <div className="ps-chips" key={name}>
-                  <span>{name}</span>
+                  <span>
+                    {name}
+                    {items.every((m) => !stockOf(m).verifiedG) && (
+                      <small className="ps-unverified">待验收</small>
+                    )}
+                  </span>
                   <div>
-                    {ordered
-                      .filter((m) => m.material === name)
-                      .map((m) => {
-                        const title = [
-                          m.brand,
-                          label(m),
-                          mass(m.grams),
-                          m.loaded?.length ? '已上机 ' + m.loaded.join('、') + ' 号' : '库存',
-                          !m.verified ? '待验收' : '',
-                          !fits(m) ? '线径不匹配' : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')
-                        return (
-                          <Tooltip key={m.id}>
-                            <TooltipTrigger
-                              render={
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={title}
-                                  aria-pressed={ids.includes(m.id)}
-                                  disabled={disabled(m)}
-                                  onClick={() => toggle(m.id)}
-                                />
-                              }
-                            >
-                              <i className="ps-dot" style={{ backgroundColor: m.hex }} />
-                              {ids.includes(m.id) && <b>{ids.indexOf(m.id) + 1}</b>}
-                              {!!m.loaded?.length && <em />}
-                            </TooltipTrigger>
-                            <TooltipPopup>{title}</TooltipPopup>
-                          </Tooltip>
-                        )
-                      })}
+                    {items.map((m) => {
+                      const title = [
+                        m.brand,
+                        label(m),
+                        stockLine(m),
+                        slotLine(m, manualSlots, online),
+                        m.diameter + ' mm',
+                        !fits(m) ? '线径不匹配' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')
+                      return (
+                        <Tooltip key={m.id}>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                aria-label={title}
+                                aria-pressed={ids.includes(m.id)}
+                                disabled={disabled(m)}
+                                onClick={() => toggle(m.id)}
+                              />
+                            }
+                          >
+                            <i className="ps-dot" style={{ backgroundColor: m.hex }} />
+                            {ids.includes(m.id) && <b>{ids.indexOf(m.id) + 1}</b>}
+                            {online && !!m.loaded?.length && <em />}
+                          </TooltipTrigger>
+                          <TooltipPopup>{title}</TooltipPopup>
+                        </Tooltip>
+                      )
+                    })}
                   </div>
                 </div>
               ))}
               <div className="ps-head">
                 <span className="ps-caption">
-                  {list.some((m) => m.loaded?.length)
+                  {online && list.some((m) => m.loaded?.length)
                     ? '可多选 · 绿点表示实机已上盘'
-                    : '可多选 · 暂无实机上盘记录'}
+                    : list.every((m) => !stockOf(m).verifiedG && stockOf(m).pendingG > 0)
+                      ? '全部待验收 · 可先选色排队'
+                      : '可多选 · 暂无实机上盘记录'}
                 </span>
                 <Button
                   variant="ghost"
@@ -853,19 +990,37 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
               </div>
             </>
           )}
+          {search && (
+            <SearchField
+              query={query}
+              setQuery={setQuery}
+              labels={{ placeholder: '搜索品牌、系列、颜色或线径', ariaLabel: '搜索可选材料' }}
+              onSearch={() => options.current?.querySelector('button[aria-pressed]:not(:disabled)')?.focus()}
+            />
+          )}
           {(showNames || ids.length > 0) && (
-            <div className="ps-options">
-              {(showNames ? [...ordered, ...selected.filter((x) => !x)] : selected).map((m, i) => {
+            <div className="ps-options" ref={options}>
+              {!visible.length && (
+                <p role="status" className="ps-caption">
+                  没有匹配的材料，请调整关键词。
+                </p>
+              )}
+              {(showNames ? [...visible, ...selected.filter((x) => !x)] : selected).map((m, i) => {
                 if (!m) {
-                  const key = showNames ? ids.filter((id, j) => !selected[j])[i - ordered.length] : ids[i]
+                  const key = showNames ? ids.filter((id, j) => !selected[j])[i - visible.length] : ids[i]
                   return (
-                    <Button variant="ghost" key={key} type="button" onClick={() => toggle(key)}>
+                    <Button
+                      className="ps-remove-missing"
+                      variant="ghost"
+                      key={key}
+                      type="button"
+                      onClick={() => toggle(key)}
+                    >
                       移除已失效材料
                       <X />
                     </Button>
                   )
                 }
-                const manual = manualSlots.filter((s) => s.materialId === m.id).map((s) => s.slot)
                 return (
                   <Button
                     variant="ghost"
@@ -879,26 +1034,31 @@ function Materials({ active, list, selected, ids, choose, manualSlots, connected
                     <span>
                       {label(m)}{' '}
                       <small>
-                        {m.loaded?.length
-                          ? '已上机 ' + m.loaded.join('、') + ' 号'
-                          : manual.length
-                            ? '手动登记 ' + manual.join('、') + ' 号'
-                            : '库存'}{' '}
-                        · {m.diameter} mm{!fits(m) && ' · 线径不匹配'}
-                        {m.verified ? '' : ' · 待验收'}
-                        {!m.available || !m.grams ? ' · 暂不可用' : ''}
+                        {m.brand && m.brand + ' · '}
+                        {m.diameter} mm · {slotLine(m, manualSlots, online)}
+                      </small>
+                      <small>
+                        {stockLine(m)}
+                        {!fits(m) ? ' · 线径不匹配' : !m.available || !m.grams ? ' · 暂不可用' : ''}
                       </small>
                     </span>
-                    <span>{mass(m.grams)}</span>
                     {ids.includes(m.id) ? showNames ? <Check /> : <X /> : <Plus />}
                   </Button>
                 )
               })}
             </div>
           )}
-          {first && ids.length > 1 && (
-            <p className="ps-caption">可在模型下方切换预览色。请在备注中标明各颜色对应的部件。</p>
+          {issue && (
+            <p className="ps-warn" role="alert">
+              <TriangleAlert />
+              {issue}
+            </p>
           )}
+          <MaterialTips tips={tips} />
+          {first && ids.length > 1 && (
+            <p className="ps-caption">请在备注中标明各颜色对应的部件，机主会在切片时核对槽位。</p>
+          )}
+          {first && !issue && <StockCheck selected={selected} needs={needs} setNeeds={setNeeds} />}
         </>
       )}
     </div>
@@ -913,6 +1073,17 @@ function Parameters({ active, isH3c, model, settings, change }) {
     label: n + ' mm' + (isH3c && n === 0.4 ? ' · 标配' : ''),
   }))
   const maxLayer = Math.min(0.48, +(0.8 * nozzle).toFixed(2))
+  const [advanced, setAdvanced] = useState(false)
+  const missing =
+    [layerHeight, infill, walls].some((v) => !Number.isFinite(v)) ||
+    !active.nozzles.includes(nozzle) ||
+    layerHeight > maxLayer ||
+    layerHeight < 0.04 ||
+    infill < 0 ||
+    infill > 100 ||
+    walls < 1 ||
+    walls > 20 ||
+    !Number.isInteger(walls)
   return (
     <section>
       <div className="ps-head">
@@ -952,56 +1123,6 @@ function Parameters({ active, isH3c, model, settings, change }) {
         </SegmentedControl>
       </div>
       <div className="ps-grid">
-        <Field>
-          <FieldLabel>喷嘴直径</FieldLabel>
-          <Select
-            items={nozzles}
-            value={active.nozzles.includes(nozzle) ? nozzle : null}
-            onValueChange={(n) =>
-              change({
-                nozzle: n,
-                layerHeight: Math.min(layerHeight || 0.2, Number((n * 0.8).toFixed(2))),
-              })
-            }
-          >
-            <SelectTrigger aria-label="喷嘴直径">
-              <SelectValue placeholder="请重新选择" />
-            </SelectTrigger>
-            <SelectPopup>
-              {nozzles.map((n) => (
-                <SelectItem key={n.value} value={n.value}>
-                  {n.label}
-                </SelectItem>
-              ))}
-            </SelectPopup>
-          </Select>
-        </Field>
-        <InputNumber
-          text="层高"
-          unit="mm"
-          value={layerHeight}
-          min={0.04}
-          max={maxLayer}
-          step={0.01}
-          onChange={(layerHeight) => change({ layerHeight })}
-        />
-        <InputNumber
-          text="填充"
-          unit="%"
-          min={0}
-          max={100}
-          step="any"
-          value={infill}
-          onChange={(infill) => change({ infill })}
-        />
-        <InputNumber
-          text="墙层数"
-          unit="层"
-          min={1}
-          max={20}
-          value={walls}
-          onChange={(walls) => change({ walls })}
-        />
         <InputNumber
           text="缩放比例"
           unit="%"
@@ -1023,14 +1144,84 @@ function Parameters({ active, isH3c, model, settings, change }) {
       <Toggle checked={settings.supports} onChange={(supports) => change({ supports })}>
         添加支撑
       </Toggle>
-      <p className="ps-caption">
-        拖动数字上方的标签微调。
-        {dims?.[2] > 0 && layerHeight > 0
-          ? '当前朝向约 ' + Math.ceil(dims[2] / layerHeight).toLocaleString() + ' 层，未计首层和变层高。'
-          : ''}
-        {settings.supports ? ' 支撑位置由机主切片复核。' : ''}
-      </p>
-      {isH3c && nozzle !== 0.4 && <p className="ps-caption">非标配口径，提交后需机主核对可用喷嘴。</p>}
+      <Collapsible open={advanced || missing} onOpenChange={setAdvanced}>
+        <CollapsibleTrigger
+          className="ps-advanced-toggle"
+          render={<Button type="button" variant="ghost" size="sm" />}
+        >
+          <span>精细设置</span>
+          <span className="ps-caption">
+            {missing ? '请核对参数' : nozzle + ' mm 喷嘴 · ' + infill + '% 填充 · ' + walls + ' 层墙'}
+          </span>
+          <ChevronDown />
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <div className="ps-advanced">
+            <div className="ps-grid">
+              <Field>
+                <FieldLabel>喷嘴直径</FieldLabel>
+                <Select
+                  items={nozzles}
+                  value={active.nozzles.includes(nozzle) ? nozzle : null}
+                  onValueChange={(n) =>
+                    change({
+                      nozzle: n,
+                      layerHeight: Math.min(layerHeight || 0.2, Number((n * 0.8).toFixed(2))),
+                    })
+                  }
+                >
+                  <SelectTrigger aria-label="喷嘴直径">
+                    <SelectValue placeholder="请重新选择" />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {nozzles.map((n) => (
+                      <SelectItem key={n.value} value={n.value}>
+                        {n.label}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </Field>
+              <InputNumber
+                text="层高"
+                unit="mm"
+                value={layerHeight}
+                min={0.04}
+                max={maxLayer}
+                step={0.01}
+                onChange={(layerHeight) => change({ layerHeight })}
+              />
+              <InputNumber
+                text="填充"
+                unit="%"
+                min={0}
+                max={100}
+                step="any"
+                value={infill}
+                onChange={(infill) => change({ infill })}
+              />
+              <InputNumber
+                text="墙层数"
+                unit="层"
+                min={1}
+                max={20}
+                value={walls}
+                onChange={(walls) => change({ walls })}
+              />
+            </div>
+            <p className="ps-caption">
+              拖动数字上方的标签微调。
+              {dims?.[2] > 0 && layerHeight > 0
+                ? '当前朝向约 ' +
+                  Math.ceil(dims[2] / layerHeight).toLocaleString() +
+                  ' 层，未计首层和变层高。'
+                : ''}
+              {settings.supports ? ' 支撑位置由机主切片复核。' : ''}
+            </p>
+            {isH3c && nozzle !== 0.4 && <p className="ps-caption">非标配口径，提交后需机主核对可用喷嘴。</p>}
+          </div>
+        </CollapsiblePanel>
+      </Collapsible>
       {copies > 1 && dims?.every((n) => n > 0) && (
         <Dialog>
           <DialogTrigger render={<Button variant="outline" />}>
@@ -1104,6 +1295,10 @@ function Review({
   settings,
   duration,
   queueLabel,
+  manualSlots,
+  online,
+  needs,
+  tips,
   warning,
   working,
   confirm,
@@ -1115,11 +1310,24 @@ function Review({
       children: (
         <div className="ps-review-colors bui-theme">
           {selected.filter(Boolean).map((m) => (
-            <EntityChip key={m.id} name={label(m)} color={m.hex} monogram="" />
+            <div key={m.id}>
+              <EntityChip name={label(m)} color={m.hex} monogram="" />
+              <small>
+                {m.brand && m.brand + ' · '}
+                {m.diameter} mm · {slotLine(m, manualSlots, online)}
+              </small>
+              <small>{stockLine(m)}</small>
+              {needs[m.id] > 0 && (
+                <small>
+                  试算 {mass(needs[m.id])} · {stockCheck(m, needs[m.id])}
+                </small>
+              )}
+            </div>
           ))}
         </div>
       ),
     },
+    ...(tips.length ? [{ label: '注意', children: <MaterialTips tips={tips} /> }] : []),
     {
       label: '精度',
       children: '喷嘴 ' + settings.nozzle + ' mm · 层高 ' + settings.layerHeight + ' mm',
@@ -1162,7 +1370,7 @@ function Review({
         <DialogPanel>
           <ReceiptCard
             merchant={draft.title.trim()}
-            meta={active.model + ' · 打印草稿'}
+            meta={active.model + (model ? ' · ' + shortId(model) : '')}
             status={
               <span className="ps-visibility">
                 {draft.private ? (
@@ -1180,13 +1388,13 @@ function Review({
             }
             items={[
               {
-                name: model?.name,
+                name: model ? shortId(model) + ' · ' + model.name : '',
                 qty: settings.copies,
                 note: (dims ? dimensionsText(dims) : '待核对') + ' · 缩放 ' + settings.scale + '%',
               },
             ]}
             rows={rows}
-            totalLabel={draft.durationMin ? '切片预估' : '尺寸粗估'}
+            totalLabel={timeBasis(model, duration, draft.durationMin)}
             total={formatTime(duration)}
             footer={queueLabel}
           />
@@ -1210,27 +1418,92 @@ function Review({
   )
 }
 
-export default function Submit({ data, api, refresh, navigate, notify, initial, setInitial }) {
+function Replacement({ current, candidate, keep, reset, cancel }) {
+  return (
+    <Dialog
+      open={!!candidate}
+      onOpenChange={(open) => {
+        if (!open) cancel()
+      }}
+    >
+      <DialogPopup className="ps-replacement">
+        <DialogHeader>
+          <DialogTitle>换成另一个模型？</DialogTitle>
+          <DialogDescription>
+            模型库中的原文件不变。保留可见范围和交付方式，清除旧备注、估时和用量试算。
+          </DialogDescription>
+        </DialogHeader>
+        <DialogPanel>
+          {candidate && (
+            <Descriptions
+              className="ps-descriptions"
+              colon={false}
+              items={[
+                { label: '当前', children: modelDescription(current) },
+                { label: '换成', children: modelDescription(candidate) },
+              ]}
+            />
+          )}
+        </DialogPanel>
+        <DialogFooter>
+          <DialogClose render={<Button variant="ghost" />}>取消</DialogClose>
+          <Button variant="outline" onClick={keep}>
+            沿用选材和打印参数
+          </Button>
+          <Button onClick={reset}>用默认参数更换</Button>
+        </DialogFooter>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
+function MobileSummary({ model, settings }) {
+  const dims = settings.scale > 0 && dimension(model, settings.scale)
+  function jump(id) {
+    const target = document.getElementById(id)
+    target?.focus({ preventScroll: true })
+    target?.scrollIntoView({ block: 'start' })
+  }
+  return (
+    <nav className="ps-mobile" aria-label="打印草稿快捷操作">
+      <Button variant="ghost" size="sm" onClick={() => jump('ps-preview')}>
+        <ChevronUp /> 看模型
+      </Button>
+      <div>
+        <strong>{model.name}</strong>
+        <small>
+          {dims ? dimensionsText(dims) : '尺寸待核对'}
+          {settings.copies ? ' · ' + settings.copies + ' 件' : ''}
+        </small>
+      </div>
+      <Button variant="outline" size="sm" onClick={() => jump('ps-task')}>
+        任务信息
+      </Button>
+    </nav>
+  )
+}
+
+export default function Submit({ data, user, api, refresh, navigate, notify, initial, setInitial }) {
   const active = data.catalog?.active || h3c
   const isH3c = active.id === 'h3c' && active.support === 'h3c'
-  const [model, setModel] = useState(initial?.model || null)
+  const [model, setModel] = useState(() => draftModel(initial?.model) || null)
   const [settings, setSettings] = useState(() => settingsFrom(initial?.settings, active))
   const [draft, setDraft] = useState(() => ({
     title: basename(initial?.model),
-    private: initial?.private === true,
-    delivery: initial?.delivery === 'shipping' ? 'shipping' : 'pickup',
     durationMin: '',
     ...initial?.draft,
+    ...transferPreferences(initial),
   }))
   const [original, setOriginal] = useState(null)
   const [replace, setReplace] = useState(false)
+  const [candidate, setCandidate] = useState(null)
+  const [needs, setNeeds] = useState({})
   const [fileError, setFileError] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const [reviewing, setReviewing] = useState(null)
   const [pending, setPending] = useState(null)
   const lock = useRef(false),
-    key = useRef({}),
     alive = useRef(true)
   const materials = data.materials || []
   const selected = settings.materialIds.map((id) => materials.find((m) => m.id === id))
@@ -1248,6 +1521,12 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
       value !== '' &&
       (!Number.isFinite(value) || value < min || value > max || (integer && !Number.isInteger(value))),
   )
+  const online = !!data.printer?.connected
+  const manualSlots = data.manualSlots || []
+  const selection = selectionKey(active, selected, manualSlots, online)
+  const issue = materialWarning(selected, settings, active)
+  const tips = materialAdvisories(selected, settings, active)
+  if (selected.some((m) => m?.pack === '补充装')) tips.push('选材中有补充装，请先确认已装盘或有可用空盘。')
   const warning = invalidNumbers
     ? invalidNumbers[3] +
       '须在 ' +
@@ -1258,16 +1537,16 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
       (invalidNumbers[4] ? '，请填写整数。' : '。')
     : active.support === 'display'
       ? '当前机型仅供展示，暂不接受打印任务。'
-      : fitWarning(model, settings, active) || materialWarning(selected, settings, active)
+      : fitWarning(model, settings, active) || issue
   const device = data.printer?.connected ? data.printer.state : 'offline'
   const next = data.jobs?.find((job) => job.position === 1)
   const uncertain =
     device === 'error' ||
     device === 'paused' ||
     next?.status === 'paused' ||
-    (device === 'printing' && !Number.isFinite(data.printer.remainingMin) && !next)
+    (device === 'printing' && !Number.isFinite(data.printer.remainingMin) && next?.status !== 'printing')
   const wait = uncertain ? null : data.waitMin
-  // /api/state includes a turnaround for each preceding job. Offline work
+  // /api/jobs includes a turnaround for each preceding job. Offline work
   // remains a workload, not a promise about when the printer can start.
   const queuedWork =
     Number.isFinite(data.waitMin) && data.waitMin > 0
@@ -1299,30 +1578,54 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
       : null)
   const change = (patch) => {
     setSettings((prev) => ({ ...prev, ...patch }))
-    if (Object.keys(patch).some((key) => key !== 'notes')) setDraft((prev) => ({ ...prev, durationMin: '' }))
+    if (Object.keys(patch).some((key) => key !== 'notes' && patch[key] !== settings[key])) {
+      setDraft((prev) => ({ ...prev, durationMin: '' }))
+      setNeeds({})
+    }
     setError('')
   }
   const edit = (patch) => {
     setDraft((prev) => ({ ...prev, ...patch }))
     setError('')
   }
+  function applyModel(m, keep = false) {
+    setCandidate(null)
+    setOriginal(null)
+    setNeeds({})
+    setModel(draftModel(m))
+    if (model) setSettings((current) => (keep ? { ...current, notes: '' } : settingsFrom({}, active)))
+    setDraft((current) => ({
+      ...current,
+      title: !model && current.title.trim() ? current.title : basename(m),
+      durationMin: '',
+    }))
+    setError('')
+  }
   const choose = (m) => {
     setFileError('')
-    setOriginal(null)
-    setModel(m)
     setReplace(false)
-    edit({ title: basename(m), durationMin: '' })
+    setError('')
+    if (!m || model?.id === m.id) return
+    if (
+      model &&
+      (changedSetup(settings, draft, active) ||
+        Object.values(needs).some((v) => v > 0) ||
+        draft.title !== basename(model))
+    )
+      setCandidate(m)
+    else applyModel(m)
   }
+  const handoff = useMemo(
+    () => submissionMemory(model, settings, draft, settingsFrom({}, active)),
+    [model, settings, draft, active],
+  )
   const chat = () => {
     const text = model ? '请结合当前模型和选材检查尺寸、层高和支撑，给出打印建议。' : ''
-    setInitial({
-      model,
-      settings,
-      draft,
-      message: text,
-      chatDraft: { text },
-      fromSubmit: true,
-    })
+    setInitial(
+      handoff.draft
+        ? { ...handoff, message: text, chatDraft: { text }, fromSubmit: true }
+        : { chatDraft: { text: '', provider: 'default' } },
+    )
     navigate('chat')
   }
   useEffect(() => {
@@ -1332,8 +1635,8 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     }
   }, [])
   useEffect(() => {
-    setInitial({ model, settings, draft })
-  }, [model, settings, draft, setInitial])
+    setInitial(handoff)
+  }, [handoff, setInitial])
   async function reduceMesh(faces) {
     if (lock.current || !model) return
     lock.current = true
@@ -1352,6 +1655,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
       if (alive.current) {
         setOriginal((prev) => prev || model)
         setModel(result.model)
+        setNeeds({})
         edit({ durationMin: '' })
       }
       await refresh().catch(() => {})
@@ -1387,11 +1691,12 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
       })
       if (alive.current) {
         choose(m)
-        notify(
-          (list.some((item) => item.id === m.id) ? '已选择模型库中的同一文件' : '已上传模型') +
-            ' · ' +
-            m.name,
-        )
+        if (!model || model.id === m.id)
+          notify(
+            (list.some((item) => item.id === m.id) ? '已选择模型库中的同一文件' : '已上传模型') +
+              ' · ' +
+              m.name,
+          )
       } else notify('模型上传成功，可到模型库查看。')
       refresh().catch(() => {
         if (alive.current) notify('上传成功，模型库未刷新，请稍后刷新。', 'error')
@@ -1414,10 +1719,10 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
     event.preventDefault()
     if (lock.current || hint || !data.connected || warning) return
     setError('')
-    setReviewing(active.id)
+    setReviewing(selection)
   }
   async function submit() {
-    if (lock.current || hint || !data.connected || warning || active.id !== reviewing) return
+    if (lock.current || hint || !data.connected || warning || selection !== reviewing) return
     lock.current = true
     setBusy('submit')
     setError('')
@@ -1429,29 +1734,35 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
       settings,
       ...(draft.durationMin ? { durationMin: draft.durationMin } : {}),
     }
+    let receipt
     try {
-      const fingerprint = JSON.stringify([active.id, body])
-      if (key.current.fingerprint !== fingerprint) key.current = { fingerprint, id: crypto.randomUUID() }
-      await api('/api/jobs', {
-        method: 'POST',
-        body,
-        headers: {
-          'Idempotency-Key': key.current.id,
-          'X-Printroom-Printer': active.id,
-        },
-      })
+      await verifySelection(api, reviewing, settings.materialIds)
+      if (!alive.current) return
+      receipt = await enqueue(api, user.historyId, active.id, body)
     } catch (e) {
       lock.current = false
+      if (!alive.current) return notify(e.message, 'error')
       setBusy('')
       setError(e.message)
       setReviewing(null)
+      refresh().catch(() => {})
       return
     }
-    notify('任务已加入队列，等待机主审核。')
-    if (alive.current) {
-      setInitial({})
-      navigate('queue')
+    const number = '#' + receipt.job.id.slice(0, 8)
+    notify(
+      receipt.recovered
+        ? '已核对任务 ' + number + '，请查看当前状态。'
+        : '任务 ' + number + ' 已加入队列，等待机主审核。',
+    )
+    if (!alive.current) {
+      // A reply arriving after navigation can retire only the exact draft submitted.
+      setInitial((prev) =>
+        prev.draft === draft && prev.model === handoff.model && prev.settings === settings ? {} : prev,
+      )
+      return
     }
+    setInitial({ jobId: receipt.job.id })
+    navigate('queue')
     await refresh().catch(() => notify('排队成功，队列刷新失败，请稍后刷新。', 'error'))
   }
 
@@ -1531,6 +1842,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                 onReduce={reduceMesh}
                 restore={() => {
                   setModel(original)
+                  setNeeds({})
                   setOriginal(null)
                   edit({ durationMin: '' })
                   setFileError('')
@@ -1545,13 +1857,15 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                   navigate('workshop')
                 }}
                 openLibrary={() => {
-                  setInitial({})
+                  if (lock.current) return
+                  setInitial({ ...handoff, libraryDraft: true })
                   navigate('models')
                 }}
                 chat={chat}
               />
             </div>
-            <div className="ps-right" inert={busy === 'submit' || busy === 'reduce'}>
+            <div className="ps-right" inert={!!busy}>
+              {model && !replace && <MobileSummary model={model} settings={settings} />}
               <section>
                 <Materials
                   active={active}
@@ -1559,12 +1873,17 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                   selected={selected}
                   ids={settings.materialIds}
                   choose={(materialIds) => change({ materialIds })}
-                  manualSlots={data.manualSlots || []}
+                  manualSlots={manualSlots}
                   connected={data.connected}
+                  online={online}
+                  needs={needs}
+                  setNeeds={setNeeds}
+                  tips={tips}
+                  issue={issue}
                 />
               </section>
               <Parameters active={active} isH3c={isH3c} model={model} settings={settings} change={change} />
-              <section>
+              <section id="ps-task" tabIndex={-1}>
                 <div className="ps-head">
                   <h2>
                     <ClipboardList />
@@ -1647,7 +1966,14 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                   onChange={(durationMin) => edit({ durationMin })}
                 />
                 <p className="ps-caption">
-                  {!draft.durationMin && '按尺寸、份数与参数粗估，未计入机型速度差异，以实际切片为准。'}
+                  {!draft.durationMin &&
+                    (timeBasis(model, duration) === '占位估时'
+                      ? '模型缺少有效三维尺寸，暂按每件 60 分钟占位，请核对厚度和切片结果。'
+                      : duration >= 43200
+                        ? '估时已达 30 天上限，请先切片核对或拆分任务。'
+                        : timeBasis(model, duration) === '几何粗估'
+                          ? '根据网格体积、表面积与打印参数估算。未模拟走线和换料，请以切片为准。'
+                          : '按外形尺寸、份数与参数粗估，未模拟路径和换料，以切片为准。')}
                   {device === 'offline'
                     ? '设备离线，可先排队，开打时间由机主确认。'
                     : next?.status === 'awaiting_clear'
@@ -1666,7 +1992,7 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
                 summary={
                   <div className="ps-summary">
                     <span className="ps-caption">
-                      {draft.durationMin ? '切片预估' : '尺寸粗估'}
+                      {timeBasis(model, duration, draft.durationMin)}
                       {settings.copies ? ' · ' + settings.copies + ' 件' : ''}
                     </span>
                     <strong>{formatTime(duration)}</strong>
@@ -1676,6 +2002,13 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
             </div>
           </fieldset>
         </Form>
+        <Replacement
+          current={model}
+          candidate={candidate}
+          keep={() => applyModel(candidate, true)}
+          reset={() => applyModel(candidate)}
+          cancel={() => setCandidate(null)}
+        />
         <Review
           open={reviewing !== null}
           onClose={() => setReviewing(null)}
@@ -1686,11 +2019,15 @@ export default function Submit({ data, api, refresh, navigate, notify, initial, 
           settings={settings}
           duration={duration}
           queueLabel={queueLabel}
+          manualSlots={manualSlots}
+          online={online}
+          needs={needs}
+          tips={tips}
           working={busy === 'submit'}
           confirm={submit}
           warning={
-            reviewing !== null && reviewing !== active.id
-              ? '打印机已变更，请返回核对参数。'
+            reviewing !== null && reviewing !== selection
+              ? '设备、选材或槽位已变更，请返回核对后再加入队列。'
               : !data.connected
                 ? '库存连接中断，请返回刷新。'
                 : warning || hint

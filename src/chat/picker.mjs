@@ -1,0 +1,89 @@
+import { importWorkshop } from '../workshop/import.mjs'
+
+// Keep the original file available for local preview and suspended drafts. Only an
+// exact file selected here may use server-side import, never a matching filename.
+const catalogItems = new WeakMap()
+export function catalogFile(item, bytes) {
+  const file = new File([bytes], item.title + '.stl', { type: 'model/stl' })
+  catalogItems.set(file, item)
+  return file
+}
+export function catalogItem(file) {
+  return catalogItems.get(file)
+}
+export function uploadAttachment(api, file, signal, notify) {
+  const item = catalogItem(file)
+  return importWorkshop({
+    api,
+    signal,
+    item,
+    file: item ? null : file,
+    destination: 'models',
+    // The chat owns navigation and refreshes once after a whole batch.
+    refresh: async () => {},
+    navigate: () => {},
+    notify(message, type) {
+      if (type === 'error') notify?.(message, type)
+    },
+  })
+}
+
+// Match the model library's search syntax, including size and short IDs.
+// A dimension is a whole axis, never a substring of a longer measurement.
+export function pickLibrary(models, query) {
+  const terms = query
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/(\d)\s*(?:mm|毫米)(?=\s|[x*×乘]|$)/g, '$1')
+    .replace(/(\d)\s*[x*×乘]\s*(?=\d)/g, '$1x')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+  if (!terms.length) return models
+  return models.filter(({ name = '', id = '', format, dimensions: size }) => {
+    const dimensions = Array.isArray(size) ? size : []
+    const title = name.normalize('NFKC').toLowerCase()
+    return terms.every((word) => {
+      if (word.startsWith('#')) return id.toLowerCase().startsWith(word.slice(1))
+      if (word.startsWith('type:')) return format?.toLowerCase() === word.slice(5)
+      if (/^\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?){1,2}$/.test(word)) {
+        const axes = word.split('x')
+        return axes.every((axis, i) => dimensions[i] === Number(axis))
+      }
+      return (
+        title.includes(word) ||
+        format?.toLowerCase() === word ||
+        dimensions.some((d) => String(d) === word) ||
+        (word.length >= 4 && id.toLowerCase().includes(word))
+      )
+    })
+  })
+}
+
+// Never derive a navigation query from the conversation or a private filename.
+// Only an explicit workshop query (or a canonicalized MakerWorld URL) may leave this picker.
+export function workshopTarget(query, parsed, makerOnly = false) {
+  if (parsed) return 'workshop?source=makerworld&q=' + encodeURIComponent(parsed.url)
+  const base = makerOnly ? 'workshop?source=makerworld' : 'workshop'
+  const word = query.trim().normalize('NFKC')
+  if (!word || word.length > 120 || /[\p{Cc}\p{Bidi_Control}:/\\@?#=&]/u.test(word)) return base
+  if (/\.(?:3mf|stl|obj|step|stp|gcode|bgcode)\b/i.test(word)) return base
+  return base + (makerOnly ? '&q=' : '?q=') + encodeURIComponent(word.toWellFormed())
+}
+
+export function splitWorkshopQuery(query) {
+  const terms = query.trim().replace(/\s+/g, ' ')
+  const clean = terms.replace(/(?:^|\s)(?:maker ?worl?d|mw)(?=\s|$|\p{Script=Han})/giu, '')
+  return { makerOnly: clean !== terms, query: clean.trim() }
+}
+
+// An edited STL often has the same filename (and even the same dimensions)
+// as an earlier draft. Carry the shortest unambiguous ID into the composer.
+export function attachmentTag(item, models = []) {
+  if (!item?.id) return ''
+  const peers = models.filter((m) => m.name === item.name && m.id && m.id !== item.id)
+  if (!peers.length) return ''
+  let length = 8
+  while (length < item.id.length && peers.some((m) => m.id.startsWith(item.id.slice(0, length)))) length++
+  return '#' + item.id.slice(0, length)
+}

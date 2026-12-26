@@ -1,9 +1,12 @@
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Fastify from 'fastify'
+import { Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import register, { parseCatalog, loadCatalog } from '../server/catalog.mjs'
 import { defaultCatalog, presets } from '../src/catalog.mjs'
 
@@ -104,4 +107,66 @@ test('公开 HTTP 目录仅提供显式声明的设备，启动后活动机型�
     'volume',
   ])
   assert.deepEqual(catalog, ctx.catalog)
+})
+
+test('每款内置机型都有独立的静态图和无外链 GLB，通用图仅作兜底', async () => {
+  const asset = (path) => readFileSync(new URL('../public/' + path, import.meta.url))
+  const portraits = new Set()
+  const loader = new GLTFLoader()
+  for (const { id, family } of presets) {
+    const studio = id === 'h3c'
+    const prefix = studio ? 'h3c-studio' : 'printers/' + id
+    const image = asset(prefix + '.webp')
+    assert.equal(image.toString('ascii', 8, 12), 'WEBP', id)
+    const data = asset(prefix + '.glb')
+    assert.equal(data.toString('ascii', 0, 4), 'glTF', id)
+    assert.equal(data.readUInt32LE(4), 2, id)
+    assert.equal(data.readUInt32LE(8), data.length, id)
+    assert.ok(data.length < (studio ? 4096 : 512) * 1024, id)
+    const json = JSON.parse(data.toString('utf8', 20, 20 + data.readUInt32LE(12)))
+    assert.equal(json.buffers.length, 1, id)
+    assert.equal(json.buffers[0].uri, undefined, id)
+    assert.equal(json.images?.length || 0, 0, id)
+    const { scene, cameras } = await loader.parseAsync(
+      data.buffer.slice(data.byteOffset, data.byteOffset + data.length),
+      '',
+    )
+    const point = new Vector3()
+    const vertices = []
+    scene.updateMatrixWorld()
+    scene.traverse((mesh) => {
+      if (!mesh.isMesh) return
+      const positions = mesh.geometry.getAttribute('position')
+      for (let i = 0; i < positions.count; i++) {
+        vertices.push(new Vector3().fromBufferAttribute(positions, i).applyMatrix4(mesh.matrixWorld))
+      }
+    })
+    assert.ok(vertices.length > 3500, id)
+    portraits.add(createHash('sha256').update(data).digest('hex'))
+    if (studio) continue
+    assert.equal(cameras.length, 1, id)
+    const camera = cameras[0]
+    assert.ok(camera.isPerspectiveCamera, id)
+    const { x, y, z } = camera.position
+    const direction = camera.getWorldDirection(new Vector3())
+    const center = y - (z * direction.y) / direction.z
+    const radius = Math.hypot(x, z)
+    const bearing = Math.atan2(x, z)
+    // Maximum phone enlargement for each family in Printer3D.css. Sample the
+    // full orbit so the screen, bed and rear-panel detail fit on reset.
+    const crop = { p3: 1.55, p2: 1.32, x2: 1.32, h2: 1.22, a1: 1.22, a2: 1.22 }[family] || 1.06
+    for (let step = 0; step < 24; step++) {
+      const angle = bearing + (step * Math.PI) / 12
+      camera.position.set(Math.sin(angle) * radius, y, Math.cos(angle) * radius)
+      camera.lookAt(0, center, 0)
+      camera.updateMatrixWorld()
+      for (const vertex of vertices) {
+        point.copy(vertex).project(camera)
+        if (!(Math.abs(point.x) * crop < 1 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1))
+          assert.fail(id + ' 机型在第 ' + step + ' 个角度超出取景范围')
+      }
+    }
+  }
+  assert.equal(portraits.size, presets.length)
+  assert.equal(asset('printers/generic.webp').toString('ascii', 8, 12), 'WEBP')
 })

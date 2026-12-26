@@ -6,39 +6,55 @@
 
 ## 直接导入
 
-[项目锁文件](../../../package-lock.json)固定 `@lobehub/ui@6.32.0`、`@lobehub/icons@6.21.0` 与 `@lobehub/fluent-emoji@5.0.1`。三者属于构建依赖。下表逐项列出页面直接引用的 UI 包子路径。图标和表情依赖的安装记录不代表页面直接调用。各路径以 `@lobehub/ui/` 为起点，`es/` 下的发布模块可按目录对应到上游 `src/`，入口可能再导出其他组件。
+[项目锁文件](../../../package-lock.json)固定 `@lobehub/ui@6.32.0`、`@lobehub/icons@6.21.0` 与 `@lobehub/fluent-emoji@5.0.1`。三者属于构建依赖。下表按源码文件列出页面直接引用的 UI 包子路径。图标和表情依赖的安装记录不代表页面直接调用。各路径以 `@lobehub/ui/` 为起点，`es/` 下的发布模块可按目录对应到上游 `src/`，入口可能再导出其他组件。
 
 [主应用](https://github.com/lobehub/lobehub/blob/7fe5e4ac83e42010ce5de657ac4c28c0aaeb7762/LICENSE)使用独立的社区许可。此处记录的是 MIT 组件库。主应用的界面仅供对照。渲染覆盖范围、消息替换与工坊资源许可见[组件说明](../../../docs/components.md#lobe-ui-页面适配)。
 
 | 调用点（相对 src） | 直接导入的包内路径 |
 | --- | --- |
-| [Chat.jsx](../../Chat.jsx) | `es/Flex/index` |
+| [Chat.jsx](../../Chat.jsx) | `es/ComparisonTable/ComparisonTable`、`es/Flex/index` |
 | [Guide.jsx](../../Guide.jsx) | `es/ActionIcon/ActionIcon`、`es/GuideCard/GuideCard` |
-| [Home.jsx](../../Home.jsx) | `es/Block/Block`、`es/Button/Button`、`es/EntityCard/EntityCard`、`es/Flex/index`、`es/FollowUp/FollowUp`、`es/GuideCard/GuideCard`、`es/chat/ChatInputArea/components/ChatInputActionBar`、`es/chat/ChatInputArea/components/ChatInputAreaInner` |
+| [Home.jsx](../../Home.jsx) | `es/Button/Button`、`es/EntityCard/EntityCard`、`es/Flex/index`、`es/FollowUp/FollowUp`、`es/Grid/Grid`、`es/GuideCard/GuideCard` |
 | [Materials.jsx](../../Materials.jsx) | `es/ActionIcon/ActionIcon`、`es/Empty/Empty`、`es/Segmented/Segmented` |
 | [Metrics.jsx](../../Metrics.jsx) | `es/Empty/Empty`、`es/Statistic/Statistic` |
 | [Queue.jsx](../../Queue.jsx) | `es/Badge/Badge`、`es/Statistic/Statistic` |
 | [RoomShell.jsx](../../RoomShell.jsx) | `es/ActionIcon/ActionIcon`、`es/Avatar/Avatar`、`es/Hotkey/Hotkey`、`es/List/List`、`es/SideNav/SideNav` |
-| [Settings.jsx](../../Settings.jsx) | `es/Alert/Alert`、`es/Empty/Empty` |
+| [Settings.jsx](../../Settings.jsx) | `es/Alert/Alert`、`es/Avatar/Avatar`、`es/Empty/Empty` |
 | [Submit.jsx](../../Submit.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/Descriptions/Descriptions` |
-| [Workshop.jsx](../../Workshop.jsx) | `es/ActionIcon/index`、`es/Block/index`、`es/Button/Button`、`es/EntityCard/index`、`es/Grid/index`、`es/SearchBar/index`、`es/Tabs/index` |
-| [chat/Composer.jsx](../../chat/Composer.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/chat/ChatInputArea/components/ChatInputActionBar`、`es/chat/ChatInputArea/components/ChatInputAreaInner` |
-| [chat/History.jsx](../../chat/History.jsx) | `es/SearchBar/SearchBar` |
-| [chat/Sidebar.jsx](../../chat/Sidebar.jsx) | `es/ActionIcon/index`、`es/Avatar/Avatar`、`es/Layout/components/LayoutSidebar`、`es/Layout/components/LayoutSidebarInner`、`es/List/ListRow`、`es/List/index` |
+| [Workshop.jsx](../../Workshop.jsx) | `es/ActionIcon/index`、`es/Block/index`、`es/Button/Button`、`es/EntityCard/index`、`es/Grid/index`、`es/SearchBar/index`、`es/Steps/index`、`es/Tabs/index` |
+| [chat/AssistantAvatar.jsx](../../chat/AssistantAvatar.jsx) | `es/AgentAvatar/AgentAvatar` |
+| [chat/AttachmentPromptBar.jsx](../../chat/AttachmentPromptBar.jsx) | `es/ActionIcon/ActionIcon`、`es/FileTypeIcon/FileTypeIcon`、`es/Tooltip/TooltipGroup` |
+| [chat/Composer.jsx](../../chat/Composer.jsx) | `es/Button/Button`、`es/chat/ChatInputArea/components/ChatInputActionBar`、`es/chat/ChatInputArea/components/ChatInputAreaInner` |
+| [chat/ConversationSync.jsx](../../chat/ConversationSync.jsx) | `es/List/ListRow` |
+| [chat/History.jsx](../../chat/History.jsx) | `es/EntityCard/EntityCard`、`es/SearchBar/SearchBar` |
+| [chat/SharedConversation.jsx](../../chat/SharedConversation.jsx) | `es/Flex/FlexBasic`、`es/Text/Text` |
+| [chat/Sidebar.jsx](../../chat/Sidebar.jsx) | `es/ActionIcon/index`、`es/Avatar/Avatar`、`es/Hotkey/Hotkey`、`es/Layout/components/LayoutSidebar`、`es/Layout/components/LayoutSidebarInner`、`es/List/ListRow`、`es/List/index` |
 | [chat/Thread.jsx](../../chat/Thread.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/FollowUp/FollowUp`、`es/Input/TextArea`、`es/Tooltip/TooltipGroup`、`es/chat/ChatItem/ChatItem`、`es/chat/LoadingDots/LoadingDots` |
-| [chat/Toolbar.jsx](../../chat/Toolbar.jsx) | `es/ActionIcon/ActionIcon`、`es/Segmented/Segmented`、`es/chat/ChatHeader/ChatHeader`、`es/chat/ChatHeader/ChatHeaderTitle` |
-| [chat/Uploads.jsx](../../chat/Uploads.jsx) | `es/ActionIcon/ActionIcon`、`es/FileTypeIcon/FileTypeIcon`、`es/SearchBar/SearchBar`、`es/Upload/Upload` |
-| [chat/Welcome.jsx](../../chat/Welcome.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/Flex/index`、`es/List/List`、`es/Tag/Tag`、`es/Text/Text` |
-| [ui/ChatParts.jsx](../../ui/ChatParts.jsx) | `es/ActionIcon/ActionIcon`、`es/Block/Block`、`es/Button/Button`、`es/EntityCard/EntityCard`、`es/Layout/components/LayoutToc`、`es/Tag/Tag` |
+| [chat/Toolbar.jsx](../../chat/Toolbar.jsx) | `es/ActionIcon/ActionIcon`、`es/Flex/FlexBasic`、`es/Segmented/Segmented`、`es/Text/Text`、`es/chat/ChatHeader/ChatHeader`、`es/chat/ChatHeader/ChatHeaderTitle` |
+| [chat/Uploads.jsx](../../chat/Uploads.jsx) | `es/ActionIcon/ActionIcon`、`es/SearchBar/SearchBar`、`es/Upload/Upload` |
+| [chat/Welcome.jsx](../../chat/Welcome.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/Flex/index`、`es/List/List`、`es/Tabs/Tabs`、`es/Text/Text` |
+| [ui/ChatParts.jsx](../../ui/ChatParts.jsx) | `es/ActionIcon/ActionIcon`、`es/Block/Block`、`es/Button/Button`、`es/EntityCard/EntityCard`、`es/Layout/components/LayoutToc`、`es/ScrollArea/ScrollArea`、`es/Tag/Tag`、`es/chat/ChatHeader/ChatHeader`、`es/chat/ChatItem/ChatItem` |
 | [ui/LobeRoot.jsx](../../ui/LobeRoot.jsx) | `es/ConfigProvider/index`、`i18n`、`style.css`、`theme.css` |
-| [ui/ModelLibrary.jsx](../../ui/ModelLibrary.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/FileTypeIcon/FileTypeIcon`、`es/Grid/Grid`、`es/ScrollArea/ScrollArea`、`es/Tag/Tag`、`es/mobile/ChatHeader/ChatHeader` |
+| [ui/ModelLibrary.jsx](../../ui/ModelLibrary.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/EntityCard/index`、`es/FileTypeIcon/FileTypeIcon`、`es/Grid/Grid`、`es/ScrollArea/ScrollArea`、`es/Tag/Tag`、`es/mobile/ChatHeader/ChatHeader` |
 | [ui/PrintMark.jsx](../../ui/PrintMark.jsx) | `es/AgentAvatar/AgentAvatar` |
+| [workshop/OpenCatalog.jsx](../../workshop/OpenCatalog.jsx) | `es/Block/index`、`es/Button/Button`、`es/EntityCard/index`、`es/Grid/index` |
+| [workshop/SourceDetails.jsx](../../workshop/SourceDetails.jsx) | `es/Tag/Tag` |
 
 在工作树执行 `rg -n "@lobehub/ui/" src -g '*.jsx'` 可复核导入。打包报告中的 `packages` 将同包代码合并，无法逐项证明控件已经显示。运行验收还需要进入对应页面并触发编辑、预览或上传等状态。
 
+## 发送按钮与图标
+
+[Composer.jsx](../../chat/Composer.jsx) 和 [Composer.css](../../chat/Composer.css) 局部移植 [Lobe Editor 7.4.1](https://github.com/lobehub/lobe-editor/tree/e6f7a0e96e503caa1c6bafb926ccb0a18b82db2e/src/react/SendButton) 的圆形按钮、发送与停止图标。本站用 Lobe UI Button 承载图标，由 assistant-ui 处理发送和取消。未加载 Lobe Editor 运行时。独立的 [MIT 许可](../../chat/Composer.Editor.LICENSE) 由 Vite 原样分发至 `LICENSE.lobe-editor.txt`，SHA-256 为 `854eb89325647c694b9d7933b253d7ad42e898cf4b083c00f6a84da6bf309a36`。
+
+| Lobe Editor 上游文件 | 上游 SHA-256 |
+| --- | --- |
+| `src/react/SendButton/SendButton.tsx` | `acf87a2e9e5131b129300d7be122561056118d7f829af2cff694a1db9efe9284` |
+| `src/react/SendButton/components/SendIcon.tsx` | `183260a02dd2522423f37fd6a209e4144d1453467fc18b0e5794d81bd50695d9` |
+| `src/react/SendButton/components/StopIcon.tsx` | `c7e5077902d12fafc8396722fa68cfc8c66e81cd6fa8bac5b19bc000f3514430` |
+
 ## 适配清单
 
-下表仅列出源码注释中可定位到具体文件的补充适配和样式参考，排除上表中直接导入的同名路径。摘要对应固定提交的上游原件，可用来核对参考版本。它不代表本地实现与原件字节一致，表行数也不能当成界面中的控件数。
+下表仅列出源码注释中可定位到具体文件的 Lobe UI 适配、生成素材和样式参考，排除上表中直接导入的同名路径。摘要对应固定提交的上游原件，可用来核对参考版本。它不代表本地实现与原件字节一致，表行数也不能当成界面中的控件数。
 
 | 本地文件 | 上游文件 | 上游 SHA-256 |
 | --- | --- | --- |
@@ -79,7 +95,6 @@
 | `src/Queue.jsx` | `src/Steps/Steps.tsx` | `68c2728a5cb07aace402a4f6984dbaf3a9c8efa3f4efb35652a597bf29de827e` |
 | `src/Settings.css` | `src/Alert/Alert.tsx` | `9b0005480303b4db4e3a3b6b265e2626832365a0aaea76205ef6e09b710c2bdb` |
 | `src/Settings.css` | `src/ProfileCard/style.ts` | `84557efb6dc747fc4eb4832a3bb8935836edbdc07c1b02c8caf3b8e5366d87ee` |
-| `src/Settings.jsx` | `src/Avatar/utils.ts` | `86b3ff401253fc3f9697ae5440067e940595657c7d5530e07697573f72739ade` |
 | `src/Settings.jsx` | `src/FormKit/Field.tsx` | `5fc09e2124be3e79ee3619b14256f5aed1ffe2101cf4353e7a13b0486d145903` |
 | `src/Settings.jsx` | `src/FormKit/SubmitFooter.tsx` | `1a67e3822ce67625552f04931fb2679e0922b427b8771198883d00b56c3b6cc4` |
 | `src/Settings.jsx` | `src/List/ListRow.tsx` | `08b100680d8d3e35d4083116bafb6f873baf7b7d9765dcb75169f8a3e5b66f3a` |
@@ -91,7 +106,6 @@
 | `src/Submit.css` | `src/FormKit/style.ts` | `ba17882b7286894adcd7c3ef37ca64fd408b0c31a41082e513ff3e7475aea834` |
 | `src/Submit.css` | `src/ReceiptCard/style.ts` | `7487caf3f8b72770e14a5a0a7ee6b45bbaeb49aa2b375347c098c0b86d1ae866` |
 | `src/Submit.css` | `src/Upload/style.ts` | `4bc428ae9064a86172f550c32820d05874f4b10c98c1aaabe8b867ac135b8bab` |
-| `src/Submit.jsx` | `src/FormKit/Field.tsx` | `5fc09e2124be3e79ee3619b14256f5aed1ffe2101cf4353e7a13b0486d145903` |
 | `src/Submit.jsx` | `src/FormKit/SubmitFooter.tsx` | `1a67e3822ce67625552f04931fb2679e0922b427b8771198883d00b56c3b6cc4` |
 | `src/Submit.jsx` | `src/ReceiptCard/ReceiptCard.tsx` | `7d4ed6fe5143b4b140a9255d749f9cdcf6b3709b356077c6bd9e4794c812faa9` |
 | `src/Submit.jsx` | `src/Upload/Upload.tsx` | `4c609bab0c2ce1f2b6dc652a3322e938bb64ba9862bd7d00ae3eb89588dde87d` |
@@ -100,12 +114,11 @@
 | `src/base.css` | `src/Icon/components/utils.ts` | `b0aa1b0f05492ddce87654f06fa2162a9863f16ad5a5c339d6d6c933f1ea6dff` |
 | `src/base.css` | `src/styles/theme/token/font.ts` | `aa5afbc37ca6d9d9d4b126b57ab64f05093eb82d419d3a57b1156e765675f8ec` |
 | `src/base.css` | `src/styles/theme/token/static.ts` | `3702e5e7db1cfd8806f3bac58cfc6603e1219a0a4876b4dcb6e9aede1fd7c405` |
-| `src/chat/AttachmentPromptBar.css` | `src/ActionIcon/style.ts` | `89e28d376f6bbfd7397375c5aa9a706843e4b489c456fc2340f386345d4b1b8b` |
-| `src/chat/AttachmentPromptBar.css` | `src/ActionIconGroup/style.ts` | `d1c82e2c856c1649232fb49d9649d3468b880669b1870497296d6027e6e61c23` |
-| `src/chat/AttachmentPromptBar.jsx` | `src/ActionIcon/ActionIcon.tsx` | `41cdd3574894b63dd0a004ab7fb55961a9a5a99fc2b721deb4f1d00baf375061` |
-| `src/chat/AttachmentPromptBar.jsx` | `src/ActionIconGroup/ActionIconGroup.tsx` | `70fd66c7d88b5e46c2a2490c7815379fd91f4a124334c70deda64d082de85ab6` |
-| `src/chat/AttachmentPromptBar.jsx` | `src/FileTypeIcon/FileTypeIcon.tsx` | `60fbf4da2fc5cf1a5d3c38cc494a20834819ae16b5a04cf2b0effdbfb344dcbd` |
-| `src/chat/AttachmentPromptBar.jsx` | `src/FileTypeIcon/components/FileIcon.tsx` | `86606c8b85cf74fd7062cf16d381bfd5a0472ccbfb57eccfb307d0484d991391` |
+| `src/chat/AssistantAvatar.stills.js` | `src/AgentAvatar/eyes.ts` | `7fcfb4b33120bedca5885c1f271a5744eec7d8f2552018568c55c38391018d88` |
+| `src/chat/AssistantAvatar.stills.js` | `src/AgentAvatar/look.ts` | `b9eb42ed34a98b514444aa64fef6bbc6a575c6c0d485ff9c3d7f4ddf38a83cdc` |
+| `src/chat/AssistantAvatar.stills.js` | `src/AgentAvatar/shapes.ts` | `cc2f22220e3486b48641b45aa87dc0aaa7024b37f733d2e24e6974a913953414` |
+| `src/chat/AssistantAvatar.stills.js` | `src/AgentAvatar/still.ts` | `0a83c2d609d57913148087eb5f2e0bcdd077f11a6580bc15cb3d43719f043d3a` |
+| `src/chat/AssistantAvatar.stills.js` | `src/AgentAvatar/stills.generated.ts` | `4367d588e5e7b93c8b248211e0ba101f1c9f93563f59cbf26330b2679609960f` |
 | `src/chat/AttachmentPromptBar.jsx` | `src/Upload/Upload.tsx` | `4c609bab0c2ce1f2b6dc652a3322e938bb64ba9862bd7d00ae3eb89588dde87d` |
 | `src/chat/AttachmentPromptBar.jsx` | `src/Upload/helpers.ts` | `2ac22f06cf8c965b712a2d99326403f28ea5814ff843216d6211d8b1e96daf87` |
 | `src/chat/Composer.css` | `src/chat/ChatInputArea/style.ts` | `8d856a34bd9d86e98c8a7ff22408d53ae64bcb9f2401f3edd787cc642d23c210` |

@@ -3,13 +3,14 @@ const stages = ['planning', 'validating', 'modeling', 'saving']
 const validReply = (value) => typeof value?.reply === 'string' && value.reply.trim().length > 0
 
 // A chat POST may have already saved a model. Never replay it on a broken stream.
-async function readChat(body, onStage) {
+async function readChat(body, onStage, onDelta) {
   const reader = body.getReader()
   const decoder = new TextDecoder('utf-8', { fatal: true })
   let bytes = 0
   let buffer = ''
   let terminal
   let lastStage = -1
+  let previewSize = 0
   try {
     while (true) {
       const { value, done } = await reader.read()
@@ -26,7 +27,11 @@ async function readChat(body, onStage) {
           const index = stages.indexOf(frame.stage)
           if (index <= lastStage) throw new Error()
           lastStage = index
-          onStage(frame.stage)
+          onStage?.(frame.stage)
+        } else if (frame.type === 'delta' && onDelta && lastStage === 0) {
+          if (typeof frame.text !== 'string' || !frame.text || (previewSize += frame.text.length) > 2800)
+            throw new Error()
+          onDelta(frame.text)
         } else if (frame.type === 'result' && validReply(frame.result)) {
           terminal = frame
         } else if (
@@ -53,10 +58,13 @@ export async function api(path, options = {}) {
   if (!path.startsWith('/api/') || new URL(path, location.origin).origin !== location.origin) {
     throw new Error('无法访问工作台以外的接口。')
   }
-  const { body, headers, signal, onStage, method = 'GET', ...rest } = options
+  const { body, headers, signal, onStage, onDelta, method = 'GET', ...rest } = options
   const isJson = body !== undefined && !(body instanceof FormData)
   const fields = new Headers(headers)
-  const progress = path === '/api/chat' && method === 'POST' && typeof onStage === 'function'
+  const chat = path === '/api/chat' && method === 'POST'
+  const preview = chat && typeof onDelta === 'function'
+  const progress = preview || (chat && typeof onStage === 'function')
+  if (preview) fields.set('X-Printroom-Stream', 'text')
   fields.set('Accept', progress ? ndjson : 'application/json')
   if (isJson) fields.set('Content-Type', 'application/json')
   const timeout = AbortSignal.timeout(method === 'GET' ? 20000 : 180000)
@@ -76,7 +84,7 @@ export async function api(path, options = {}) {
     if (response.status === 204 && !progress) return {}
     const mime = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
     if (progress && response.ok && mime === ndjson) {
-      const frame = await readChat(response.body, onStage)
+      const frame = await readChat(response.body, onStage, preview ? onDelta : null)
       if (frame.type === 'result') return frame.result
       failure = frame.status
       json = frame

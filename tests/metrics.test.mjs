@@ -63,7 +63,7 @@ async function setup(t) {
   }
   const save = (data, code, user = 1) => call(user, '/api/admin/metrics/a', data, code)
   const price = (data, code, user = 1) => call(user, '/api/admin/metrics/rates', data, code)
-  return { db, call, save, price }
+  return { db, call, save, price, submit }
 }
 
 test('Itemized totals keep unknown amounts distinct from free items and count waste once', () => {
@@ -212,4 +212,51 @@ test('Admin measurements keep compensation separate from other expenses, includi
     assert.equal(saved.cost.missing.includes('compensation'), compensation === null)
     assert.equal((await call(2)).jobs[0].actual, null)
   }
+})
+
+test('A New Year pause and clearance stay with the submitted job, with only final actuals in totals', async (t) => {
+  const { submit, db, call, price } = await setup(t)
+  const at = (min) => new Date(Date.parse('2026-12-31T16:00:00Z') + min * 60000).toISOString()
+  submit.run('dec', 'December', 2, at(-8), at(-8))
+  submit.run('jan', 'January', 3, at(0), at(0))
+  const move = db.prepare('UPDATE jobs SET status=?, updated_at=? WHERE id=?')
+  for (const [status, min] of [
+    ['printing', -6],
+    ['paused', -1],
+    ['printing', 1],
+    ['awaiting_clear', 4],
+    ['failed', 12],
+  ])
+    move.run(status, at(min), 'dec')
+  await price({ ...rates, shareEstimate: true })
+  const zero = {
+    ...actual,
+    grams: 0,
+    wasteG: 0,
+    energyKwh: 0,
+    laborMin: 0,
+    machineMin: 0,
+    compensation: 0,
+    shipping: 0,
+  }
+  await call(1, '/api/admin/metrics/dec', { ...actual, kind: 'estimate' })
+  await call(1, '/api/admin/metrics/dec', { ...zero, shipping: 99 })
+  await call(1, '/api/admin/metrics/dec', { ...zero, version: 1, shipping: 4.015, grams: 10, wasteG: 10 })
+  await call(1, '/api/admin/metrics/jan', zero)
+  const { jobs, summary } = await call()
+  const [jan, dec] = jobs
+  assert.equal(jan.createdAt, at(0))
+  assert.equal(jan.actual.cost.total, 0)
+  assert.equal(dec.createdAt, at(-8))
+  assert.deepEqual([dec.waitMin, dec.printMin, dec.pauseMin, dec.clearMin], [2, 8, 2, 8])
+  assert.equal(dec.actual.cost.shipping, 4.02)
+  assert.equal(summary.total, 4.42)
+  assert.equal(summary.recorded, 2)
+  assert.equal(summary.failed, 1)
+  assert.equal(summary.grams, 10)
+  assert.equal(summary.wasteG, 10)
+  const member = await call(2)
+  assert.equal(member.jobs[0].estimate.cost.total, 36.3)
+  assert.equal(member.jobs[0].actual, null)
+  assert.doesNotMatch(JSON.stringify(member), /January|internal|shipping|4\.42/)
 })

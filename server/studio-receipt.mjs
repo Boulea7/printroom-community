@@ -2,16 +2,52 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createReadStream, realpathSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { studioPlan, matchesProfile } from '../src/studio-settings.mjs'
 
 const settingsDigest = (value) => createHash('sha256').update(value).digest('hex')
 const adoption = z.object({ handoffId: z.uuid(), version: z.uuid(), confirmed: z.literal(true) }).strict()
+// Only this bounded projection of Studio's exported settings can be stored.
+// Keep a separate version binding for old CLIs which write only time and weight.
+export const wallRetryWarning = (tCode) =>
+  'Classic 墙路径裁剪报错，已改用 Arachne 复切。请在桌面同步墙生成器并检查悬垂' +
+  (tCode ? '及 T65535 诊断。' : '。')
+
+const appliedProfile = z
+  .object({
+    layerHeight: z.number().positive().max(0.48),
+    initialLayer: z.number().positive().max(0.8),
+    nozzle: z.number().positive().max(0.8),
+    walls: z.number().int().min(1).max(20),
+    supports: z.boolean(),
+    infill: z.number().min(0).max(100),
+    copies: z.number().int().min(1).max(100),
+    dimensions: z.array(z.number().positive().max(330.01)).length(3),
+    material: z.enum(['PLA Basic', 'PLA Palette', 'PLA Matte', 'PETG HF', 'TPU 75A']),
+    diameter: z.number().positive().max(2.85),
+    type: z.enum(['Standard', 'TPU285']),
+    filamentId: z.string().regex(/^GF[A-Z]\d{2}$/),
+    hex: z
+      .string()
+      .regex(/^#[\dA-F]{6}$/)
+      .nullable(),
+    bed: z.literal('Textured PEI Plate'),
+    retriedWith: z.literal('arachne').optional(),
+  })
+  .strict()
 const output = z
   .object({
     seconds: z.number().int().positive().max(2592000),
     durationMin: z.number().int().positive().max(43200),
     grams: z.number().positive().max(1000000),
-    warning: z.enum(['', 'Studio 输出诊断，请在桌面端核对', 'Studio 报告 T65535，请在桌面端核对切片']),
+    warning: z.enum([
+      wallRetryWarning(false),
+      wallRetryWarning(true),
+      '',
+      'Studio 输出诊断，请在桌面端核对',
+      'Studio 报告 T65535，请在桌面端核对切片',
+    ]),
     dispatched: z.literal(false),
+    applied: appliedProfile.optional(),
   })
   .strict()
 const stale = () => {
@@ -48,7 +84,7 @@ function current(db, jobId, handoffId) {
     j.status !== 'ready' ||
     j.disabled !== 0 ||
     j.printer_id !== 'h3c' ||
-    j.format !== 'stl' ||
+    !['stl', 'obj', '3mf'].includes(j.format) ||
     !z.uuid().safeParse(j.model_id).success ||
     !z.uuid().safeParse(handoffId).success
   )
@@ -58,8 +94,14 @@ function current(db, jobId, handoffId) {
 
 // Called only by the operator CLI, never from an HTTP request.
 export function saveStudioReceipt(db, ticket, digest, result) {
-  const { seconds, durationMin, grams, warning } = output.parse(result)
+  const { seconds, durationMin, grams, warning, applied } = output.parse(result)
   if (Math.ceil(seconds / 60) !== durationMin) stale()
+  const retried = [wallRetryWarning(false), wallRetryWarning(true)].includes(warning)
+  if (
+    retried !== Boolean(applied?.retriedWith) ||
+    (retried && (applied.material !== 'PLA Basic' || ![0.4, 0.6].includes(applied.nozzle)))
+  )
+    stale()
   return atomic(db, () => {
     const j = current(db, ticket.jobId, ticket.handoffId)
     const s = ticket.settings
@@ -67,18 +109,28 @@ export function saveStudioReceipt(db, ticket, digest, result) {
       j.digest !== digest ||
       j.model_id !== ticket.modelId ||
       j.settings !== JSON.stringify(s) ||
-      ticket.format !== 'stl' ||
+      ticket.format !== j.format ||
       ticket.printerId !== j.printer_id ||
       ticket.printerModel !== 'H3C' ||
-      ticket.support !== 'h3c' ||
-      s.nozzle !== 0.4 ||
-      s.copies !== 1 ||
-      s.materialIds.length !== 1 ||
-      ticket.materials?.[0]?.id !== s.materialIds[0] ||
-      ticket.materials[0].material !== 'PLA Basic' ||
-      ticket.materials[0].diameter !== 1.75
+      ticket.support !== 'h3c'
     )
       stale()
+    const plan = studioPlan(s, ticket.materials, ticket.format)
+    if (plan.reason) stale()
+    if (applied) {
+      if (
+        ['nozzle', 'layerHeight', 'infill', 'walls', 'supports', 'copies'].some((k) => applied[k] !== s[k]) ||
+        !matchesProfile(plan, applied)
+      )
+        stale()
+    } else if (
+      ticket.format !== 'stl' ||
+      s.nozzle !== 0.4 ||
+      s.copies !== 1 ||
+      plan.material !== 'PLA Basic'
+    ) {
+      stale()
+    }
     const version = randomUUID()
     const changed = db
       .prepare(
@@ -103,6 +155,12 @@ export function saveStudioReceipt(db, ticket, digest, result) {
         new Date().toISOString(),
       )
     if (!changed.changes) stale()
+    if (applied)
+      db.prepare('INSERT OR REPLACE INTO studio_profiles(handoff,version,profile) VALUES(?,?,?)').run(
+        ticket.handoffId,
+        version,
+        JSON.stringify(applied),
+      )
     return version
   })
 }
@@ -113,6 +171,10 @@ export function registerStudio(app, ctx, native) {
     handoff TEXT PRIMARY KEY,job TEXT NOT NULL,model TEXT NOT NULL,digest TEXT NOT NULL,
     settings TEXT NOT NULL, version TEXT NOT NULL,seconds INTEGER NOT NULL,minutes INTEGER NOT NULL,
     grams REAL NOT NULL, warning TEXT NOT NULL,created TEXT NOT NULL,accepted TEXT,actor INTEGER)`)
+  db.exec(`CREATE TABLE IF NOT EXISTS studio_profiles(
+    handoff TEXT PRIMARY KEY REFERENCES studio_receipts(handoff) ON DELETE CASCADE,
+    version TEXT NOT NULL, profile TEXT NOT NULL)`)
+  const profile = db.prepare('SELECT profile FROM studio_profiles WHERE handoff=? AND version=?')
   const endpoint = '/api/admin/studio/:jobId'
   function auth(req) {
     if (req.user?.role !== 'admin') throw Object.assign(new Error('需要管理员权限'), { statusCode: 403 })
@@ -128,6 +190,8 @@ export function registerStudio(app, ctx, native) {
     )
       stale()
     const { layerHeight, nozzle } = JSON.parse(j.settings)
+    const snapshot = profile.get(r.handoff, r.version)
+    const applied = snapshot ? appliedProfile.parse(JSON.parse(snapshot.profile)) : null
     return {
       handoffId: r.handoff,
       version: r.version,
@@ -135,8 +199,9 @@ export function registerStudio(app, ctx, native) {
       durationMin: r.minutes,
       grams: r.grams,
       warning: r.warning,
-      layerHeight,
-      nozzle,
+      applied,
+      layerHeight: applied?.layerHeight ?? layerHeight,
+      nozzle: applied?.nozzle ?? nozzle,
       createdAt: r.created,
       acceptedAt: r.accepted,
     }
@@ -158,11 +223,17 @@ export function registerStudio(app, ctx, native) {
       const j = current(db, req.params.jobId, handoffId)
       const r = get.get(handoffId)
       if (!r || r.version !== version || r.accepted) stale()
-      return { j, r, receipt: project(j, r) }
+      const receipt = project(j, r)
+      if (receipt.applied) {
+        const settings = JSON.parse(j.settings)
+        const current = ctx.assets().materials.find((m) => m.id === settings.materialIds[0])
+        if (!matchesProfile(studioPlan(settings, [current], j.format), receipt.applied)) stale()
+      }
+      return { j, r, receipt }
     }
     // Stream outside the SQLite write transaction, then recheck the row and file identity.
     const before = candidate()
-    const path = join(realpathSync(ctx.dataDir), 'models', before.j.model_id + '.stl')
+    const path = join(realpathSync(ctx.dataDir), 'models', before.j.model_id + '.' + before.j.format)
     function identity() {
       try {
         if (realpathSync(path) !== path) stale()

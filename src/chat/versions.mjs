@@ -68,6 +68,9 @@ export function versionOptions(state, messages, index) {
   return {
     index: cursor + 1,
     count: keys.length,
+    at,
+    // The active slot reads the live messages. Keep sibling identity for a guarded commit.
+    paths: keys.map((key) => siblings.get(key) ?? null),
     prev: siblings.get(keys[cursor - 1]),
     next: siblings.get(keys[cursor + 1]),
   }

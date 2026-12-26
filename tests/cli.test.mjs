@@ -13,11 +13,13 @@ import rateLimit from '@fastify/rate-limit'
 import multipart from '@fastify/multipart'
 import auth from '../server/auth.mjs'
 import models from '../server/models.mjs'
+import workshop from '../server/workshop.mjs'
 import jobs from '../server/jobs.mjs'
 import metrics from '../server/metrics.mjs'
 import { filaments, filamentTiers } from '../src/filaments.mjs'
 import { parseCatalog } from '../server/catalog.mjs'
-import { normalize } from '../cli/client.mjs'
+import { inventory, normalize, reviewJob, workshop as searchWorkshop } from '../cli/client.mjs'
+import cliPackage from '../cli/package.json' with { type: 'json' }
 
 const cli = fileURLToPath(new URL('../cli/printroom.mjs', import.meta.url))
 
@@ -55,6 +57,7 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   await app.register(multipart)
   await auth(app, ctx)
   await models(app, ctx)
+  await workshop(app, ctx)
   ctx.catalog = parseCatalog({
     activeId: 'tiny',
     models: [
@@ -102,6 +105,7 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
     return { ok: true }
   })
   const messages = []
+  app.get('/api/chat', async () => ({ providers: ['local', 'codex'], codexMode: 'cli' }))
   app.post('/api/chat', async ({ body }) => {
     messages.push(body)
     return {
@@ -146,7 +150,7 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
       })
     })
   }
-  assert.equal((await run(['--version'])).version, '0.2.0')
+  assert.equal((await run(['--version'])).version, cliPackage.version)
   const login = await run(['login', 'Fixture', '--site', site, '--password-stdin'], false, pass + '\n')
   assert.deepEqual(login, { site, username: 'Fixture', role: 'admin' })
   const config = join(dir, 'printroom')
@@ -157,6 +161,35 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   await run(['status', '--site', 'https://example.org'], true)
   assert.equal((await run(['status'])).connected, false)
   assert.deepEqual((await run(['slots'])).slots, [])
+  assert.equal((await run(['assets', 'fixture', '--grams', '350'])).materials[0].singleRollEnough, false)
+  await run(['assets', '--grams', '0'], true)
+  const catalogEntry = (
+    await run(['workshop', '随手盘', '--source', 'local', '--max-edge', '128'])
+  ).items.find((i) => i.id === 'duo')
+  assert.equal(catalogEntry.importable, true)
+  assert.equal(catalogEntry.preview, site + '/#workshop?id=duo')
+  assert.equal(
+    (await run(['workshop', '随手盘', '--max-edge', '127'])).items.some((i) => i.id === 'duo'),
+    false,
+  )
+  await run(['workshop', '--source', 'unknown'], true)
+  await run(['workshop', '--max-edge', '0'], true)
+  const reference = (await run(['workshop', '--source', 'makerworld'])).items[0]
+  assert.equal(reference.importable, false)
+  await run(['import', reference.id, '--confirm'], true)
+  await run(['import', 'missing', '--confirm'], true)
+  assert.equal((await run(['import', 'duo'])).imported, false)
+  assert.equal((await run(['models'])).models.length, 0)
+  const imported = await run(['import', 'duo', '--confirm'])
+  assert.equal(imported.imported, true)
+  assert.equal(imported.submitted, false)
+  assert.deepEqual(imported.model.dimensions, catalogEntry.dimensions)
+  assert.equal(imported.nextModelId, imported.model.id)
+  assert.equal((await run(['import', 'duo', '--confirm'])).model.id, imported.model.id)
+  assert.equal((await run(['models', '128x76x19'])).models.length, 1)
+  assert.equal((await run(['models', '随手盘'])).models[0].id, imported.model.id)
+  assert.equal((await run(['models', 'duo'])).models[0].origin, 'local')
+  assert.equal((await run(['queue', '--mine'])).jobs.length, 0)
   assert.equal((await run(['filaments'])).filaments.length, filaments.length)
   const ref = await run(['filaments', 'Pla-BASIC'])
   assert.equal(ref.referenceOnly, true)
@@ -173,6 +206,8 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   assert.equal((await run(['notifications', '--unread'])).notifications.length, 0)
   const obj = 'v 0 0 0\nv 0 2 0\nv 2 0 0\nv 0 0 2\nf 1 2 3\nf 1 3 4\nf 1 4 2\nf 2 4 3\n'
   await writeFile(join(dir, 'part.obj'), obj)
+  await writeFile(join(dir, 'part.gcode.3mf'), obj)
+  await run(['upload', 'part.gcode.3mf'], true)
   const { model } = await run(['upload', 'part.obj'])
   assert.equal(model.triangles, 4)
   await run(['download', model.id, '--out', 'copy.obj'])
@@ -203,6 +238,23 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   assert.equal(draft.job.settings.nozzle, 0.6)
   assert.equal(draft.job.settings.scale, 100)
   assert.equal(draft.durationSource, 'geometry')
+  assert.match(draft.visibility, /私密/)
+  assert.equal(draft.stock[0].pendingG, 800)
+  assert.match(draft.warnings.join(' '), /待验收.*未连接/)
+  assert.deepEqual(draft.dimensionsMm, model.dimensions)
+  const defaultPreview = await run([
+    'preview',
+    model.id,
+    '--title',
+    '测试',
+    '--materials',
+    'fixture',
+    '--scale',
+    '150',
+  ])
+  assert.equal(defaultPreview.job.private, false)
+  assert.match(defaultPreview.visibility, /公开/)
+  assert.deepEqual(defaultPreview.dimensionsMm, [3, 3, 3])
   assert.ok(draft.durationMin > 0)
   assert.equal((await run(['queue'])).jobs.length, 0)
   const offline = await run(['wait'])
@@ -240,6 +292,11 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   assert.equal(messages.at(-1).settings, undefined)
   await run(['chat', '--interactive', '--provider', 'codex'], false, '私有费率\n新方案\n')
   assert.deepEqual(messages.at(-1).history, [])
+  assert.equal(messages.at(-1).codexMode, 'cli')
+  const sent = messages.length
+  await run(['chat', '不应发送', '--provider', 'codex', '--codex-mode', 'api'], true)
+  await run(['chat', '不应发送', '--provider', 'local', '--codex-mode', 'cli'], true)
+  assert.equal(messages.length, sent)
   await run(['chat', '--interactive', '--provider', 'unknown'], true)
   await run(['job', job.id, '--watch', '0'], true)
   const idle = await run(['job', job.id, '--watch', '1'])
@@ -254,7 +311,9 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   const firstPoll = new Promise((resolve) => {
     seenJob = resolve
   })
-  const pending = run(['job', job.id, '--watch', '1'])
+  // The mutating CLI runs in another process. Keep the one-second idle test above,
+  // but allow for process startup and one full polling interval here.
+  const pending = run(['job', job.id, '--watch', '30'])
   await Promise.race([firstPoll, pending])
   seenJob = undefined
   assert.equal((await run(['cancel', job.id])).job.status, 'cancelled')
@@ -309,4 +368,88 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   assert.equal((await readdir(config)).includes(session), false)
   await run(['status'], true)
   for (const name of ['codex', 'claude']) assert.ok((await run(['skill', 'install', name])).installed)
+})
+
+test('agent lookup separates verified single rolls from pending weight, manual slots and telemetry', () => {
+  const base = {
+    brand: 'Fixture',
+    material: 'PLA Basic',
+    color: '白色',
+    diameter: 1.75,
+    grams: 1000,
+    rolls: 2,
+    available: true,
+  }
+  const stock = {
+    connected: true,
+    tools: [{ name: '水口钳', category: '工具', count: 1, verified: false, privateNote: 'omit' }],
+    manualSlots: [{ slot: 1, materialId: 'mixed', privateNote: 'omit' }],
+    liveSlots: [{ slot: 2, materialId: 'mixed', reportedG: 0, privateNote: 'omit' }],
+    materials: [
+      {
+        ...base,
+        id: 'mixed',
+        verifiedG: 400,
+        pendingG: 600,
+        verifiedRolls: 1,
+        maxVerifiedRollG: 400,
+        pack: '混合包装',
+        privateNote: 'omit',
+      },
+      { ...base, id: 'split', verified: true, maxVerifiedRollG: 500 },
+      { ...base, id: 'unknown', verified: true },
+      { ...base, id: 'pending', verified: false },
+      { ...base, id: 'full', verified: true, rolls: 1 },
+      { ...base, id: 'other', color: '黑色' },
+    ],
+  }
+  const result = inventory(stock, { query: 'ＰＬＡ 白 1.75', grams: 501 })
+  assert.equal(result.total, 5)
+  assert.deepEqual(
+    result.materials.map((m) => m.singleRollEnough),
+    [false, false, null, false, true],
+  )
+  assert.deepEqual(result.liveSlots, [{ slot: 2, materialId: 'mixed', reportedG: 0 }])
+  assert.equal(result.manualSlots[0].slot, 1)
+  assert.equal(result.tools.length, 0)
+  assert.doesNotMatch(JSON.stringify(inventory(stock)), /omit/)
+  assert.equal(inventory(stock, { query: '水口钳' }).tools.length, 1)
+  assert.equal(inventory(stock, { query: 'mixed', grams: 400 }).materials[0].singleRollEnough, true)
+  assert.equal(inventory(stock, { query: 'unknown', grams: 1001 }).materials[0].singleRollEnough, false)
+  assert.throws(() => inventory(stock, { grams: 0 }), /克数/)
+  const check = reviewJob(
+    { private: false, settings: { scale: 120 } },
+    { dimensions: [1, 2, 3] },
+    [stock.materials[0]],
+    { connected: false },
+  )
+  assert.deepEqual(check.dimensionsMm, [1.2, 2.4, 3.6])
+  assert.match(check.visibility, /公开/)
+  assert.match(check.warnings.join(' '), /600 g 待验收.*装盘.*未连接/)
+})
+
+test('workshop query is scoped to the current site, with a useful legacy server error', async () => {
+  const site = 'https://example.org'
+  const result = await searchWorkshop(
+    async (path) => {
+      assert.equal(path, 'workshop?q=phone+%26+case&source=makerworld')
+      return {
+        items: [
+          { id: 'mw-cn-1', kind: 'makerworld', title: 'Case', modelId: '1', profileId: '42', secret: 'omit' },
+        ],
+      }
+    },
+    site,
+    { query: 'phone & case', source: 'makerworld' },
+  )
+  assert.equal(result.items[0].importable, false)
+  assert.equal(result.items[0].sourceModelId, '1')
+  assert.equal(result.items[0].profileId, '42')
+  assert.doesNotMatch(JSON.stringify(result), /omit/)
+  await assert.rejects(
+    searchWorkshop(async () => {
+      throw Object.assign(Error(), { status: 404 })
+    }, site),
+    /升级/,
+  )
 })

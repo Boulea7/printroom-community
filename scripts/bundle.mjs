@@ -32,6 +32,7 @@ const files = [
   'mcp/pack.mjs',
   'docs/mcp.md',
   'src/preview-settings.mjs',
+  'src/material-stock.mjs',
 ]
 const artifacts = new Map()
 try {
@@ -43,8 +44,16 @@ try {
     copyFileSync(src, target)
   }
   for (const [name, output, required] of [
-    ['cli', 'printroom.tgz', ['client.mjs', 'printroom.mjs', 'SKILL.md', 'LICENSE', 'estimate.mjs']],
-    ['mcp', 'printroom-mcp.tgz', ['main.mjs', 'shared.mjs', 'estimate.mjs', 'README.md', 'LICENSE']],
+    [
+      'cli',
+      'printroom.tgz',
+      ['client.mjs', 'printroom.mjs', 'SKILL.md', 'LICENSE', 'estimate.mjs', 'material-stock.mjs'],
+    ],
+    [
+      'mcp',
+      'printroom-mcp.tgz',
+      ['main.mjs', 'shared.mjs', 'estimate.mjs', 'material-stock.mjs', 'README.md', 'LICENSE'],
+    ],
   ]) {
     const cwd = join(temp, name)
     if (existsSync(join(root, 'LICENSE'))) copyFileSync(join(root, 'LICENSE'), join(cwd, 'LICENSE'))

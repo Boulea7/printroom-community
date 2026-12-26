@@ -7,31 +7,30 @@ import { ComposerPrimitive as C, useAui, WebSpeechDictationAdapter } from '@assi
 import ChatInputAreaInner from '@lobehub/ui/es/chat/ChatInputArea/components/ChatInputAreaInner'
 import ChatInputActionBar from '@lobehub/ui/es/chat/ChatInputArea/components/ChatInputActionBar'
 import LobeButton from '@lobehub/ui/es/Button/Button'
-import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import { AssistantMenu } from './Toolbar'
 import { Menu } from '@base-ui/react/menu'
 import { Popover } from '@base-ui/react/popover'
 import {
-  SendHorizontal,
+  ArrowUpRight,
   Store,
   Box,
   Check,
   ChevronRight,
-  Infinity as AgentIcon,
+  Sparkles,
   ChevronDown,
   Mic,
   Paperclip,
   Files,
-  Search,
   Slash,
-  Square,
   X,
 } from 'lucide-react'
 import { ChatComposer, LiveText } from '../upstream/beautiful/Chat'
 import { Button } from '../upstream/coss/ui/button'
-import { Input } from '../upstream/coss/ui/input'
+import { pickLibrary, workshopTarget } from './picker.mjs'
+import { readMakerPaste } from '../workshop/search.mjs'
 import {
   AttachmentChip,
+  ModelPicker,
   FileTypeIcon,
   UploadInput,
   AttachmentTrigger,
@@ -40,9 +39,8 @@ import {
   useAttachmentPreview,
 } from './AttachmentPromptBar'
 import { TooltipIconButton } from '../ui/ChatParts'
+import { captureDictation, maxLength as MAX_LENGTH } from './dictation.mjs'
 import './Composer.css'
-
-const MAX_LENGTH = 2000
 
 // The assistant-ui trigger registry manages focus, keyboard
 // navigation, listbox aria attributes, trigger replacement and IME composition.
@@ -89,7 +87,8 @@ function positionCommands(menu) {
   }
 }
 
-function QuickCommands({ chat }) {
+function QuickCommands({ chat, open }) {
+  const aui = useAui()
   const signature = JSON.stringify(chat.commands.map(([, label, prompt]) => [label, prompt]))
   const adapter = useMemo(() => {
     const items = JSON.parse(signature).map(([label, description], i) => ({
@@ -98,11 +97,21 @@ function QuickCommands({ chat }) {
       description,
       id: String(i),
     }))
+    items.push({
+      type: 'workshop',
+      id: 'workshop',
+      label: '搜索创意工坊',
+      description: '站内模型、MakerWorld 精选',
+    })
     return {
       categories: () => [],
       categoryItems: () => items,
       search: (q) =>
-        items.filter((item) => (item.label + ' ' + item.description).toLowerCase().includes(q.toLowerCase())),
+        items.filter(
+          (item) =>
+            (item.label + ' ' + item.description).toLowerCase().includes(q.toLowerCase()) ||
+            (item.id === 'workshop' && /^(mw|makerword)$/i.test(q)),
+        ),
     }
   }, [signature])
   return (
@@ -114,12 +123,20 @@ function QuickCommands({ chat }) {
       aria-label="快捷提示"
       className="pc2-menu pc2-commands"
     >
-      <C.TriggerPopover.Action removeOnExecute onExecute={(item) => chat.pick(item.description)} />
+      <C.TriggerPopover.Action
+        removeOnExecute
+        onExecute={(item) => {
+          if (item.id === 'workshop') {
+            chat.setText(aui.composer.getState().text)
+            open('workshop')
+          } else chat.pick(item.description)
+        }}
+      />
       <C.TriggerPopoverItems aria-label="打印快捷提示">
         {(items) =>
           items.length ? (
             items.map((item, index) => {
-              const Icon = chat.commands[Number(item.id)][0]
+              const Icon = item.id === 'workshop' ? Store : chat.commands[Number(item.id)][0]
               return (
                 <C.TriggerPopoverItem key={item.id} item={item} index={index} className="pc2-item">
                   <Icon />
@@ -152,14 +169,13 @@ function ModelMentions({ chat, chooseModel }) {
       categories: () => [],
       categoryItems: () => [],
       search: (query) =>
-        chat.models
-          .filter((m) => m.name.toLowerCase().includes(query.toLowerCase()))
+        pickLibrary(chat.models, query)
           .slice(0, 12)
           .map((m) => ({
             type: 'model',
             id: m.id,
             label: m.name,
-            description: summary(m),
+            description: summary(m) + ' · #' + m.id.slice(0, 8),
           })),
     }),
     [chat.models],
@@ -188,12 +204,12 @@ function ModelMentions({ chat, chooseModel }) {
             items.map((item, index) => (
               <C.TriggerPopoverItem key={item.id} item={item} index={index} className="pc2-item pc2-mention">
                 <FileTypeIcon name={item.label} size={24} />
-                <span>{item.label}</span>
-                <small>{item.description}</small>
+                <span title={item.label}>{item.label}</span>
+                <small title={item.description}>{item.description}</small>
               </C.TriggerPopoverItem>
             ))
           ) : (
-            <p>没有匹配的模型，请先上传文件。</p>
+            <p>找不到模型。可按名称、尺寸或编号搜索。</p>
           )
         }
       </C.TriggerPopoverItems>
@@ -201,18 +217,8 @@ function ModelMentions({ chat, chooseModel }) {
   )
 }
 
-function AttachMenu({ chat, disabled, chooseModel }) {
+function AttachMenu({ chat, disabled, open }) {
   const upload = useRef(null)
-  const [query, setQuery] = useState('')
-  const [library, setLibrary] = useState(false)
-  const models = chat.models.filter((item) =>
-    (item.name + ' ' + item.format).toLowerCase().includes(query.trim().toLowerCase()),
-  )
-  function choose(model) {
-    chooseModel(model)
-    setLibrary(false)
-    requestAnimationFrame(() => chat.composer.current?.focus())
-  }
   return (
     <>
       <UploadInput
@@ -226,9 +232,9 @@ function AttachMenu({ chat, disabled, chooseModel }) {
         <Menu.Trigger
           disabled={disabled}
           aria-label="打印助手快捷提示"
-          render={<LobeButton variant="ghost" className="pc2-mode" icon={AgentIcon} />}
+          render={<LobeButton variant="ghost" className="pc2-mode" icon={Sparkles} />}
         >
-          <span>助手</span>
+          <span>快捷提示</span>
           <ChevronDown size={14} />
         </Menu.Trigger>
         <Menu.Portal>
@@ -266,20 +272,14 @@ function AttachMenu({ chat, disabled, chooseModel }) {
                   <Paperclip />
                   上传文件<small>STL · OBJ · 3MF</small>
                 </Menu.Item>
-                <Menu.Item
-                  className="pc2-item"
-                  onClick={() => {
-                    setQuery('')
-                    setLibrary(true)
-                  }}
-                >
+                <Menu.Item className="pc2-item" onClick={() => open('library')}>
                   <Box />
                   我的模型<small>@ · {chat.models.length}</small>
                   <ChevronRight />
                 </Menu.Item>
-                <Menu.Item className="pc2-item" onClick={() => chat.navigate('workshop')}>
+                <Menu.Item className="pc2-item" onClick={() => open('workshop')}>
                   <Store />
-                  创意工坊<small>浏览模型</small>
+                  搜索创意工坊<small>含 MakerWorld</small>
                 </Menu.Item>
                 {chat.uploadCount > 0 && (
                   <Menu.Item className="pc2-item" onClick={chat.openUploads}>
@@ -305,63 +305,27 @@ function AttachMenu({ chat, disabled, chooseModel }) {
           </Menu.Portal>
         </Menu.Root>
       </div>
-      <Popover.Root open={library} onOpenChange={setLibrary}>
-        <Popover.Trigger
-          type="button"
-          aria-label="我的模型"
-          aria-hidden="true"
-          tabIndex={-1}
-          className="pc2-anchor"
-        />
-        <Popover.Portal>
-          <Popover.Positioner
-            side="top"
-            align="start"
-            className="pc2-layer"
-            sideOffset={12}
-            collisionPadding={12}
-          >
-            <Popover.Popup className="pc2-menu pc2-library">
-              <Popover.Title>我的模型</Popover.Title>
-              <label className="pc2-search">
-                <Search />
-                <Input
-                  unstyled
-                  type="search"
-                  aria-label="搜索我的模型"
-                  placeholder="按文件名或格式搜索"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </label>
-              <div className="pc2-files">
-                {models.map((item) => (
-                  <Button
-                    variant="ghost"
-                    key={item.id}
-                    className="pc2-item"
-                    aria-pressed={chat.model?.id === item.id}
-                    onClick={() => choose(item)}
-                  >
-                    <FileTypeIcon name={item.name} size={28} />
-                    <span className="pc2-model-row">
-                      <span>{item.name}</span>
-                      <small>
-                        {summary(item)} · #{item.id.slice(0, 8)}
-                      </small>
-                    </span>
-                    {item.id === chat.model?.id && <Check />}
-                  </Button>
-                ))}
-                {!models.length && <p>{query ? '没有匹配的文件' : '暂无模型。上传的模型会保存在这里。'}</p>}
-              </div>
-              <Popover.Close render={<TooltipIconButton tooltip="关闭模型列表" />} className="pc2-btn">
-                <X />
-              </Popover.Close>
-            </Popover.Popup>
-          </Popover.Positioner>
-        </Popover.Portal>
-      </Popover.Root>
+      <LobeButton
+        className="pc2-upload"
+        variant="ghost"
+        icon={Paperclip}
+        htmlType="button"
+        aria-label="上传模型文件"
+        disabled={disabled}
+        onClick={() => upload.current?.click()}
+      >
+        <span className="pc2-upload-label">上传模型</span>
+      </LobeButton>
+      <LobeButton
+        variant="ghost"
+        className="pc2-find"
+        aria-label="搜索创意工坊"
+        icon={Store}
+        disabled={disabled}
+        onClick={() => open('workshop')}
+      >
+        找模型
+      </LobeButton>
     </>
   )
 }
@@ -371,59 +335,80 @@ function AttachMenu({ chat, disabled, chooseModel }) {
 function Voice({ chat, onListening, listening, disabled, setInterim }) {
   const session = useRef(null)
   const [ask, setAsk] = useState(false)
-  useEffect(
+  const draft = useRef(chat.text)
+  useLayoutEffect(() => {
+    draft.current = chat.text
+  }, [chat.text])
+  useLayoutEffect(
     () => () => {
       session.current?.cancel()
       session.current = null
     },
     [],
   )
+  function clear() {
+    session.current = null
+    setInterim('')
+    onListening(false)
+    if (!document.hidden) requestAnimationFrame(() => chat.composer.current?.focus({ preventScroll: true }))
+  }
+  function discard() {
+    if (!session.current) return
+    session.current.cancel()
+    clear()
+  }
   useEffect(() => {
     if (!listening) return
-    const timer = setInterval(() => {
-      const status = session.current?.status
-      if (status?.type !== 'ended') return
-      session.current = null
-      setInterim('')
-      onListening(false)
-      if (status.reason === 'error') chat.setError('无法使用语音输入。请检查麦克风权限和浏览器语音服务。')
-      else if (status.reason === 'stopped') chat.setNotice('听写已结束，请核对文字后发送。')
-    }, 200)
-    return () => clearInterval(timer)
-  }, [listening, chat.setError, chat.setNotice, onListening, setInterim])
-  if (!globalThis.isSecureContext || !WebSpeechDictationAdapter.isSupported()) return null
-  function dictate() {
+    function escape(e) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.key !== 'Escape' ||
+        document.querySelector('[role="dialog"],[role="alertdialog"],[role="menu"]')
+      )
+        return
+      e.preventDefault()
+      discard()
+    }
+    function hide() {
+      if (document.hidden) discard()
+    }
+    window.addEventListener('keydown', escape)
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('pagehide', discard)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', discard)
+    }
+  })
+  if (chat.voice.blocked || !globalThis.isSecureContext || !WebSpeechDictationAdapter.isSupported())
+    return null
+  function dictate(question = false) {
     setAsk(false)
-    if (session.current || disabled) return
+    if (session.current || disabled || document.hidden) return
+    chat.voice.stop()
     try {
       const adapter = new WebSpeechDictationAdapter({
         language: 'zh-CN',
-        continuous: true,
+        continuous: !question,
         interimResults: true,
       })
-      const active = adapter.listen()
-      session.current = active
-      const before = chat.text
-      let final = ''
-      const update = (phrase) => {
-        if (active !== session.current) return
-        const input = before + phrase
-        chat.setText(input.slice(0, MAX_LENGTH))
-        if (input.length >= MAX_LENGTH) void active.stop()
-      }
-      active.onSpeech(({ transcript, isFinal }) => {
-        if (active !== session.current) return
-        setInterim(isFinal ? '' : transcript)
-        if (isFinal) {
-          final += transcript
-          update(final)
-        }
-      })
-      active.onSpeechEnd(({ transcript }) => {
-        if (active !== session.current) return
-        setInterim('')
-        update(transcript)
-      })
+      session.current = captureDictation(
+        adapter.listen(),
+        () => draft.current,
+        setInterim,
+        ({ text, error, notice }) => {
+          if (text !== draft.current) {
+            chat.setText(text)
+            if (question && !error) chat.voice.arm()
+          }
+          if (error) chat.setError(error)
+          chat.setNotice(notice)
+          clear()
+        },
+      )
+      chat.setError('')
       onListening(true)
       chat.setNotice('')
     } catch {
@@ -432,13 +417,23 @@ function Voice({ chat, onListening, listening, disabled, setInterim }) {
   }
   if (listening)
     return (
-      <TooltipIconButton
-        className="pc2-btn pc2-mic-active"
-        tooltip="结束听写"
-        onClick={() => session.current?.stop()}
-      >
-        <Check />
-      </TooltipIconButton>
+      <>
+        <TooltipIconButton
+          className="pc2-btn pc2-mic"
+          tooltip="取消听写"
+          aria-keyshortcuts="Escape"
+          onClick={discard}
+        >
+          <X />
+        </TooltipIconButton>
+        <TooltipIconButton
+          className="pc2-btn pc2-mic-active"
+          tooltip="结束听写"
+          onClick={() => session.current?.stop()}
+        >
+          <Check />
+        </TooltipIconButton>
+      </>
     )
   return (
     <Popover.Root open={ask} onOpenChange={setAsk}>
@@ -459,13 +454,19 @@ function Voice({ chat, onListening, listening, disabled, setInterim }) {
           collisionPadding={12}
         >
           <Popover.Popup className="pc2-menu pc2-voice">
-            <Popover.Title>中文听写</Popover.Title>
+            <Popover.Title>中文语音输入</Popover.Title>
             <Popover.Description>
-              浏览器可能将语音发送到其在线识别服务。转写内容会填入输入框，由你确认后发送。
+              浏览器可能将语音发送到在线识别服务。每次最多 60 秒，转写后可以修改，需手动发送。
+              {chat.voice.adapters?.speech && '语音问答只听一句，发送后用本机中文语音朗读本次回复。'}
             </Popover.Description>
             <div>
               <Popover.Close className="btn sm">取消</Popover.Close>
-              <Button className="btn sm primary" onClick={dictate}>
+              {chat.voice.adapters?.speech && (
+                <Button type="button" variant="outline" className="btn sm" onClick={() => dictate(true)}>
+                  语音问答
+                </Button>
+              )}
+              <Button type="button" className="btn sm primary" onClick={() => dictate()}>
                 开始听写
               </Button>
             </div>
@@ -502,7 +503,11 @@ function RuntimeInput({
         onCompositionEnd?.(event)
       }}
       onKeyDownCapture={(event) => {
-        if (isChineseInput.current && event.key === 'Enter') event.stopPropagation()
+        if (
+          event.key === 'Enter' &&
+          (isChineseInput.current || event.nativeEvent.isComposing || event.keyCode === 229)
+        )
+          event.stopPropagation()
       }}
       addAttachmentOnPaste={false}
       cancelOnEscape={false}
@@ -515,42 +520,75 @@ function RuntimeInput({
     />
   )
 }
-// Lobe's ChatSendButton renders a second hint bar and has no disabled state.
-// Use the same library's ActionIcon with the assistant-ui send/cancel slots.
+/*! @lobehub/editor v7.4.1 src/react/SendButton/{SendButton,components/{SendIcon,StopIcon}}.tsx
+ * https://github.com/lobehub/lobe-editor/tree/e6f7a0e96e503caa1c6bafb926ccb0a18b82db2e/src/react/SendButton
+ * MIT © 2025 LobeHub, see Composer.Editor.LICENSE. Use the upstream round control
+ * without a split menu. assistant-ui handles cancellation and text submission. */
+function SendIcon() {
+  return (
+    <svg
+      className="pc2-send-icon"
+      fill="currentColor"
+      fillRule="evenodd"
+      height="1em"
+      viewBox="0 0 14 14"
+      width="1em"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden
+    >
+      <path d="M.743 3.773c-.818-.555-.422-1.834.567-1.828l11.496.074a1 1 0 01.837 1.538l-6.189 9.689c-.532.833-1.822.47-1.842-.518L5.525 8.51a1 1 0 01.522-.9l1.263-.686a.808.808 0 00-.772-1.42l-1.263.686a1 1 0 01-1.039-.051L.743 3.773z" />
+    </svg>
+  )
+}
+function StopIcon() {
+  return (
+    <span className="pc2-stop-icon" aria-hidden>
+      <svg fill="none" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+        <circle cx="512" cy="512" r="426" stroke="currentColor" opacity=".28" strokeWidth="72" />
+        <rect fill="currentColor" height="252" rx="24" ry="24" width="252" x="386" y="386" />
+      </svg>
+      <svg fill="none" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
+        <path
+          d="M938.667 512C938.667 276.359 747.64 85.333 512 85.333"
+          stroke="currentColor"
+          strokeLinecap="round"
+          strokeWidth="73"
+        />
+      </svg>
+    </span>
+  )
+}
 function RuntimeSend({ fileOnly, running, cancelUpload, disabled }) {
   const label = cancelUpload ? '取消上传' : running ? '停止生成' : '发送'
   const control = (
-    <ActionIcon
+    <LobeButton
       data-slot="composer-send"
       aria-label={label}
-      title={label}
-      icon={running ? Square : SendHorizontal}
-      {...(cancelUpload && { onClick: cancelUpload })}
+      aria-keyshortcuts={running && !cancelUpload ? 'Escape' : undefined}
+      title={running && !cancelUpload ? '停止生成 (Esc)' : label}
+      shape="circle"
+      variant="primary"
+      htmlType={fileOnly && !running ? 'submit' : 'button'}
+      disabled={disabled}
+      icon={running ? <StopIcon /> : <SendIcon />}
+      onClick={cancelUpload}
     />
   )
-  if (cancelUpload) return control
-  // ActionIcon hardcodes type=button. A model with no accompanying text must
-  // reach the form's file-only handler instead of assistant-ui's text sender.
-  if (fileOnly && !running)
-    return (
-      <LobeButton
-        aria-label={label}
-        data-slot="composer-send"
-        variant="primary"
-        shape="circle"
-        htmlType="submit"
-        icon={SendHorizontal}
-        disabled={disabled}
-      />
-    )
+  if (cancelUpload || (fileOnly && !running)) return control
   return running ? <C.Cancel render={control} /> : <C.Send disabled={disabled} render={control} />
 }
 
 export default function Composer({ chat }) {
   const aui = useAui()
   const { file, model, providers, provider, busy, unresolved, composer, text, setText } = chat
-  const [listening, setListening] = useState(false)
+  const [picker, setPicker] = useState(null)
+  const makerLink = readMakerPaste(text)
+  const { listening, setListening, mode } = chat.voice
   const [interim, setInterim] = useState('')
+  const transcript = useRef(null)
+  useLayoutEffect(() => {
+    if (transcript.current) transcript.current.scrollTop = transcript.current.scrollHeight
+  }, [interim])
   const { preview, dialog, chooseModel } = useAttachmentPreview(chat)
   // Lobe UI src/chat/ChatInputArea/ChatInputArea.tsx · MIT © 2023 LobeHub.
   // A separate topAddons row for the file keeps the left and right actions reachable.
@@ -585,7 +623,7 @@ export default function Composer({ chat }) {
     <ChatInputActionBar
       className="pc2-action-bar"
       padding={0}
-      leftAddons={<AttachMenu chat={chat} chooseModel={chooseModel} disabled={!!busy || listening} />}
+      leftAddons={<AttachMenu chat={chat} open={setPicker} disabled={!!busy || listening} />}
       rightAddons={
         <>
           <Voice
@@ -595,13 +633,21 @@ export default function Composer({ chat }) {
             listening={listening}
             disabled={!!busy || text.length >= MAX_LENGTH}
           />
-          <AssistantMenu chat={chat} />
+          {!listening && <AssistantMenu chat={chat} />}
         </>
       }
     />
   )
   return (
     <section data-welcome={chat.empty || undefined} className="pc2" aria-label="消息输入">
+      {mode && (
+        <div className="pc2-reply-audio">
+          <span role="status">{mode === 'ready' ? '仅朗读本次回复' : '正在本机朗读'}</span>
+          <Button type="button" size="sm" variant="ghost" onClick={chat.voice.stop}>
+            {mode === 'ready' ? '取消朗读' : '停止朗读'}
+          </Button>
+        </div>
+      )}
       <C.Root
         className="pc2-form"
         onSubmit={(e) => {
@@ -610,7 +656,7 @@ export default function Composer({ chat }) {
         }}
       >
         <C.TriggerPopoverRoot>
-          <QuickCommands chat={chat} />
+          <QuickCommands chat={chat} open={setPicker} />
           <ModelMentions chat={chat} chooseModel={chooseModel} />
           <ChatComposer
             className="pc2-composer"
@@ -628,12 +674,27 @@ export default function Composer({ chat }) {
                   : model || file
                     ? '想怎样调整这个模型？'
                     : chat.mobile
-                      ? '描述需求，或上传模型…'
-                      : '描述想法，输入 @ 引用模型、/ 查看快捷提示'
+                      ? '描述想法，或添加模型文件…'
+                      : '描述想法，或用 @ 引用模型、/ 选择快捷提示'
             }
             attachment={
               <>
                 {topAddons}
+                {makerLink && !listening && !busy && (
+                  <LobeButton
+                    variant="ghost"
+                    className="pc2-maker"
+                    icon={Store}
+                    onClick={() => chat.navigate(workshopTarget('', makerLink))}
+                  >
+                    <span>
+                      MakerWorld · {makerLink.region === 'cn' ? '中国站' : '国际站'} #{makerLink.modelId}
+                    </span>
+                    <span>
+                      在工坊查看 <ArrowUpRight size={14} />
+                    </span>
+                  </LobeButton>
+                )}
                 {text.length > 1800 && !listening && (
                   <small className="pc2-length">
                     {text.length}/{MAX_LENGTH}
@@ -641,7 +702,7 @@ export default function Composer({ chat }) {
                 )}
 
                 {listening && (
-                  <span role="status" className="pc2-recording">
+                  <span role="status" ref={transcript} className="pc2-recording">
                     {interim ? <LiveText text={interim} streaming /> : '正在听写'}
                   </span>
                 )}
@@ -661,6 +722,16 @@ export default function Composer({ chat }) {
           />
         </C.TriggerPopoverRoot>
       </C.Root>
+      {picker && (
+        <ModelPicker
+          key={picker}
+          chat={chat}
+          mode={picker}
+          open={setPicker}
+          close={() => setPicker(null)}
+          chooseModel={chooseModel}
+        />
+      )}
       {dialog}
     </section>
   )

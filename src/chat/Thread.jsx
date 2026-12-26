@@ -26,15 +26,20 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
-import { createContext, forwardRef, memo, useContext, useEffect, useId, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
 import {
-  ThreadPrimitive,
-  MessagePrimitive,
-  ActionBarPrimitive,
-  AuiIf,
-  useAuiState,
-} from '@assistant-ui/react'
+  createContext,
+  forwardRef,
+  memo,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
+import { createPortal } from 'react-dom'
+import { ThreadPrimitive, MessagePrimitive, ActionBarPrimitive, useAuiState } from '@assistant-ui/react'
 import {
   MarkdownTextPrimitive,
   memoizeMarkdownComponents,
@@ -51,6 +56,10 @@ import {
   Paperclip,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
+  Clock3,
+  Share,
   ThumbsUp,
   ThumbsDown,
   GitBranch,
@@ -70,6 +79,18 @@ import LobeButton from '@lobehub/ui/es/Button/Button'
 import { Button } from '../upstream/coss/ui/button'
 import { Card } from '../upstream/coss/ui/card'
 import { Menu, MenuTrigger, MenuItem, MenuPopup } from '../upstream/coss/ui/menu'
+import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from '../upstream/coss/ui/collapsible'
+import { Popover, PopoverTrigger, PopoverPopup, PopoverTitle } from '../upstream/coss/ui/popover'
+import { Tabs, TabsList, TabsPanel, TabsTab } from '../upstream/coss/ui/tabs'
+import {
+  Dialog,
+  DialogClose,
+  DialogTrigger,
+  DialogPopup,
+  DialogTitle,
+  DialogHeader,
+  DialogDescription,
+} from '../upstream/coss/ui/dialog'
 import { cn } from '../upstream/coss/lib/utils'
 import {
   DraftCard,
@@ -78,9 +99,15 @@ import {
   TooltipIconButton as SharedTooltipIconButton,
 } from '../ui/ChatParts'
 import { FileTypeIcon } from './AttachmentPromptBar'
+import { formatTime } from '../preview-settings.mjs'
+import { modelEstimate, splitChatMessagePreview, workshopLink } from './reply.mjs'
+import { LiveText } from '../upstream/beautiful/Chat'
+import { Textarea } from '../upstream/coss/ui/textarea'
 import './Thread.css'
 
 const ChatContext = createContext(null)
+const CopyFallback = createContext(null)
+const ReplyPreprocess = createContext(undefined)
 const TooltipIconButton = forwardRef(({ className, ...rest }, ref) => (
   <SharedTooltipIconButton
     ref={ref}
@@ -91,7 +118,7 @@ const TooltipIconButton = forwardRef(({ className, ...rest }, ref) => (
 ))
 TooltipIconButton.displayName = 'TooltipIconButton'
 const useCopyToClipboard = ({ copiedDuration = 3000 } = {}) => {
-  const { notify } = useContext(ChatContext)
+  const manualCopy = useContext(CopyFallback)
   const [isCopied, setIsCopied] = useState(false)
   const copiedTimerRef = useRef(undefined)
   const scopeGenerationRef = useRef(0)
@@ -108,27 +135,23 @@ const useCopyToClipboard = ({ copiedDuration = 3000 } = {}) => {
     [],
   )
 
-  const copyToClipboard = (value) => {
-    if (!value || typeof navigator === 'undefined' || !navigator.clipboard) {
-      return notify('请选中代码手动复制', 'error')
+  const copyToClipboard = async (value) => {
+    if (!value) return
+    const scopeGeneration = ++scopeGenerationRef.current
+    clearTimeout(copiedTimerRef.current)
+    setIsCopied(false)
+    try {
+      await navigator.clipboard.writeText(value)
+    } catch {
+      if (scopeGeneration === scopeGenerationRef.current) manualCopy(value)
+      return
     }
-
-    const scopeGeneration = scopeGenerationRef.current
-    navigator.clipboard.writeText(value).then(
-      () => {
-        if (scopeGeneration !== scopeGenerationRef.current) return
-
-        if (copiedTimerRef.current !== undefined) {
-          clearTimeout(copiedTimerRef.current)
-        }
-        setIsCopied(true)
-        copiedTimerRef.current = setTimeout(() => {
-          copiedTimerRef.current = undefined
-          setIsCopied(false)
-        }, copiedDuration)
-      },
-      () => notify('无法访问剪贴板，请手动复制', 'error'),
-    )
+    if (scopeGeneration !== scopeGenerationRef.current) return
+    setIsCopied(true)
+    copiedTimerRef.current = setTimeout(() => {
+      copiedTimerRef.current = undefined
+      setIsCopied(false)
+    }, copiedDuration)
   }
 
   return { isCopied, copyToClipboard }
@@ -151,9 +174,12 @@ const Typography = memo(function Typography({ children, fontSize, lineHeight, ma
   )
 })
 const MarkdownText = memo(function MarkdownText() {
+  const preprocess = useContext(ReplyPreprocess)
   return (
     <Typography fontSize={16} lineHeight={1.7} marginMultiple={0.8}>
       <MarkdownTextPrimitive
+        preprocess={preprocess}
+        smooth={false}
         remarkPlugins={markdownPlugins}
         className="aui-md"
         components={defaultComponents}
@@ -347,7 +373,7 @@ const defaultComponents = memoizeMarkdownComponents({
     <p className={cn('aui-md-p my-3 leading-relaxed first:mt-0 last:mb-0', className)} {...props} />
   ),
   a: ({ className, href, children }) =>
-    /^https?:\/\//i.test(href || '') ? (
+    /^https?:\/\//i.test(href || '') || workshopLink(href) ? (
       <a
         className={cn('aui-md-a underline underline-offset-2', className)}
         href={href}
@@ -355,6 +381,7 @@ const defaultComponents = memoizeMarkdownComponents({
         rel="noopener noreferrer"
       >
         {children}
+        {workshopLink(href) && <span className="sr-only">（在新标签页打开工坊）</span>}
       </a>
     ) : (
       <span>{children}</span>
@@ -461,7 +488,8 @@ function QuoteSelection() {
         const range = selection.getRangeAt(0)
         const node = range.commonAncestorContainer
         const el = node.nodeType === 1 ? node : node.parentElement
-        if (!el?.closest('.pt-answer .aui-md,.pt-question [data-slot="user-bubble"]')) return dismiss()
+        if (!el?.closest('.pt-answer .aui-md,.pt-question [data-slot="user-bubble"],.pt-excerpt'))
+          return dismiss()
         const text = selection.toString().trim()
         if (!text) return dismiss()
         const rect = range.getBoundingClientRect()
@@ -665,6 +693,93 @@ function ReplySources({ entry }) {
 
 // Project the external store's branch state through the same Previous / Number / Next
 // controls used in assistant-ui BranchPicker. Indices here are 1-based.
+function VersionPreview({ version, disabled }) {
+  const { index, count, paths, at } = version
+  const chat = useContext(ChatContext)
+  const [selection, setSelection] = useState(null)
+  const selected = selection ?? index
+  const path = paths[selected - 1]
+  const list = useRef(null)
+  useEffect(() => {
+    if (selection !== null)
+      list.current
+        ?.querySelector('[aria-selected="true"]')
+        ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [selection])
+  return (
+    <Dialog open={selection !== null} onOpenChange={(open) => setSelection(open ? index : null)}>
+      <DialogTrigger
+        className="pt-version-trigger"
+        disabled={disabled}
+        aria-label={`预览版本，当前第 ${index} 版，共 ${count} 版`}
+        title="预览所有版本"
+      >
+        <span aria-live="polite" aria-atomic="true">
+          {index} / {count}
+        </span>
+        <ChevronDown size={13} aria-hidden />
+      </DialogTrigger>
+      <DialogPopup
+        className="max-w-2xl"
+        initialFocus={() => list.current?.querySelector('[aria-selected="true"]')}
+      >
+        <DialogHeader className="p-5 pb-2">
+          <DialogTitle className="text-base">版本预览</DialogTitle>
+          <DialogDescription>从这次提问开始预览，切换后仍可返回。</DialogDescription>
+        </DialogHeader>
+        <Tabs value={selected} onValueChange={setSelection} className="min-h-0 gap-0">
+          <div className="shrink-0 overflow-x-auto px-5 py-2" ref={list}>
+            <TabsList aria-label="选择预览版本" size="lg" activateOnFocus className="text-muted-foreground">
+              {paths.map((item, i) => (
+                <TabsTab value={i + 1} key={i}>
+                  版本 {i + 1}
+                  {!item && ' · 当前'}
+                </TabsTab>
+              ))}
+            </TabsList>
+          </div>
+          {paths.map((item, i) => (
+            <TabsPanel key={i} value={i + 1} className="pt-version-panel">
+              {/* Plain text only. No live reply actions, model viewers or external Markdown resources. */}
+              {(item?.messages ?? chat.messages).slice(at).map((turn, n) => (
+                <div key={n} className="pt-version-turn" data-role={turn.role}>
+                  {turn.role === 'assistant' && (
+                    <div className="mb-1 text-xs text-muted-foreground">
+                      {messageTitle(turn, chat.sources)}
+                    </div>
+                  )}
+                  {(turn.model || turn.modelId) && (
+                    <div className="flex items-center gap-1 text-xs">
+                      <Paperclip size={13} className="shrink-0" aria-hidden />
+                      <bdi>{turn.model?.name || '原模型不可用'}</bdi>
+                    </div>
+                  )}
+                  <div dir="auto" className="whitespace-pre-wrap">
+                    {turn.content}
+                  </div>
+                  {turn.warning && <div className="text-sm">{turn.warning}</div>}
+                </div>
+              ))}
+            </TabsPanel>
+          ))}
+        </Tabs>
+        <div className="flex shrink-0 justify-end gap-2 border-t p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <DialogClose render={<Button variant="outline" />}>取消</DialogClose>
+          <Button
+            disabled={disabled || !path}
+            onClick={() => {
+              setSelection(null)
+              version.apply(path)
+            }}
+          >
+            {path ? `切换到版本 ${selected}` : '当前版本'}
+          </Button>
+        </div>
+      </DialogPopup>
+    </Dialog>
+  )
+}
+
 function Versions({ version, busy }) {
   if (!version || version.count < 2) return null
   const { index, count, prev, next, disabled } = version
@@ -677,9 +792,7 @@ function Versions({ version, busy }) {
         disabled={busy || disabled || index <= 1}
         onClick={prev}
       />
-      <span aria-live="polite" aria-atomic="true">
-        {index} / {count}
-      </span>
+      <VersionPreview key={index} version={version} disabled={busy || disabled} />
       <ActionIcon
         icon={ChevronRight}
         aria-label="下一版本"
@@ -723,7 +836,7 @@ function MessageActions({ entry, index, onEdit }) {
   const question = entry.role === 'user'
   const busy = Boolean(chat.busy)
   const version = chat.versionAt(index)
-  const copied = useAuiState((s) => s.message.isCopied)
+  const { isCopied: copied, copyToClipboard } = useCopyToClipboard()
   const speaking = useAuiState((s) => s.message.speech != null)
   const speakable = useAuiState((s) => s.thread.capabilities.speech)
   return (
@@ -735,16 +848,18 @@ function MessageActions({ entry, index, onEdit }) {
       aria-label={question ? '问题操作' : '回复操作'}
     >
       <Versions version={version} busy={busy} />
-      <ActionBarPrimitive.Copy asChild>
-        <TooltipIconButton tooltip={copied ? '已复制' : question ? '复制问题' : '复制回复'}>
-          <AuiIf condition={(s) => s.message.isCopied}>
-            <CheckIcon className="animate-in zoom-in-50 fade-in duration-200 ease-out motion-reduce:animate-none" />
-          </AuiIf>
-          <AuiIf condition={(s) => !s.message.isCopied}>
-            <CopyIcon className="animate-in zoom-in-75 fade-in duration-150 motion-reduce:animate-none" />
-          </AuiIf>
-        </TooltipIconButton>
-      </ActionBarPrimitive.Copy>
+      <TooltipIconButton
+        tooltip={copied ? '已复制' : question ? '复制问题' : '复制回复'}
+        onClick={() => copyToClipboard(entry.content)}
+        data-copied={copied || undefined}
+        disabled={!entry.content}
+      >
+        {copied ? (
+          <CheckIcon className="animate-in zoom-in-50 fade-in duration-200 ease-out motion-reduce:animate-none" />
+        ) : (
+          <CopyIcon className="animate-in zoom-in-75 fade-in duration-150 motion-reduce:animate-none" />
+        )}
+      </TooltipIconButton>
       <span role="status" className="sr-only">
         {copied ? '已复制' : ''}
       </span>
@@ -783,6 +898,12 @@ function MessageActions({ entry, index, onEdit }) {
               <Ellipsis />
             </MenuTrigger>
             <MenuPopup align="start" className="bui-theme ctb-menu pt-more">
+              {entry.content && (
+                <MenuItem disabled={busy} onClick={() => chat.shareReply(index)}>
+                  <Share />
+                  分享这条回复
+                </MenuItem>
+              )}
               {entry.content && (
                 <MenuItem
                   disabled={busy}
@@ -887,6 +1008,62 @@ function QuestionEditor({ entry, index, cancel, finish }) {
   )
 }
 
+// coss ui chat/chat-collapsible-message.tsx (MIT, src/ui/LICENSE.coss).
+// Keep the original markdown and message runtime mounted only in the full panel.
+// Start open to avoid hiding warnings or edits behind an automatic summary.
+function ChatCollapsibleMessage({ text, children, side }) {
+  const { stopScroll } = useContext(ChatContext)
+  const [open, setOpen] = useState(true)
+  const root = useRef(null)
+  const align = () => {
+    if (!root.current) return
+    stopScroll()
+    root.current.scrollIntoView({ block: 'start' })
+  }
+  const { preview, remainder } = useMemo(() => splitChatMessagePreview(text), [text])
+  if (!remainder) return children
+  const Icon = open ? ChevronUp : ChevronDown
+  const name = side === 'outgoing' ? '问题' : '回复'
+  return (
+    <Collapsible
+      ref={root}
+      open={open}
+      onOpenChange={(next) => {
+        stopScroll()
+        setOpen(next)
+        requestAnimationFrame(align)
+      }}
+      className="flex min-w-0 flex-col"
+    >
+      <div className="grid min-w-0 grid-cols-1">
+        {!open && (
+          <div data-slot="chat-collapsible-preview" className="pt-excerpt col-start-1 row-start-1 self-start">
+            {preview}…
+          </div>
+        )}
+        <CollapsiblePanel
+          onTransitionEnd={(event) => {
+            if (event.target === event.currentTarget && event.propertyName === 'height' && open)
+              requestAnimationFrame(align)
+          }}
+          className="col-start-1 row-start-1 min-w-0 motion-reduce:transition-none"
+        >
+          <div aria-hidden={!open || undefined} className={open ? undefined : 'invisible'}>
+            {children}
+          </div>
+        </CollapsiblePanel>
+      </div>
+      <CollapsibleTrigger
+        type="button"
+        className="pt-expand flex w-fit items-center gap-1 text-start text-xs transition-colors"
+      >
+        {open ? '收起' + name : '展开完整' + name}
+        <Icon aria-hidden className="size-3.5 shrink-0" />
+      </CollapsibleTrigger>
+    </Collapsible>
+  )
+}
+
 function UserMessage({ entry, index, pending }) {
   const chat = useContext(ChatContext)
   const [editing, setEditing] = useState(false)
@@ -919,28 +1096,30 @@ function UserMessage({ entry, index, pending }) {
           editing={editing}
           actionsWrapWidth={96}
           belowMessage={!pending && !editing && <MessageActions entry={entry} index={index} onEdit={edit} />}
-          renderMessage={() => (
-            <>
-              {(entry.model || entry.missingModel) && (
-                <span className="pt-file">
-                  <FileTypeIcon name={entry.model?.name} size={24} />
+          aboveMessage={
+            (entry.model || entry.missingModel) && (
+              <span className="pt-file">
+                <FileTypeIcon name={entry.model?.name} size={30} />
+                <span>
                   <bdi>{entry.model?.name || '原附件不可用'}</bdi>
+                  {entry.model?.dimensions?.length === 3 && (
+                    <small>{entry.model.dimensions.join(' × ')} mm</small>
+                  )}
                 </span>
-              )}
-              {editing ? (
-                <QuestionEditor
-                  entry={entry}
-                  index={index}
-                  cancel={cancel}
-                  finish={() => setEditing(false)}
-                />
-              ) : (
+              </span>
+            )
+          }
+          renderMessage={() =>
+            editing ? (
+              <QuestionEditor entry={entry} index={index} cancel={cancel} finish={() => setEditing(false)} />
+            ) : (
+              <ChatCollapsibleMessage text={entry.content} side="outgoing">
                 <div dir="auto" data-slot="user-bubble">
                   <MessagePrimitive.Parts />
                 </div>
-              )}
-            </>
-          )}
+              </ChatCollapsibleMessage>
+            )
+          }
         />
       </article>
     </MessagePrimitive.Root>
@@ -954,11 +1133,36 @@ function UserMessage({ entry, index, pending }) {
  * and let the content set the height instead of reserving 450px per message.
  */
 const parts = { Text: MarkdownText }
-function MessageBoxChat({ output }) {
+function MessageBoxChat({ output, estimate }) {
   return (
     <Card className="pt-message-box" style={{ display: output ? 'flex' : 'none' }}>
-      {output ? <MessagePrimitive.Parts components={parts} /> : null}
+      {output && (
+        <ChatCollapsibleMessage text={estimate?.preprocess(output) ?? output} side="incoming">
+          <ReplyPreprocess.Provider value={estimate?.preprocess}>
+            <MessagePrimitive.Parts components={parts} />
+          </ReplyPreprocess.Provider>
+        </ChatCollapsibleMessage>
+      )}
     </Card>
+  )
+}
+
+function Estimate({ estimate }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        className="pt-time"
+        aria-label={`查看打印估时依据，${estimate.copies} 份约 ${estimate.minutes} 分钟`}
+      >
+        <Clock3 size={13} aria-hidden />
+        {estimate.copies > 1 && estimate.copies + ' 份 · '}打印约 {formatTime(estimate.minutes)}
+        <ChevronDown size={13} aria-hidden />
+      </PopoverTrigger>
+      <PopoverPopup className="pt-receipt">
+        <PopoverTitle>打印估时</PopoverTitle>
+        <p>{estimate.receipt}</p>
+      </PopoverPopup>
+    </Popover>
   )
 }
 
@@ -1022,6 +1226,7 @@ function inputLabel(entry, messages, index) {
 function AssistantMessage({ entry, index }) {
   const { apply, preview, setPreview, busy, data, sources, messages, dockId, dockModel } =
     useContext(ChatContext)
+  const estimate = useMemo(() => modelEstimate(entry), [entry])
   return (
     <MessagePrimitive.Root asChild>
       <article
@@ -1035,6 +1240,7 @@ function AssistantMessage({ entry, index }) {
         <ChatItem
           variant="docs"
           showTitle
+          titleAddon={estimate && <Estimate estimate={estimate} />}
           avatarProps={{ size: 34 }}
           avatar={{
             avatar: <AssistantAvatar provider={entry.provider} size={34} />,
@@ -1044,7 +1250,7 @@ function AssistantMessage({ entry, index }) {
           renderMessage={() => (
             <div className="pt-response">
               {entry.localReason && <div className="pt-route">{entry.localReason}</div>}
-              <MessageBoxChat output={entry.content} />
+              <MessageBoxChat output={entry.content} estimate={estimate} />
               <DraftCard
                 inputLabel={inputLabel(entry, messages, index)}
                 dockId={dockId}
@@ -1070,30 +1276,40 @@ function AssistantMessage({ entry, index }) {
     </MessagePrimitive.Root>
   )
 }
+/*! Beautiful UI StreamText.tsx (MIT, upstream/beautiful/LICENSE).
+ * Render real provider deltas, never the registry demo's simulated typing.
+ * No markdown, links, attachments or actions before validation. */
+function WorkingReply({ chat }) {
+  const { pending, sources, busy, progressLabel } = chat
+  const provider = pending.provider || chat.provider
+  const text = useSyncExternalStore(pending.subscribe, pending.getText)
+  const label =
+    busy === 'upload'
+      ? '正在上传模型'
+      : progressLabel || '等待 ' + (sources?.[provider] || provider || '助手') + ' 响应'
+  return (
+    <MessagePrimitive.Root asChild>
+      <article className="pt-message pt-working bui-theme" data-role="assistant" aria-label="助手回复中">
+        <div className="pt-progress">
+          <ThinkingState provider={provider} label={label} />
+          {text ? <span className="pt-unchecked">待校验</span> : <LoadingDots size={4} gap={3} />}
+        </div>
+        {text && (
+          <div className="pt-delta" dir="auto" aria-live="off">
+            <LiveText text={text} streaming={label === '正在生成回复'} blurTail={0} />
+          </div>
+        )}
+      </article>
+    </MessagePrimitive.Root>
+  )
+}
+
 function ThreadMessage() {
   const chat = useContext(ChatContext)
   const index = useAuiState((s) => s.message.index)
   const id = useAuiState((s) => s.message.id)
   const role = useAuiState((s) => s.message.role)
-  if (id === 'working') {
-    if (!chat.pending) return null
-    const provider = chat.pending.provider || chat.provider
-    return (
-      <MessagePrimitive.Root asChild>
-        <article className="pt-message pt-working bui-theme" data-role="assistant" aria-label="助手回复中">
-          <ThinkingState
-            provider={provider}
-            label={
-              chat.busy === 'upload'
-                ? '正在上传模型'
-                : chat.progressLabel || '等待 ' + (chat.sources?.[provider] || provider || '助手') + ' 响应'
-            }
-          />
-          <LoadingDots size={4} gap={3} />
-        </article>
-      </MessagePrimitive.Root>
-    )
-  }
+  if (id === 'working') return chat.pending ? <WorkingReply chat={chat} /> : null
   const entry = chat.messages[index] ?? (index === chat.messages.length ? chat.pending : null)
   if (!entry || entry.role !== role || id !== 'turn-' + entry.key) return null
   if (role === 'user')
@@ -1114,10 +1330,34 @@ function ThreadMessage() {
   )
 }
 export default function Thread({ chat }) {
+  const [manualCopy, setManualCopy] = useState('')
+  const copyField = useRef(null)
   return (
     <ChatContext.Provider value={chat}>
-      {!chat.busy && <QuoteSelection key={chat.current} />}
-      <ThreadPrimitive.Messages>{() => <ThreadMessage />}</ThreadPrimitive.Messages>
+      <CopyFallback.Provider value={setManualCopy}>
+        {!chat.busy && <QuoteSelection key={chat.current} />}
+        <ThreadPrimitive.Messages>{() => <ThreadMessage />}</ThreadPrimitive.Messages>
+      </CopyFallback.Provider>
+      {manualCopy && (
+        <Dialog open onOpenChange={(open) => !open && setManualCopy('')}>
+          <DialogPopup initialFocus={copyField} className="overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>手动复制</DialogTitle>
+              <DialogDescription>
+                浏览器无法写入剪贴板。请长按选中文字并复制，或按 ⌘C / Ctrl+C。
+              </DialogDescription>
+              <Textarea
+                ref={copyField}
+                aria-label="待复制内容"
+                className="pt-manual-copy"
+                value={manualCopy}
+                readOnly
+                onFocus={(e) => e.currentTarget.select()}
+              />
+            </DialogHeader>
+          </DialogPopup>
+        </Dialog>
+      )}
     </ChatContext.Provider>
   )
 }

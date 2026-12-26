@@ -15,10 +15,14 @@ import jobs from './jobs.mjs'
 import metrics from './metrics.mjs'
 import { filaments, filamentTiers } from '../src/filaments.mjs'
 import printer from './printer.mjs'
+import workshop from './workshop.mjs'
 import models from './models.mjs'
 import mail from './mail.mjs'
 import agent from './agent.mjs'
-import { transform } from './blender.mjs'
+import sharedConversations from './shared-conversations.mjs'
+import conversations from './conversations.mjs'
+import openCatalog from './open-catalog.mjs'
+import { transform, ModelingError } from './blender.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const loopback = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?$/
@@ -88,7 +92,20 @@ async function api(app, ctx) {
   })
   app.get('/api/health', async () => ({ ok: true }))
   app.get('/api/filaments', async () => ({ filaments, filamentTiers }))
-  for (const register of [catalog, assets, mail, printer, models, jobs, metrics, agent])
+  for (const register of [
+    catalog,
+    assets,
+    mail,
+    printer,
+    models,
+    workshop,
+    jobs,
+    metrics,
+    agent,
+    conversations,
+    sharedConversations,
+    openCatalog,
+  ])
     await register(app, ctx)
   for (const filename of packages) {
     app.get('/api/downloads/' + filename, async (_, reply) => {
@@ -131,6 +148,7 @@ export async function buildApp(options = {}) {
       const code = error.statusCode || 500
       const known = { 413: '文件或请求过大', 415: '请求格式不正确', 429: '请求过于频繁，请稍后再试' }
       const message =
+        (error instanceof ModelingError && error.message) ||
         known[code] ||
         (code >= 500 ? '服务暂不可用，请稍后重试' : error.code ? '请求格式不正确' : error.message)
       return reply.code(code).send({ error: message })
@@ -164,6 +182,7 @@ export async function buildApp(options = {}) {
     if (existsSync(join(dist, 'index.html'))) {
       await app.register(serveStatic, {
         root: dist,
+        preCompressed: true,
         dotfiles: 'deny',
         setHeaders: (res, path) => {
           res.header(

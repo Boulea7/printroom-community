@@ -14,14 +14,9 @@ import {
   CornerDownLeft,
   Option,
   Box,
-  House,
+  Bell,
   Folder,
-  Compass,
   Hash,
-  ListChecks,
-  Palette,
-  ChartNoAxesColumn,
-  BookOpen,
   FolderPen,
   ChevronRight,
   Keyboard,
@@ -46,6 +41,7 @@ import {
 import { useStartOfToday } from '../upstream/assistant/useStartOfToday'
 import { threadCommands } from '../upstream/assistant/thread-shortcuts'
 import { Kbd } from '../upstream/affect/kbd'
+import { SidebarGroupLabel } from '../upstream/coss/ui/sidebar'
 import GlideMenu from '../upstream/beautiful/raw/components/primitives/GlideMenu'
 import {
   Button,
@@ -67,7 +63,8 @@ import List from '@lobehub/ui/es/List/index'
 import ListRow from '@lobehub/ui/es/List/ListRow'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/index'
 import Avatar from '@lobehub/ui/es/Avatar/Avatar'
-import PrintMark from '../ui/PrintMark'
+import RailHotkey from '@lobehub/ui/es/Hotkey/Hotkey'
+import { tools, management } from '../navigation.mjs'
 import './Sidebar.css'
 
 const SIDEBAR_MOTION = {
@@ -307,7 +304,10 @@ function Recent({ chat, item, dismiss, show }) {
   )
 }
 
-function Account({ chat, go, show }) {
+function Account({ chat, settings, show }) {
+  const unread = chat.data.notifications?.filter((n) => !n.read).length || 0
+  const notices = '通知，' + unread + ' 条未读'
+  const collapsed = chat.collapsed && !chat.mobile
   const name = chat.user.username || '用户'
   const dark = chat.theme === 'dark'
   async function signOut() {
@@ -319,17 +319,43 @@ function Account({ chat, go, show }) {
   }
   return (
     <div className="chat-rail-account">
+      <div className="chat-account-links">
+        {[
+          ['notifications', '通知', Bell],
+          ['profile', '设置', Settings],
+        ].map(([key, label, Icon]) => {
+          const description = key === 'notifications' ? notices : label
+          return (
+            <Button
+              key={key}
+              variant="ghost"
+              className="chat-account-link"
+              onClick={() => settings(key)}
+              aria-label={description}
+              title={collapsed ? description : undefined}
+            >
+              <Icon />
+              <span className="sidebar-copy">{label}</span>
+              {key === 'notifications' && unread > 0 && (
+                <span className="chat-unread" aria-hidden>
+                  {unread > 99 ? '99+' : unread}
+                </span>
+              )}
+            </Button>
+          )
+        })}
+      </div>
       <Menu>
         <MenuTrigger
           render={<Button variant="ghost" className="sidebar-row chat-account-btn" />}
           aria-label={'账号菜单 ' + name}
         >
-          <Avatar aria-hidden shape="circle" size={28} title={name} fallbackVariant="initials" />
+          <Avatar aria-hidden shape="circle" size={30} title={name} fallbackVariant="initials" />
           <span className="sidebar-copy min-w-0 flex-1 truncate text-left">{name}</span>
           <Ellipsis className="sidebar-copy" size={16} />
         </MenuTrigger>
         <MenuPopup side="top" align="start" className="chat-rail-menu">
-          <MenuItem onClick={() => go('settings')}>
+          <MenuItem onClick={() => settings('profile')}>
             <Settings />
             账号设置
           </MenuItem>
@@ -368,6 +394,10 @@ function SidebarNav({ chat }) {
     dismiss()
     chat.navigate(key)
   }
+  const settings = (tab) => {
+    dismiss()
+    chat.openSettings(tab)
+  }
   const show = (kind, item, returnFocus) => {
     dismiss()
     chat.setAction({
@@ -386,62 +416,38 @@ function SidebarNav({ chat }) {
   const today = useStartOfToday()
   const groups = groupRows(rows, today)
   const mac = /Mac|iPad|iPhone/.test(globalThis.navigator?.platform || '')
-  const search = ['mod', 'K']
-  const create = ['mod', 'shift', 'O']
+  const search = 'mod+K'
+  const create = 'mod+shift+O'
   const shortcut = mac ? '⇧ ⌘ S' : 'Ctrl ⇧ S'
+  const route = ([key, label, icon]) => ({ key, label, icon, onClick: () => go(key) })
   const items = [
-    {
-      key: 'search',
-      label: '搜索对话',
-      icon: Search,
-      shortcut: search,
-      onClick: () => show('search'),
-    },
-    {
-      key: 'new',
-      label: '新对话',
-      avatar: <PrintMark size={19} aria-hidden />,
-      icon: SquarePen,
-      disabled: !!busy,
-      shortcut: create,
-      onClick: () => {
-        chat.newChat()
-        dismiss()
-      },
-    },
-    {
-      key: 'workshop',
-      label: '创意工坊',
-      icon: Compass,
-      onClick: () => go('workshop'),
-    },
-    { key: 'models', label: '模型库', icon: Box, onClick: () => go('models') },
-    {
-      key: 'queue',
-      label: '打印队列',
-      icon: ListChecks,
-      onClick: () => go('queue'),
-    },
+    { key: 'search', label: '搜索对话', icon: Search, shortcut: search, onClick: () => show('search') },
+    ...tools.map((item) =>
+      item[0] === 'chat'
+        ? {
+            key: 'new',
+            label: '新对话',
+            icon: SquarePen,
+            disabled: !!busy,
+            shortcut: create,
+            onClick: () => {
+              chat.newChat()
+              dismiss()
+            },
+          }
+        : route(item),
+    ),
   ]
+  const printItems = management.slice(0, 2).map(route)
   const archive = {
     key: 'archive',
     label: '归档对话',
     icon: Archive,
     onClick: () => show('archive'),
   }
-  const workspace = {
-    key: 'home',
-    label: '返回工作台',
-    icon: House,
-    onClick: () => go('home'),
-  }
-  const tools = [
-    { key: 'materials', label: '耗材库', icon: Palette },
-    { key: 'metrics', label: '打印统计', icon: ChartNoAxesColumn },
-    { key: 'guide', label: '使用指南', icon: BookOpen },
-  ]
+  const more = management.slice(2).map(route)
   const current = chat.empty && !chat.temporary && !chat.current ? 'new' : null
-  const closeLabel = mobile ? '关闭侧栏' : '收起侧栏'
+  const closeLabel = mobile ? '关闭导航' : '收起侧栏'
   return (
     <LayoutSidebar
       headerHeight={0}
@@ -458,11 +464,11 @@ function SidebarNav({ chat }) {
         {!collapsed && (
           <Button
             variant="ghost"
-            aria-label="返回工作台"
-            onClick={workspace.onClick}
+            aria-label="Printroom 工作台"
+            onClick={() => go('home')}
             className="sidebar-workspace-control"
           >
-            <img src="/mark.svg" width="24" height="24" alt="" /> Printroom
+            <img src="/mark.svg" width="25" height="25" alt="" /> Printroom
           </Button>
         )}
         <ActionIcon
@@ -470,7 +476,8 @@ function SidebarNav({ chat }) {
           aria-label={collapsed ? '展开侧栏' : closeLabel}
           aria-keyshortcuts={mobile ? undefined : 'Meta+Shift+S Control+Shift+S'}
           title={mobile ? undefined : (collapsed ? '展开侧栏' : closeLabel) + ' · ' + shortcut}
-          size={{ size: 17, blockSize: mobile ? 44 : 34 }}
+          aria-expanded={!collapsed}
+          size={{ size: 19, blockSize: mobile ? 44 : 38 }}
           icon={mobile ? X : collapsed ? PanelLeftOpen : PanelLeftClose}
           onClick={toggle}
         />
@@ -478,12 +485,12 @@ function SidebarNav({ chat }) {
       <LayoutSidebarInner headerHeight={0} className="chat-rail-scroll">
         {collapsed ? (
           <div className="chat-mini">
-            {[...items, archive, workspace].map(({ key, icon, label, onClick, disabled }) => (
+            {[...items, ...printItems, archive, ...more].map(({ key, icon, label, onClick, disabled }) => (
               <ActionIcon
                 key={key}
                 active={key === current}
                 icon={icon}
-                size={{ size: 18, blockSize: 40 }}
+                size={{ size: 19, blockSize: 40 }}
                 disabled={disabled}
                 aria-label={label}
                 title={label}
@@ -500,16 +507,26 @@ function SidebarNav({ chat }) {
               aria-label="快捷入口"
               className="chat-links"
               activeKey={current}
-              items={items.map(({ shortcut, label, ...item }) => ({
+              items={items.map(({ shortcut, label, icon: Icon, ...item }) => ({
                 ...item,
+                avatar: <Icon size={19} />,
                 label,
                 extra:
                   !mobile && shortcut ? (
                     <span aria-hidden>
-                      <Hotkey keys={shortcut} />
+                      <RailHotkey keys={shortcut} />
                     </span>
                   ) : null,
               }))}
+            />
+            <SidebarGroupLabel className="chat-print-label">打印管理</SidebarGroupLabel>
+            <List
+              compact
+              glide
+              className="chat-links"
+              aria-label="打印管理"
+              activeKey={null}
+              items={printItems.map(({ icon: Icon, ...item }) => ({ ...item, avatar: <Icon size={19} /> }))}
             />
             {groups.map(({ key, label, project, items }) => (
               <Collapsible key={key} defaultOpen>
@@ -544,35 +561,32 @@ function SidebarNav({ chat }) {
                 <p>{chat.temporary ? '临时对话不会出现在这里。' : '开始对话后，可在这里继续。'}</p>
               </div>
             )}
-            <List compact glide className="chat-links chat-archive" items={[archive]} />
-            <Collapsible defaultOpen>
-              <CollapsibleTrigger className="chat-group-label">
-                打印工具
-                <ChevronRight />
-              </CollapsibleTrigger>
-              <CollapsiblePanel>
-                <List
-                  compact
-                  glide
-                  className="chat-links"
-                  items={tools.map(({ key, label, icon: Icon }) => ({
-                    key,
-                    label,
-                    onClick: () => go(key),
-                    marker: <Icon className={'chat-tool-' + key} size={17} />,
-                  }))}
-                />
-              </CollapsiblePanel>
-            </Collapsible>
+            <List compact glide className="chat-links chat-archive" activeKey={null} items={[archive]} />
+            <List
+              compact
+              glide
+              className="chat-links chat-more-tools"
+              aria-label="其他工具"
+              activeKey={null}
+              items={more.map(({ icon: Icon, ...item }) => ({ ...item, avatar: <Icon size={19} /> }))}
+            />
           </>
         )}
       </LayoutSidebarInner>
-      <Account chat={chat} go={go} show={show} />
+      <Account chat={chat} settings={settings} show={show} />
     </LayoutSidebar>
   )
 }
 export default function Sidebar({ chat }) {
-  if (!chat.mobile) return <SidebarNav chat={chat} />
+  if (!chat.mobile)
+    return (
+      <>
+        <button type="button" className="room-skip" onClick={() => chat.composer.current?.focus()}>
+          跳到对话输入框
+        </button>
+        <SidebarNav chat={chat} />
+      </>
+    )
   return (
     <Drawer position="left" open={chat.drawer} onOpenChange={chat.setDrawer}>
       <DrawerPopup variant="straight" className="chat-rail-drawer">

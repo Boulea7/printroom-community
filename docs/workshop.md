@@ -1,50 +1,58 @@
 # 创意工坊
 
-[打开本机工坊](http://127.0.0.1:38164/#workshop) · [模型格式](models.md) · [对话和版本](agent.md) · [排队与交接](queue.md)
+[打开本机工坊](http://127.0.0.1:38164/#workshop) · [模型格式](models.md) · [来源记录](model-origin.md) · [对话和版本](agent.md) · [排队与交接](queue.md)
 
-## 从站内选一件
+| 想做的事 | 从哪里开始 | 怎样拿到模型 |
+| --- | --- | --- |
+| 找一个能马上看尺寸的实用件 | [站内模型](workshop-catalog.md)，共 28 件 | 站内直接看 3D、入库或设置打印 |
+| 看原作、打印配置和作者说明 | [MakerWorld 作品索引与选件](makerworld-sources.md)，中国站 31 条、国际站 17 条 | 到相应站点核对许可并下载，再回工坊导入 |
+| 打印博物馆的实物模型 | [开放馆藏](open-catalog.md)，按需获取史密森学会目录 | 登录后可直接预览符合条件的 STL，从多件包中选取单件 |
 
-1. 登录页选择「创意工坊」，或登录后从侧栏进入。点「站内模型」，试着搜索「随手盘」。
-2. 打开「双格随手盘」，核对外形尺寸与成型空间。点「查看 3D」旋转检查，预览本身不会占用个人模型库。图片色彩是渲染示例，选料看当前库存和料槽。
-3. 选「设置打印」进入参数页，或选「带入对话」先问助手。问题需要本人发送。想晚些再决定，点「仅加入模型库」。三种选择都会把模型加入个人模型库。
-4. 提交前核对机型、摆放、比例、支撑、耗材、份数和可见范围。只有确认提交后才排队。队列里的模型由机主审核并切片。
+## 从选件到排队
 
-## 从 MakerWorld 选一件
+登录前可把「登录后进入」切到「创意工坊」。已登录时，点工作台的「创意工坊」或下方的作品。打开「双格随手盘」，先查看 3D。选择「仅加入模型库」保存原件，「带入对话」继续调整，或「设置打印」核对材料、份数、尺寸和可见范围。确认提交后才进入队列。
 
-1. 「MakerWorld」页签在站内搜索精选条目和自己保存的链接，支持名称、类别和模型编号。也可选择「中国站搜索」或「国际站搜索」到原站继续查找。只有打开外部搜索才会将搜索词交给对应站点。
-2. 已有作品链接时，点「添加链接」，粘贴 HTTPS 模型详情页地址，选填名称，点「保存并查看」。链接会保留原站、模型编号和可识别的打印配置编号。中国站和国际站编号分开处理。短链接请先在原站展开。
-3. 点「打开原作」，检查作者、许可、适用机型、板数、配置和装配说明。按原站要求登录或验证并下载。上传给他人代打、收费和销售实物可能涉及不同授权，请先核对[作者的许可条件](https://blog.bambulab.com/empowering-our-creators-with-new-commercial-license-membership/)。权限不明时先联系作者。
-4. 回到作品卡的「导入已下载的模型」，选文件或拖入，确认自己有权上传和使用，再选打印、对话或仅入库。请核对实际文件与所选作品是否对应，网址不能验证文件来源。
+## 找到合适的尺寸
 
-**格式限制**　每次导入一件，最大 80 MiB。支持 STL、OBJ 和源模型 3MF。站点只读取几何，不接收切片指令或内嵌 G-code，不套用 MakerWorld 的参数、耗材、支撑或颜色映射。复杂多板项目建议先在 Bambu Studio 分板检查，按需导出目标零件的 STL，再核实尺寸与方向。
+在「全部」搜索「手机支架」，可以同时看到站内模型、收录的 MakerWorld 作品和自己保存的链接。搜索会匹配名称、用途、常见别名和编号。选「尺寸筛选」，把成型空间设为 A1 mini，最长边填 95 mm，就能找到「斜倚手机架」。还可按建议耗材筛选，或按最长边从小到大排列。
 
-**保存范围**　收藏、最近查看和自存链接默认按账号保存在当前标签页，分别最多 128、30 和 100 项。浏览器禁止保存时只在当前页面可用。移除链接或清空浏览记录不会删除个人模型库里的文件，也不会撤销已提交的任务。
+尺寸按模型原有方向逐轴比较。缺少相应规格的作品会被排除。此处选择的机型只影响搜索，接单机型保持原样。点「查看 3D」检查方向与比例，再考虑支撑、底边和避让区。预览不占用个人模型库。图片颜色仅供参考，实际选料请核对当前库存和料槽。
 
-在「收藏」「最近」或「MakerWorld」页签勾选「在此设备保留收藏、链接和最近记录 30 天」。从最后一次更新起算，过期后再次读取时清理。退出登录后副本仍留在此浏览器，请只在个人设备上开启。取消勾选会移除长期副本，保留当前标签页的列表。「最近 → 清空记录」只清除浏览历史。工坊记录不含模型文件，不跨设备同步，和对话历史分别设置。
+要做一组配件，可以先打开[五档配合试板](http://127.0.0.1:38164/#workshop?id=fit)，从详情下方切到「配合测试钥匙」。两件需分别选取。部分作品有原站切片估算，用时和用料以本机切片为准。详情中的「复制工坊链接」可分享内置条目，不会附带个人文件和设置。
+
+## 从 MakerWorld 导入
+
+1. 在 [MakerWorld 页签](http://127.0.0.1:38164/#workshop?source=makerworld&q=H3C)试搜「H 三 C」，再选「H3C 展示」查看 7 件官网案例。也可输入作品号 `#434473` 或配置号 `profileId-349851`。站内只查收录的作品与本人保存的链接。点击「中国站搜索」或「国际站搜索」后会把搜索词带到相应外站。
+2. 已有作品时，直接在工坊搜索框粘贴一条完整的 HTTPS 模型详情链接，分享文案中只带一条网址也可以。点「查看与导入」即可继续。想留到下次，可点「保存链接」并选填名称。链接会保留地区、模型号和可识别的配置号。中国站和国际站分别处理。短链接请先在原站展开。
+3. 点「打开原作」，核对作者、许可、机型、板数、配色和装配说明，按原站要求登录或验证并下载。本站不代为登录、下载或镜像 MakerWorld 文件。上传给他人代打、收费和销售实物可能涉及不同授权，请核对[作者的许可条件](https://blog.bambulab.com/empowering-our-creators-with-new-commercial-license-membership/)。授权不清时先联系作者。
+4. 回到作品详情，选择、拖入或粘贴已下载的文件。选择 3MF 后，浏览器会尝试预读设计者、许可和配置名，便于排查拿错文件。文件自述与原作链接都不能证明授权。请核对后勾选使用确认。
+
+从已收录或保存的作品点「打开原作」，当前标签页会记住最近一件待导入的作品。关掉详情或刷新后可点「继续导入」返回。未保存的临时链接不会列入。文件需自己选择，本站无法查看原站的下载进度。清空最近记录也会移除相应的继续入口。
+
+每次导入一件，最大 80 MiB。支持 STL、OBJ 和源模型 3MF。处理几何时不套用原工程的耗材、支撑、颜色映射或打印参数，不接收切片指令或内嵌 G-code。**确认导入会上传完整原件，管理员可查看。** 复杂多板项目或带有私密元数据的文件，建议先在 Bambu Studio 检查，按需导出目标零件的 STL，再核实尺寸与方向。
+
+**H3C 备料清单**　打开[拓竹展示案例](https://bambulab.cn/zh-cn/h3c/showcase)对应的 7 件作品，在站内详情展开清单。可对照部分明确指定的耗材系列和线径，例如 TPU 75A 的 2.85 mm 是线径，打印头与进料方式见[拓竹说明](https://bambulab.cn/zh-cn/h3c/faq)。调色盘分别核对青、品红、黄、半透黑、白，五卷同色不算五色。机芯、电机和回弹材料等仍要手工确认。清单只参考共享库存，未列出的私有材料不会参与计算。余量、色序、多材料分区和打印头组合仍需对照原作在 Studio 核实。
+
+## 从开放馆藏预览和下载
+
+打开[开放馆藏](http://127.0.0.1:38164/#workshop?source=open)后点「获取开放目录」。目录来自[史密森学会 3D 接口](https://3d.si.edu/open-source-resources)，搜索在浏览器内完成。试搜「望远镜」，选择「钱德拉 X 射线望远镜」，点「获取模型并预览」。只想拿到文件时，点「下载 STL」即可。若要入库，请先核对馆方详情、署名和许可。馆方目录会变化，文件大小和多件包限制见[馆藏说明](open-catalog.md)。
+
+## 从预览到提交
+
+- 「仅加入模型库」保存模型，可在模型库查看[原作链接和配置编号](model-origin.md)。同一文件重复入库时，已有来源会保留。
+- 「带入对话」把模型加入个人模型库并带到对话，问题需要本人发送。
+- 「设置打印」把模型加入个人模型库并打开参数页。核对机型、方向、缩放、支撑、耗材、份数和可见范围，确认提交后才会排队。机主负责审核和切片。
+
+命令行和助手接入分别见 [CLI](cli.md) 与 [MCP](mcp.md)。
+
+## 收藏和最近记录
+
+收藏、最近查看和自存链接默认按账号保存在当前标签页，分别最多 128、30 和 100 项。浏览器禁止保存时只在当前页面可用。
+
+在「收藏」「最近」或「MakerWorld」页签勾选「在此设备保留收藏、链接和最近记录 30 天」。从最后一次更新起算，过期后再次读取时清理。退出登录后副本仍留在此浏览器，请只在个人设备上开启。取消勾选会移除长期副本，保留当前标签页的列表。「最近 → 清空记录」只清除浏览历史。记录不含模型文件，不跨设备同步，和对话历史分别设置。移除链接或清空记录不会删除个人模型库里的文件，也不会撤销已提交的任务。
 
 ## 模型和图片来源
 
-[站内目录](../src/workshop/catalog.mjs)包含 9 件模型。弦纹花器、双格随手盘、斜倚手机架、旋涡小花盆、四槽理线座、折面笔筒、孔径试片和十位批头座由项目生成，随项目按 [MIT](../LICENSE) 发布。产品图由项目根据模型渲染。展示效果不代表实物试打结果。[对话欢迎页的猫咪](../public/workshop/printmark.webp)由项目单独建模和渲染，按 MIT 发布，仅用作插图，不计入 9 件可选模型。
+[站内目录与逐件来源](workshop-catalog.md)包括 8 件按项目 [MIT](../LICENSE) 发布的自制模型、国际象棋三件组和 19 件 [Grab3D](https://grab3d.com/license/) 模型。产品图由项目根据几何渲染，展示效果不代表实物试打结果。[对话欢迎页的猫咪](../public/workshop/printmark.webp)由项目单独建模和渲染，按 MIT 发布，仅用作插图。
 
-国际象棋三件组采用 [0x3b29 的 3D-Printable-Chess](https://github.com/0x3b29/3D-Printable-Chess/tree/cf2d27287d7241051c0fed786f7dba015f3891ca/Pieces)，按照 [CC0-1.0](https://github.com/0x3b29/3D-Printable-Chess/blob/cf2d27287d7241051c0fed786f7dba015f3891ca/LICENSE) 使用。将马、王、象重新排布，并连接象的底座。三枚棋子分别是独立几何体。
-
-## MakerWorld 精选链接
-
-[精选目录](../src/workshop/makerworld.mjs)提供中国站 6 条、国际站 8 条人工收集的链接。本站不镜像作品、登录状态或实时目录，也不代为下载。作品可用性和许可以作者原页为准，项目的 MIT 许可不覆盖这些作品。
-
-| 站点 | 详情页 | 链接出处 | 选用前核对 |
-| --- | --- | --- | --- |
-| 中国 | [叠放收纳盒](https://makerworld.com.cn/zh/models/1018417-ji-jie-feng-ge-shou-na-he-ke-dui-die) | [少数派实测](https://sspai.com/post/105458) | 先试单层再配套 |
-| 中国 | [小物分类筐](https://makerworld.com.cn/zh/models/1504594-buckets-ke-dui-die-shou-na-he-wu-xu-zhi-cheng) | [少数派实测](https://sspai.com/post/105458) | 按抽屉内宽选尺寸 |
-| 中国 | [滑盖卡片盒](https://makerworld.com.cn/zh/models/631847-dai-hua-gai-de-da-qia-pian-he) | [少数派实测](https://sspai.com/post/105458) | 核卡片包边和滑动余量 |
-| 中国 | [便携手机架](https://makerworld.com.cn/zh/models/434473#profileId-349851) | [哔哩哔哩演示](https://www.bilibili.com/video/BV1xxYxeoE12/) | 含手机壳厚度 |
-| 中国 | [双折手机架](https://makerworld.com.cn/zh/models/2658129-zhe-die-shou-ji-zhi-jia-2#profileId-3072255) | [公开作品索引关联作品](https://3dgo.app/models/makerworld/1562669) | 查转轴所需间隙 |
-| 中国 | [重力挂钩](https://makerworld.com.cn/zh/models/1665400-jian-yue-zhong-li-gua-gou#profileId-1828503) | [公开作品索引关联作品](https://3dgo.app/models/makerworld/2593511) | 仅作轻物试装，无承重承诺 |
-| 国际 | [耗材测试方块](https://makerworld.com/en/models/1275532-filament-calibration-cube-20x20x20mm) | [Cults 交叉发布](https://cults3d.com/en/3d-model/tool/filament-calibration-cube-20x20x20mm) | 比较表面和尺寸 |
-| 国际 | [存储卡与 U 盘座](https://makerworld.com/en/models/1714008-sd-card-usb-stick-holder) | [Adafruit 报道，署名 MakerDennis](https://blog.adafruit.com/?p=657963) | 先量接口外壳 |
-| 国际 | [桌面阶梯架](https://makerworld.com/en/models/1387016-stair-step-shelf) | [Adafruit 报道，署名 bzioo](https://blog.adafruit.com/?p=630868) | 核对每层搁置深度 |
-| 国际 | [洞洞板笔筒](https://makerworld.com/en/models/2368750-pegboard-pencil-holder) | [Adafruit 报道，署名 user_3950642260](https://blog.adafruit.com/2026/02/19/pegboard-pencil-holder-3dthursday-3dprinting/) | 先量孔距与板厚 |
-| 国际 | [多尺寸封袋夹](https://makerworld.com/en/models/692002) | [Adafruit 报道，署名 MatthewGhost](https://blog.adafruit.com/2025/02/06/bag-clip-multiple-sizes-3dthursday-3dprinting/) | 核对夹口厚度 |
-| 国际 | [零食袋封口夹](https://makerworld.com/en/models/809931-crunch-saver-clip-the-ultimate-food-clip) | [Adafruit 报道，署名 Rob_the_giant](https://blog.adafruit.com/2026/10/29/crunch-saver-clip-3dthursday-3dprinting/) | 仅夹外包装 |
-| 国际 | [折叠手机座](https://makerworld.com/en/models/1087279-small-smartphone-stand-print-in-place-design#profileId-1969996) | [mgm86 的发布页](https://www.patreon.com/mgm86/posts/model-update-177914020) | 检查转轴间隙 |
-| 国际 | [线材定位夹](https://makerworld.com/en/models/1005415-soldering-cable-holder-print-in-place) | [Adafruit 报道](https://blog.adafruit.com/?p=657581) | 先核线径，远离热源 |
+国际象棋三件组采用 [0x3b29 的 3D-Printable-Chess](https://github.com/0x3b29/3D-Printable-Chess/tree/cf2d27287d7241051c0fed786f7dba015f3891ca/Pieces)，按照 [CC0-1.0](https://github.com/0x3b29/3D-Printable-Chess/blob/cf2d27287d7241051c0fed786f7dba015f3891ca/LICENSE) 使用。将马、王、象重新排布，并连接象的底座。三枚棋子分别是独立几何体。项目的 MIT 许可不覆盖外站作品。

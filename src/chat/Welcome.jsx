@@ -3,10 +3,12 @@ import { Flexbox } from '@lobehub/ui/es/Flex/index'
 import Button from '@lobehub/ui/es/Button/Button'
 import List from '@lobehub/ui/es/List/List'
 import Text from '@lobehub/ui/es/Text/Text'
-import Tag from '@lobehub/ui/es/Tag/Tag'
+import Tabs from '@lobehub/ui/es/Tabs/Tabs'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import { ArrowUpRight, ChevronLeft, ChevronRight, CornerDownLeft, LayoutGrid } from 'lucide-react'
-import PrintMark from '../ui/PrintMark'
+import { stockOf } from '../material-stock.mjs'
+import { localModels } from '../workshop/catalog.mjs'
+import AssistantAvatar from './AssistantAvatar'
 import './Welcome.css'
 
 // Lobe UI 6.32.0 (MIT) renders the complete layout, briefing controls and topic list.
@@ -27,30 +29,36 @@ function Brief({ data, go }) {
   const state = printer?.connected
     ? states[printer.state] || '状态待核'
     : import.meta.env?.VITE_PRINTROOM_PENDING?.trim() || '离线'
-  const count = jobs.filter((j) => pending.has(j.status)).length
-  const duration =
-    Number.isFinite(waitMin) && waitMin > 0 ? '，预计工作量 ' + Math.ceil(waitMin) + ' 分钟' : ''
-  const verified = materials.filter((m) => m.verified && m.available && m.grams > 0)
+  const active = jobs.filter((j) => pending.has(j.status))
+  const first = active[0]?.status
+  const queue = active.length ? '队列中有 ' + active.length + ' 项任务' : '当前没有排队任务'
+  const waiting = !printer?.connected || printer.state === 'offline'
+  const external = printer?.state === 'printing' && first !== 'printing'
+  const verified = materials.filter((m) => stockOf(m).verifiedG > 0)
+  let detail
+  if (first === 'awaiting_clear') detail = '上一件等待清台，完成后才能开始下一件。'
+  else if (first === 'paused' || printer?.state === 'paused') detail = '打印已暂停，恢复后再估算等待时间。'
+  else if (printer?.state === 'error') detail = '设备需要检查，开打时间待机主确认。'
+  else if (external && !Number.isFinite(printer.remainingMin)) detail = '机器正在打印，剩余时间待确认。'
+  else {
+    const duration =
+      Number.isFinite(waitMin) && waitMin > 0 ? '，预计工作量 ' + Math.ceil(waitMin) + ' 分钟' : ''
+    detail = (external ? '机器正在打印' : queue) + duration + (waiting ? '，开打时间待机主确认。' : '。')
+  }
   const loaded = materials.filter((m) => m.loaded?.length)
   const briefs = [
-    [
-      '打印简报',
-      name + ' · ' + state,
-      (count ? '队列中有 ' + count + ' 项任务' + duration : '当前没有排队任务') +
-        (printer?.connected ? '。' : '，开打时间待机主确认。'),
-      'queue',
-    ],
+    ['打印简报', name + ' · ' + state, detail, 'queue'],
     [
       '耗材简报',
       '库存 ' + materials.length + ' 款',
-      '已核对可用 ' +
+      '有已验收余量的材料 ' +
         verified.length +
         ' 款，' +
-        (printer?.connected && loaded.length ? '已装载 ' + loaded.length + ' 款。' : '实际装载待确认。'),
+        (!waiting && loaded.length ? '已装载 ' + loaded.length + ' 款。' : '实际装载待确认。'),
       'materials',
     ],
   ]
-  const [title, summary, detail, route] = briefs[index]
+  const [title, summary, current, route] = briefs[index]
   return (
     <Flexbox as="section" gap={8} className="pw-brief" aria-label="工作台简报">
       <Flexbox horizontal align="center" justify="space-between">
@@ -61,6 +69,13 @@ function Brief({ data, go }) {
           <Text as="span" fontSize={13} ellipsis>
             · {summary}
           </Text>
+          {index === 1 && (
+            <Flexbox horizontal className="pw-swatches" aria-hidden>
+              {materials.slice(0, 8).map((m) => (
+                <span key={m.id} style={{ backgroundColor: m.hex }} />
+              ))}
+            </Flexbox>
+          )}
         </Flexbox>
         <Flexbox horizontal>
           <ActionIcon
@@ -78,7 +93,7 @@ function Brief({ data, go }) {
         </Flexbox>
       </Flexbox>
       <Button variant="text" onClick={() => go(route)} icon={<ArrowUpRight size={14} />} iconPosition="end">
-        {detail}
+        {current}
       </Button>
     </Flexbox>
   )
@@ -96,8 +111,10 @@ function topics(rows, choose, previews) {
   return rows.map((row) => ({
     key: row.id,
     label: row.title,
-    description: [row.project, previews.get(row.id) || row.count + ' 条消息'].filter(Boolean).join(' · '),
-    avatar: <PrintMark size={23} animated={false} />,
+    description: [row.project, previews.get(row.id)?.text || row.count + ' 条消息']
+      .filter(Boolean)
+      .join(' · '),
+    avatar: <AssistantAvatar provider={previews.get(row.id)?.provider} size={23} />,
     extra: timestamp(row.updatedAt),
     onClick: () => choose(row.id),
   }))
@@ -145,18 +162,80 @@ export function Welcome({ chat, children }) {
       new Map(
         visible.map(({ id }) => {
           const last = store?.get(id)?.messages.at(-1)
-          return [id, last?.content?.slice(0, 168).replace(/\s+/g, ' ').trim()]
+          return [
+            id,
+            { provider: last?.provider, text: last?.content?.slice(0, 168).replace(/\s+/g, ' ').trim() },
+          ]
         }),
       ),
     [visible, store],
   )
-  const items = recents ? topics(visible, choose, previews) : starters(chat, attached)
+  const list = (items) => (
+    <List
+      glide
+      items={items}
+      classNames={{
+        item: 'pw-item',
+        label: 'pw-title',
+        description: 'pw-description',
+        extra: 'pw-extra',
+        marker: 'pw-leading',
+      }}
+      extraPlacement="label"
+    />
+  )
+  const tabs = [
+    ...(recents
+      ? [
+          {
+            key: 'recent',
+            label: '最近对话',
+            children: (
+              <>
+                {list(topics(visible, choose, previews))}
+                {rows.length > visible.length && (
+                  <Button variant="ghost" onClick={() => chat.setAction({ kind: 'search' })}>
+                    查看全部 {rows.length} 条对话
+                  </Button>
+                )}
+              </>
+            ),
+          },
+        ]
+      : []),
+    { key: 'prompts', label: '试试这些', children: list(starters(chat, attached)) },
+    {
+      key: 'catalog',
+      label: '工坊精选',
+      children: (
+        <>
+          {list(
+            localModels.slice(0, 4).map((item) => ({
+              key: item.id,
+              label: item.title,
+              avatar: (
+                <img className="pw-sample" width={52} height={44} loading="lazy" src={item.image} alt="" />
+              ),
+              description: item.dimensions.join(' × ') + ' mm · ' + item.material,
+              extra: <ArrowUpRight size={15} aria-hidden />,
+              onClick: () => navigate('workshop?id=' + encodeURIComponent(item.id)),
+            })),
+          )}
+          <Button variant="ghost" icon={<LayoutGrid size={15} />} onClick={() => navigate('workshop')}>
+            进入创意工坊
+          </Button>
+        </>
+      ),
+    },
+  ]
+  const ready = !chat.providerError && chat.providers.includes(chat.provider)
+
   return (
     <Flexbox className="pw-home" allowShrink>
       <Flexbox as="header" horizontal align="end" justify="space-between" className="pw-hello">
         <Flexbox className="pw-name" allowShrink>
           <Flexbox horizontal align="center" gap={10}>
-            <PrintMark size={24} aria-hidden />
+            <AssistantAvatar size={24} provider={ready ? chat.provider : 'local'} />
             <Text as="span" fontSize={14} weight={600}>
               {temporary ? '临时对话' : '打印助手'}
             </Text>
@@ -185,42 +264,14 @@ export function Welcome({ chat, children }) {
       </Flexbox>
       {children}
       {!temporary && <Brief data={data} go={navigate} />}
-      <Flexbox className="pw-topics" as="section" aria-labelledby="pw-heading" gap={8}>
-        <Flexbox horizontal align="center" justify="space-between">
-          <Flexbox horizontal align="center" gap={8}>
-            <Text as="h2" id="pw-heading" fontSize={13} weight={600}>
-              {recents ? '最近对话' : '试试这些'}
-            </Text>
-            <Tag size="small" variant="filled">
-              {recents ? rows.length : items.length}
-            </Tag>
-          </Flexbox>
-          <Button
-            variant="ghost"
-            size="small"
-            icon={<LayoutGrid size={15} />}
-            onClick={() => navigate('workshop')}
-          >
-            创意工坊
-          </Button>
-        </Flexbox>
-        <List
-          items={items}
-          classNames={{
-            item: 'pw-item',
-            label: 'pw-title',
-            description: 'pw-description',
-            extra: 'pw-extra',
-            marker: 'pw-leading',
-          }}
-          extraPlacement="label"
+      <section className="pw-topics" aria-label="开始对话">
+        <Tabs
+          key={tabs[0].key}
+          variant="point"
+          items={tabs}
+          classNames={{ list: 'pw-tabs', tab: 'pw-tab', panel: 'pw-panel' }}
         />
-        {recents && rows.length > items.length && (
-          <Button variant="ghost" onClick={() => chat.setAction({ kind: 'search' })}>
-            查看全部对话
-          </Button>
-        )}
-      </Flexbox>
+      </section>
     </Flexbox>
   )
 }

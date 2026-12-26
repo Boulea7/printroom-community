@@ -5,6 +5,7 @@ import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { join, posix } from 'node:path'
 import { SaxesParser } from 'saxes'
 import yauzl from 'yauzl'
+import { normalizeSource } from '../src/workshop/provenance.mjs'
 
 const MiB = 1024 * 1024
 const limits = { maxEntries: 200, maxBytes: 512 * MiB }
@@ -36,9 +37,16 @@ function filename(raw) {
   return { name: (stem || 'model') + '.' + format, format }
 }
 
-function publicModel(row) {
+function publicModel(row, owner) {
   const { id, name, format, size, triangles, createdAt } = row
-  return { id, name, format, size, triangles, dimensions: JSON.parse(row.dimensions), createdAt }
+  const model = { id, name, format, size, triangles, dimensions: JSON.parse(row.dimensions), createdAt }
+  if (row.userId === owner && row.volume_mm3 > 0 && row.surface_mm2 > 0)
+    model.geometry = {
+      volumeMm3: row.volume_mm3,
+      surfaceMm2: row.surface_mm2,
+      projectedZMm2: row.projection_z_mm2,
+    }
+  return model
 }
 
 export default async function register(app, ctx) {
@@ -51,14 +59,54 @@ export default async function register(app, ctx) {
       'size INTEGER NOT NULL, digest TEXT NOT NULL, triangles INTEGER NOT NULL, ' +
       'dimensions TEXT NOT NULL, createdAt TEXT NOT NULL, UNIQUE(userId, digest, format))',
   )
-  const query = db.prepare('SELECT * FROM models WHERE id = ?')
+  // Keep the member's reference out of job tickets, printer telemetry and AI context.
+  db.exec(
+    'CREATE TABLE IF NOT EXISTS model_sources (model_id TEXT PRIMARY KEY REFERENCES models(id) ON DELETE CASCADE, source TEXT NOT NULL)',
+  )
+  // No startup scans or changes to legacy model rows. A missing measurement
+  // means callers must fall back to the original dimensions-only estimate.
+  db.exec(`CREATE TABLE IF NOT EXISTS model_geometry (
+    model_id TEXT PRIMARY KEY REFERENCES models(id) ON DELETE CASCADE,
+    volume_mm3 REAL NOT NULL, surface_mm2 REAL NOT NULL, projection_z_mm2 REAL NOT NULL
+  )`)
+  const measure = db.prepare(
+    'INSERT INTO model_geometry(model_id,volume_mm3,surface_mm2,projection_z_mm2) VALUES (?,?,?,?)',
+  )
+  const modelRows = 'FROM models m LEFT JOIN model_geometry g ON m.id=g.model_id'
+  const metadata = 'SELECT m.*,g.volume_mm3,g.surface_mm2,g.projection_z_mm2 ' + modelRows
+  const query = db.prepare(metadata + ' WHERE m.id = ?')
+  const bind = db.prepare(
+    'INSERT INTO model_sources(model_id,source) VALUES (?,?) ON CONFLICT(model_id) DO NOTHING',
+  )
+  const reference = db.prepare('SELECT source FROM model_sources WHERE model_id=?')
+  ctx.recordSource = (user, id, input, requireMatch = true) => {
+    const owner = identity(user)
+    const row = query.get(id)
+    if (!row || row.userId !== owner) fail('找不到本人模型', 404)
+    const source = normalizeSource(input)
+    if (!source) fail('请核对作品来源', 400)
+    const canonical = JSON.stringify(source)
+    if (bind.run(id, canonical).changes) return source
+    const prior = reference.get(id).source
+    if (requireMatch && prior !== canonical) fail('此文件已收录，保留了先前的作品来源。', 409)
+    return JSON.parse(prior)
+  }
+  app.post('/api/models/:id/source', { bodyLimit: 8192 }, async (req) => ({
+    source: ctx.recordSource(req.user, req.params.id, req.body),
+  }))
   const hasJobs = db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='jobs'")
   // The queue is registered after this module. A missing job table must never allow removal.
   app.addHook('onReady', async () => {
     if (hasJobs.get()) db.exec('CREATE INDEX IF NOT EXISTS jobs_model_reference ON jobs(model_id)')
   })
   function library(owner) {
-    const rows = db.prepare('SELECT * FROM models WHERE userId = ? ORDER BY createdAt DESC, id').all(owner)
+    const rows = db
+      .prepare(
+        'SELECT m.*,g.volume_mm3,g.surface_mm2,g.projection_z_mm2,s.source ' +
+          modelRows +
+          ' LEFT JOIN model_sources s ON m.id=s.model_id WHERE m.userId=? ORDER BY m.createdAt DESC, m.id',
+      )
+      .all(owner)
     const used =
       hasJobs.get() &&
       new Set(
@@ -70,11 +118,15 @@ export default async function register(app, ctx) {
           .map((row) => row.model_id),
       )
     return {
-      models: rows.map((row) => ({ ...publicModel(row), referenced: !used || used.has(row.id) })),
+      models: rows.map((row) => ({
+        ...publicModel(row, owner),
+        ...(row.source ? { source: JSON.parse(row.source) } : {}),
+        referenced: !used || used.has(row.id),
+      })),
       usage: { ...quota.get(owner), ...limits },
     }
   }
-  const duplicate = db.prepare('SELECT * FROM models WHERE userId = ? AND digest = ? AND format = ?')
+  const duplicate = db.prepare(metadata + ' WHERE m.userId = ? AND m.digest = ? AND m.format = ?')
   const quota = db.prepare(
     'SELECT count(*) AS entries, coalesce(sum(size),0) AS bytes FROM models WHERE userId = ?',
   )
@@ -87,7 +139,7 @@ export default async function register(app, ctx) {
     const owner = identity(user)
     const row = typeof id === 'string' && query.get(id)
     if (!row || (row.userId !== owner && user.role !== 'admin')) fail('找不到模型', 404)
-    return publicModel(row)
+    return publicModel(row, owner)
   }
   ctx.modelPath = (user, id) => path(ctx.model(user, id))
   function checkQuota(owner, size) {
@@ -114,9 +166,9 @@ export default async function register(app, ctx) {
     if (bytes.length > maxSize) fail('模型不能超过 80 MiB', 413)
     const digest = createHash('sha256').update(bytes).digest('hex')
     const prior = duplicate.get(owner, digest, format)
-    if (prior) return publicModel(prior)
+    if (prior) return publicModel(prior, owner)
     checkQuota(owner, bytes.length)
-    const geometry = await inspect(format, bytes)
+    const geometry = await inspect(format, bytes, 0, true)
     const model = {
       id: randomUUID(),
       name,
@@ -131,7 +183,7 @@ export default async function register(app, ctx) {
       const existing = duplicate.get(owner, digest, format)
       if (existing) {
         db.exec('COMMIT')
-        return publicModel(existing)
+        return publicModel(existing, owner)
       }
       checkQuota(owner, bytes.length)
       insert.run(
@@ -145,6 +197,13 @@ export default async function register(app, ctx) {
         JSON.stringify(model.dimensions),
         model.createdAt,
       )
+      if (model.geometry)
+        measure.run(
+          model.id,
+          model.geometry.volumeMm3,
+          model.geometry.surfaceMm2,
+          model.geometry.projectedZMm2,
+        )
       writeFileSync(path(model), bytes, { mode: 0o600, flag: 'wx' })
       db.exec('COMMIT')
       return model
@@ -259,11 +318,11 @@ export default async function register(app, ctx) {
 }
 
 // Geometry parsing runs outside the HTTP event loop. Only bounded geometry results cross back.
-function inspect(format, source, previewFaces = 0) {
+export function inspect(format, source, previewFaces = 0, measureGeometry = false) {
   return new Promise((resolve, reject) => {
     const bytes = Uint8Array.from(source)
     const worker = new Worker(new URL(import.meta.url), {
-      workerData: { task: 'inspect-model', bytes, format, previewFaces },
+      workerData: { task: 'inspect-model', bytes, format, previewFaces, measureGeometry },
       transferList: [bytes.buffer],
       execArgv: [],
       resourceLimits: { maxOldGenerationSizeMb: 320, stackSizeMb: 4 },
@@ -289,15 +348,134 @@ function inspect(format, source, previewFaces = 0) {
   })
 }
 
+// Work in the worker only, on the same transformed triangles as the preview.
+// This estimates material in a mesh, not printability or absence of self-intersections.
+const maxMeasuredFaces = 65_536
+function measureMesh(points, faces) {
+  if (faces < 4 || faces % 2) return
+  // Weld by exact coordinates. A tolerance could close a real gap. Each edge
+  // must occur once in each direction, connecting the faces of one shell.
+  const vertices = new Map()
+  const edges = new Map()
+  const parent = new Uint32Array(faces + 1)
+  function root(i) {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]]
+      i = parent[i]
+    }
+    return i
+  }
+  const ids = [0, 0, 0]
+  for (let face = 1, i = 0; face <= faces; face++) {
+    parent[face] = face
+    for (let j = 0; j < 3; j++, i += 3) {
+      const key = points[i] + ',' + points[i + 1] + ',' + points[i + 2]
+      if (!vertices.has(key)) {
+        if (vertices.size >= faces) return
+        vertices.set(key, vertices.size)
+      }
+      ids[j] = vertices.get(key)
+    }
+    for (let j = 0; j < 3; j++) {
+      const a = ids[j],
+        b = ids[(j + 1) % 3]
+      if (a === b) return
+      const key = Math.min(a, b) * maxMeasuredFaces + Math.max(a, b)
+      const direction = a < b ? 1 : -1
+      const other = edges.get(key)
+      if (other === undefined) edges.set(key, direction * face)
+      else {
+        if (other * direction >= 0) return
+        edges.set(key, 0)
+        parent[root(face)] = root(Math.abs(other))
+      }
+    }
+  }
+  if (edges.size * 2 !== faces * 3) return
+
+  // Sum signed tetrahedra about a nearby point to avoid cancellation for
+  // far-translated parts. Do not take absolute values triangle by triangle:
+  // concave regions must subtract from the total.
+  const shells = new Map()
+  let surfaceMm2 = 0,
+    projectedZMm2 = 0
+  for (let face = 1, i = 0; face <= faces; face++, i += 9) {
+    const id = root(face)
+    let shell = shells.get(id)
+    if (!shell) {
+      if (shells.size >= 32) return
+      const origin = points.subarray(i, i + 3)
+      shell = { origin, lo: [...origin], hi: [...origin], signed: 0, magnitude: 0 }
+      shells.set(id, shell)
+    }
+    for (let j = i; j < i + 9; j += 3) {
+      for (let k = 0; k < 3; k++) {
+        shell.lo[k] = Math.min(shell.lo[k], points[j + k])
+        shell.hi[k] = Math.max(shell.hi[k], points[j + k])
+      }
+    }
+    const x = points[i],
+      y = points[i + 1],
+      z = points[i + 2]
+    const ux = points[i + 3] - x,
+      uy = points[i + 4] - y,
+      uz = points[i + 5] - z
+    const vx = points[i + 6] - x,
+      vy = points[i + 7] - y,
+      vz = points[i + 8] - z
+    const nx = uy * vz - uz * vy,
+      ny = uz * vx - ux * vz,
+      nz = ux * vy - uy * vx
+    const area = Math.hypot(nx, ny, nz) / 2
+    if (!area) return
+    surfaceMm2 += area
+    // Counts top and bottom skins separately, not the footprint of their union.
+    projectedZMm2 += Math.abs(nz) / 2
+    const o = shell.origin
+    const six = (x - o[0]) * nx + (y - o[1]) * ny + (z - o[2]) * nz
+    shell.signed += six
+    shell.magnitude += Math.abs(six)
+  }
+  // A disjoint mirrored instance contributes positively. Nested or touching
+  // boxes could be cavities or overlaps, which require actual slicing.
+  let volumeMm3 = 0
+  const parts = [...shells.values()]
+  for (let i = 0; i < parts.length; i++) {
+    const { lo, hi, signed, magnitude } = parts[i]
+    const box = (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2])
+    const volume = Math.abs(signed) / 6
+    if (!(volume > magnitude * 1e-10 && volume <= box * (1 + 1e-8))) return
+    for (let j = 0; j < i; j++) {
+      const prev = parts[j]
+      if (!lo.some((v, k) => v > prev.hi[k] || hi[k] < prev.lo[k])) return
+    }
+    volumeMm3 += volume
+  }
+  return { volumeMm3, surfaceMm2, projectedZMm2 }
+}
+
 // The preview is an inert, geometry-only binary STL. Keep it out of storage.
 const preview = workerData?.previewFaces ? Buffer.alloc(84 + 50 * workerData.previewFaces) : null
-function bounds() {
+function bounds(knownFaces = 0) {
   let emitted = 0
+  // Cap optional coordinates at 4.5 MiB, skip allocation for large binary STLs,
+  // and never construct topology maps for an over-budget OBJ or 3MF.
+  let points =
+    !preview && workerData?.measureGeometry && knownFaces <= maxMeasuredFaces
+      ? new Float64Array(9 * (knownFaces || maxMeasuredFaces))
+      : null
+  let used = 0
   const lo = [Infinity, Infinity, Infinity],
     hi = [-Infinity, -Infinity, -Infinity]
   return {
     add(x, y, z) {
       if (!(Math.abs(x) <= 1e7 && Math.abs(y) <= 1e7 && Math.abs(z) <= 1e7)) fail()
+      if (points && used >= points.length) points = null
+      if (points) {
+        points[used++] = x
+        points[used++] = y
+        points[used++] = z
+      }
       if (preview) {
         const offset = 96 + 50 * Math.floor(emitted / 3) + 12 * (emitted % 3)
         preview.writeFloatLE(x, offset)
@@ -319,7 +497,12 @@ function bounds() {
         if (triangles !== workerData.previewFaces || emitted !== triangles * 3) fail()
         preview.writeUInt32LE(triangles, 80)
       }
-      return { triangles, dimensions }
+      const result = { triangles, dimensions }
+      if (points && used === triangles * 9 && dimensions.every((d) => d > 0)) {
+        const geometry = measureMesh(points, triangles)
+        if (geometry) result.geometry = geometry
+      }
+      return result
     },
   }
 }
@@ -344,9 +527,10 @@ function* lines(bytes) {
   }
 }
 function stl(bytes) {
-  const box = bounds()
   const count = bytes.length >= 84 && bytes.readUInt32LE(80)
-  if (count && bytes.length === 84 + count * 50) {
+  const binary = count && bytes.length === 84 + count * 50
+  const box = bounds(binary ? count : 0)
+  if (binary) {
     for (let i = 0; i < count; i++) {
       for (let offset = 96 + 50 * i, j = 0; j < 3; offset += 12, j++) {
         box.add(bytes.readFloatLE(offset), bytes.readFloatLE(offset + 4), bytes.readFloatLE(offset + 8))

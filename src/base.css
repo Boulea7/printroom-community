@@ -39,6 +39,12 @@
       'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC', monospace, 'Apple Color Emoji',
       'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
     --shell-height: 0px;
+    --room-side: #f7f7f7;
+    --room-hover: #eee;
+    --room-current: #e7e7e7;
+    --room-border: #00000010;
+    --room-nav-size: 14.5px;
+    --room-nav-height: 40px;
     --font-sans:
       'HarmonyOS Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Display', 'Segoe UI', Roboto,
       'Helvetica Neue', Arial, 'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
@@ -57,6 +63,10 @@
   :root[data-theme='dark'] {
     color-scheme: dark;
     --bg: #0e0e0e;
+    --room-side: #000;
+    --room-hover: #1b1b1b;
+    --room-current: #262626;
+    --room-border: #ffffff14;
     --surface: #1b1b1b;
     --soft: #242424;
     --line: #353535;
@@ -405,6 +415,8 @@
 @media (width < 800px) {
   :root {
     --shell-height: 54px;
+    --room-nav-size: 15px;
+    --room-nav-height: 44px;
   }
   .shell-main {
     width: calc(100% - 32px);
@@ -422,12 +434,17 @@
   right: anchor(right);
   bottom: anchor(bottom);
   left: anchor(left);
-  position-visibility: anchors-visible;
+  position-visibility: anchor-visible;
   pointer-events: none;
   border-radius: inherit;
   outline: 2px solid color-mix(in srgb, var(--lobe-focus-ring-color) 90%, transparent);
   outline-offset: 2px;
   animation: lobe-global-focus-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@supports not (position-visibility: anchor-visible) {
+  [data-lobe-global-focus-ring] {
+    position-visibility: anchors-visible;
+  }
 }
 [data-lobe-global-focus-ring]:not(:popover-open) {
   display: none;
@@ -456,4 +473,16 @@
     outline-color: CanvasText;
     animation: none;
   }
+}
+
+.room-skip {
+  position: fixed;
+  inset: 10px auto auto 10px;
+  z-index: 50;
+  padding: 8px;
+  background: var(--surface);
+  transform: translateY(-150%);
+}
+.room-skip:focus {
+  transform: none;
 }

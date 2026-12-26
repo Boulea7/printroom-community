@@ -14,6 +14,16 @@ import {
   RefreshCw,
 } from 'lucide-react'
 import { filaments, filamentTiers } from './filaments.mjs'
+import { stockOf } from './material-stock.mjs'
+import { addPendingStock, receiptError, receiptMode, setReceipt } from './material-receipt.mjs'
+import {
+  matchesFacets,
+  matchesRoll,
+  matchesStock,
+  parseRollMinimum,
+  rollLimitReason,
+  stockTotals,
+} from './material-filter.mjs'
 import Segmented from '@lobehub/ui/es/Segmented/Segmented'
 import Empty from '@lobehub/ui/es/Empty/Empty'
 import { Button } from './upstream/beautiful/raw/components/atoms/Button'
@@ -31,11 +41,13 @@ import { Popover, PopoverTrigger, PopoverPopup, PopoverClose } from './upstream/
 import { Dialog, DialogPopup, DialogTitle, DialogPanel } from './upstream/coss/ui/dialog'
 import { Form } from './upstream/coss/ui/form'
 import { Input } from './upstream/coss/ui/input'
+import { InputGroup, InputGroupAddon, InputGroupInput } from './upstream/coss/ui/input-group'
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './upstream/coss/ui/select'
 import FilterTable from './guides/FilterTable'
 import { SearchField } from './guides/SearchField'
 import SelectionActions from './guides/SelectionActions'
 import Reel from './Reel.jsx'
+import FilamentViewer from './FilamentViewer.jsx'
 import { h3c } from './catalog.mjs'
 import './Materials.css'
 
@@ -171,8 +183,8 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const manual = slotMap(manualSlots)
-  const live = slotMap(liveSlots)
-  for (const item of materials) for (const n of item.loaded) live[n] = item.id
+  const live = printer?.connected ? slotMap(liveSlots) : {}
+  const estimates = new Map(liveSlots.map((s) => [s.slot, s.reportedG]))
   const edit = () => {
     setError('')
     setEditor({ slots: manual, version: manualUpdatedAt ?? null })
@@ -280,6 +292,8 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
               const m = find(materials, reported ? live[n] : manual[n])
               const other = find(materials, manual[n])
               const conflict = reported && manual[n] && live[n] !== manual[n]
+              const estimate =
+                reported && m && Number.isFinite(estimates.get(n)) ? '设备约 ' + grams(estimates.get(n)) : ''
               const title = m
                 ? itemLabel(m)
                 : reported
@@ -296,13 +310,23 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
                   aria-pressed={!!m && selected.some((item) => item.id === m.id)}
                   title={title}
                   onClick={() => select(m.id)}
-                  aria-label={n + ' 号 · ' + title + (reported ? ' · 设备上报' : m ? ' · 手动登记' : '')}
+                  aria-label={[
+                    n + ' 号',
+                    title,
+                    reported ? '设备上报' : m ? '手动登记' : '',
+                    estimate,
+                    conflict && '手动登记为' + (other?.color ?? '已失效'),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 >
                   <span className="mat-slot-n">{slotLabel(n)}</span>
                   <span className={'mat-wire' + (m ? ' has-color' : '')} style={{ '--wire': m?.hex }} />
                   <strong>{m ? colorName(m) : reported ? '未匹配' : manual[n] ? '待更新' : '未知'}</strong>
                   <small>{m?.material || diameters[n - 1] + ' mm'}</small>
-                  <span className="mat-source">{reported ? '设备上报' : m ? '手动登记' : '—'}</span>
+                  <span className="mat-source">
+                    {estimate || (reported ? '设备上报' : m ? '手动登记' : '—')}
+                  </span>
                   {conflict && <small>登记为{other?.color ?? '已失效'}</small>}
                 </Button>
               )
@@ -335,7 +359,12 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
                         .filter((m) => m.available && m.diameter === diameters[n - 1])
                         .map((m) => ({
                           value: m.id,
-                          label: itemLabel(m) + ' · ' + grams(m.grams) + (m.verified ? '' : '（待核）'),
+                          label:
+                            itemLabel(m) +
+                            ' · ' +
+                            (stockOf(m).verifiedG
+                              ? '已验收 ' + grams(stockOf(m).verifiedG)
+                              : '待验收 ' + grams(m.grams)),
                         })),
                     ]}
                     onChange={(value) =>
@@ -366,7 +395,9 @@ function Slots({ user, data, api, refresh, notify, select, selected }) {
             ? 'AMS 3H · 8 号为 2.85 mm TPU 直入位。'
             : '8 号为 2.85 mm TPU 直入位。'
           : device.note}
-        {(!compact || expanded) && ' 手动登记仅供备料参考，不会改变机器设置。'}
+        {direct && (!compact || expanded) && ' 2、4 号无软料直通口。'}
+        {(!compact || expanded) && ' 手动登记只记录备料。'}
+        {printer?.connected && liveSlots.some((s) => s.reportedG != null) && ' 设备估重不改账。'}
       </p>
     </Collapsible>
   )
@@ -544,7 +575,8 @@ function Refill({ item, onApply, open, setOpen }) {
     count <= 100000 &&
     Number(weight) > 0 &&
     Number(weight) === Number(Number(weight).toFixed(2)) &&
-    total < 1e8
+    total < 1e8 &&
+    !receiptError(item)
   if (!open)
     return (
       <div className="mat-quick">
@@ -574,8 +606,14 @@ function Refill({ item, onApply, open, setOpen }) {
       </div>
       <p className="muted" aria-live="polite">
         {valid
-          ? '补货后共 ' + count + ' 卷 · ' + grams(total) + '。请核对包装和共享状态后保存。'
-          : '填写同款同规格耗材的卷数与单卷净重。'}
+          ? '补货后共 ' +
+            count +
+            ' 卷 · ' +
+            grams(total) +
+            '。新增的 ' +
+            rolls +
+            ' 卷待验收，原验收记录保留。'
+          : receiptError(item) || '填写同款同规格耗材的卷数与单卷净重。'}
       </p>
       <div className="mat-save">
         <Button
@@ -584,7 +622,7 @@ function Refill({ item, onApply, open, setOpen }) {
           className="btn sm"
           disabled={!valid}
           onClick={() => {
-            onApply({ rolls: count, grams: total, verified: false })
+            onApply(addPendingStock(item, count, total))
             setOpen(false)
             setWeight('')
             setRolls('1')
@@ -641,6 +679,8 @@ function InventoryManager({ api, notify, refresh, data }) {
   async function submit(e) {
     e.preventDefault()
     if (busy || refilling || !e.currentTarget.reportValidity()) return
+    const issue = draft.kind === 'material' && receiptError(draft.item)
+    if (issue) return setError(issue)
     setBusy(true)
     setError('')
     try {
@@ -658,32 +698,47 @@ function InventoryManager({ api, notify, refresh, data }) {
       setBusy(false)
     }
   }
+  function updateField(key, value) {
+    const item = { ...draft.item, [key]: value }
+    if (['brand', 'material', 'color', 'hex', 'diameter', 'name'].includes(key))
+      return setDraft({ ...draft, item: setReceipt(item, 'pending') })
+    if (['rolls', 'grams', 'verifiedRolls', 'verifiedG'].includes(key)) {
+      delete item.maxVerifiedRollG
+      if (!item.rolls && !item.grams) return setDraft({ ...draft, item: setReceipt(item, 'pending') })
+    }
+    setDraft({ ...draft, item })
+  }
   function field(key) {
     return {
-      value: draft.item[key],
+      value: draft.item[key] ?? '',
       onChange: (e) => {
         const value = e.target.value
-        const numeric = ['diameter', 'grams', 'rolls', 'count'].includes(key)
-        setDraft({
-          ...draft,
-          item: {
-            ...draft.item,
-            [key]: numeric && value !== '' ? Number(value) : value,
-          },
-        })
+        const numeric = [
+          'diameter',
+          'grams',
+          'rolls',
+          'count',
+          'verifiedRolls',
+          'verifiedG',
+          'maxVerifiedRollG',
+        ].includes(key)
+        if (key === 'maxVerifiedRollG' && value === '') return updateField(key, undefined)
+        updateField(key, numeric && value !== '' ? Number(value) : value)
       },
     }
   }
   function applyTemplate(f) {
     setDraft({
       ...draft,
-      item: {
-        ...draft.item,
-        material: f.material,
-        diameter: f.diameter,
-        brand: f.brand || draft.item.brand,
-        verified: false,
-      },
+      item: setReceipt(
+        {
+          ...draft.item,
+          material: f.material,
+          diameter: f.diameter,
+          brand: f.brand || draft.item.brand,
+        },
+        'pending',
+      ),
     })
   }
   if (!catalog)
@@ -696,6 +751,9 @@ function InventoryManager({ api, notify, refresh, data }) {
       </div>
     )
   const tool = draft?.kind === 'tool'
+  const mode = draft && receiptMode(draft.item)
+  const split = mode === 'partial'
+  const verifiedRolls = draft && stockOf(draft.item).verifiedRolls
   return (
     <Dialog
       open
@@ -777,7 +835,7 @@ function InventoryManager({ api, notify, refresh, data }) {
                   item={draft.item}
                   open={refilling}
                   setOpen={setRefilling}
-                  onApply={(values) => setDraft({ ...draft, item: { ...draft.item, ...values } })}
+                  onApply={(item) => setDraft({ ...draft, item })}
                 />
               )}
               <div className="mat-fields">
@@ -823,12 +881,7 @@ function InventoryManager({ api, notify, refresh, data }) {
                           label: String(value),
                         }))}
                         value={draft.item.diameter}
-                        onChange={(value) =>
-                          setDraft({
-                            ...draft,
-                            item: { ...draft.item, diameter: value },
-                          })
-                        }
+                        onChange={(value) => updateField('diameter', value)}
                       />
                     </label>
                     <label className="field">
@@ -871,16 +924,16 @@ function InventoryManager({ api, notify, refresh, data }) {
                   <Choice
                     label="核对状态"
                     items={[
-                      { label: '待核对', value: false },
-                      { label: '已核对', value: true },
+                      { label: '待核对', value: 'pending' },
+                      ...(!tool && (split || draft.item.rolls > 1)
+                        ? [{ label: '部分验收', value: 'partial' }]
+                        : []),
+                      { label: '已核对', value: 'all' },
                     ]}
-                    value={draft.item.verified}
-                    onChange={(value) =>
-                      setDraft({
-                        ...draft,
-                        item: { ...draft.item, verified: value },
-                      })
-                    }
+                    value={mode}
+                    onChange={(next) => {
+                      if (next !== mode) setDraft({ ...draft, item: setReceipt(draft.item, next) })
+                    }}
                   />
                 </label>
                 <label className="field">
@@ -900,11 +953,51 @@ function InventoryManager({ api, notify, refresh, data }) {
                     }
                   />
                 </label>
+                {split && (
+                  <>
+                    <label className="field">
+                      已验收卷数
+                      <Input
+                        type="number"
+                        required
+                        min="1"
+                        max={Math.max(1, draft.item.rolls - 1)}
+                        {...field('verifiedRolls')}
+                      />
+                    </label>
+                    <label className="field">
+                      已验收余量（g）
+                      <Input
+                        type="number"
+                        required
+                        min="0.01"
+                        max={draft.item.grams}
+                        step="0.01"
+                        {...field('verifiedG')}
+                      />
+                    </label>
+                  </>
+                )}
+                {!tool && verifiedRolls > 1 && (
+                  <label className="field">
+                    已验收最大单卷余量（g）
+                    <Input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      max={draft.item.grams}
+                      placeholder="未知留空"
+                      {...field('maxVerifiedRollG')}
+                    />
+                  </label>
+                )}
               </div>
               <p className="muted">
                 {tool
                   ? '数量为零或停用后仅管理员可见。'
-                  : '用尽请将卷数与余量同时清零。停用、变更款式或卷数不足时将一并撤销该款手动槽位登记。'}
+                  : split
+                    ? '已验收卷计入总量。其余卷待验收，单卷余量按实物填写。'
+                    : '用尽请将卷数与余量同时清零。停用、变更款式或卷数不足时将一并撤销该款手动槽位登记。'}
               </p>
               {error && <p role="alert">{error}</p>}
               <div className="mat-save">
@@ -931,7 +1024,7 @@ function InventoryManager({ api, notify, refresh, data }) {
 
 // IDs are the inventory labels in both the popover and its removable summary.
 const groups = [
-  { id: 'verification', label: '实物', options: ['已核对', '待核对'] },
+  { id: 'verification', label: '验收状态', options: ['有已验收卷', '含待验收卷'] },
   {
     id: 'pack',
     label: '包装',
@@ -943,13 +1036,19 @@ const groups = [
   options: g.options.map((label) => ({ id: label, label })),
 }))
 
-function fitsFacets(m, facets) {
-  const values = {
-    verification: m.verified ? '已核对' : '待核对',
-    pack: m.pack,
-    diameter: m.diameter + ' mm',
-  }
-  return groups.every((g) => !facets[g.id]?.length || facets[g.id].includes(values[g.id]))
+function emptyResult({ connected, materials, manualSlots, printer }, source, selected, candidates, minimum) {
+  if (!connected) return ['库存连接已中断', '请联系机主核对账本连接。原登记保持不变。']
+  if (!materials?.length) return ['尚无在库耗材', '有余量的料卷会显示在这里。可以先了解材料特性。']
+  if (minimum === null) return ['请检查单卷克数', '输入克数或清空此条件。']
+  if (minimum > 0 && candidates.length)
+    return ['未找到能单卷提供 ' + grams(minimum) + ' 的耗材', rollLimitReason(candidates, minimum)]
+  if (source === '手动登记' && !manualSlots?.length) return ['没有手动登记的槽位', '请机主现场核对后登记。']
+  if (source === '已选' && !selected.length) return ['还没选择颜色', '点选在库料卷即可比较多种配色。']
+  if (source === '实机上盘' && !printer?.connected)
+    return ['设备离线，无法确认上盘', '手动登记与库存不能证明已经装载。也可以先按库存预排。']
+  if (source === '实机上盘' && !materials.some((m) => m.loaded?.length))
+    return ['设备尚未匹配到库存', '未匹配不代表空槽。请机主核对料位和颜色。']
+  return ['没有匹配的耗材', '试试其他颜色，或重置筛选条件。']
 }
 
 export default function Materials(props) {
@@ -958,6 +1057,9 @@ export default function Materials(props) {
   const [query, setQuery] = useState(() =>
     typeof initial?.materialQuery === 'string' ? initial.materialQuery : '',
   )
+  const [focusedId, setFocusedId] = useState(initial?.materialId)
+  const [minimumText, setMinimumText] = useState('')
+  const minimum = parseRollMinimum(minimumText)
   const [colorFilter, setColorFilter] = useState([])
   const colors = stockSwatches(materials)
   useEffect(() => {
@@ -971,6 +1073,8 @@ export default function Materials(props) {
   useEffect(() => {
     if (typeof initial?.materialQuery !== 'string') return
     setQuery(initial.materialQuery)
+    setFocusedId(initial.materialId)
+    setMinimumText('')
     setType(initial.materialSeries || '')
     setSource('全库存')
     setColorFilter([])
@@ -978,10 +1082,17 @@ export default function Materials(props) {
     setInitial((previous) => ({
       ...previous,
       materialQuery: undefined,
+      materialId: undefined,
       materialSeries: undefined,
       materialDiameter: undefined,
     }))
-  }, [initial?.materialQuery, initial?.materialSeries, initial?.materialDiameter, setInitial])
+  }, [
+    initial?.materialId,
+    initial?.materialQuery,
+    initial?.materialSeries,
+    initial?.materialDiameter,
+    setInitial,
+  ])
   const [selection, setSelection] = useState([])
   const tray = useRef(null)
   const grid = useRef(null)
@@ -996,21 +1107,16 @@ export default function Materials(props) {
   const [advanced, setAdvanced] = useState(false)
   const reset = () => {
     setQuery('')
+    setMinimumText('')
+    setFocusedId(undefined)
     setType('')
     setSource('全库存')
     setColorFilter([])
     setFacets({})
   }
   const count = Object.values(facets).flat().length
-  const terms = query
-    .normalize('NFKC')
-    .replace(/(?:非|不含|排除|non[- ]?)\s*(pla|petg|tpu|abs|asa)/gi, ' -$1 ')
-    .trim()
-    .split(/[，,、\s]+/)
-    .map(normalized)
-    .filter(Boolean)
-  const live = new Set((data.liveSlots || []).map((s) => s.slot))
-  const manuals = (data.manualSlots || []).filter((s) => !live.has(s.slot))
+  const live = data.printer?.connected ? slotMap(data.liveSlots || []) : {}
+  const manuals = data.manualSlots || []
   const manualIds = new Set(manuals.map((s) => s.materialId))
   const [busy, setBusy] = useState(false)
   const device = data.catalog?.active ?? h3c
@@ -1035,36 +1141,29 @@ export default function Materials(props) {
         })),
     })),
   )
+  if (focusedId) chips.unshift({ label: '指定款', remove: () => setFocusedId(undefined) })
+  if (minimum > 0) chips.push({ label: '已验收单卷 ≥ ' + grams(minimum), remove: () => setMinimumText('') })
   if (type) chips.unshift({ label: type, remove: () => setType('') })
   if (source !== '全库存') chips.unshift({ label: source, remove: () => setSource('全库存') })
   const clearFilters = () => {
     reset()
     filterButton.current?.focus({ preventScroll: true })
   }
-  const shown = materials.filter((m) => {
-    if (
-      (colorFilter.length && !colorFilter.includes(swatchId(m))) ||
-      !fitsFacets(m, facets) ||
-      (source === '实机上盘' && !m.loaded.length) ||
-      (source === '手动登记' && !manualIds.has(m.id)) ||
-      (source === '已选' && !selected.some((x) => x.id === m.id))
-    )
-      return false
-    if (activeType && normalized(activeType) !== normalized(m.material)) return false
-    if (!terms.length) return true
-    const alias =
-      m.material === 'PLA Palette'
-        ? '调色盘 CMYKW ' + ({ 青: '蓝色 cyan', 品红: '粉色 magenta', 半透黑: '黑色' }[m.color] || '')
-        : ''
-    const haystack = normalized(
-      [itemLabel(m), colorName(m), m.hex, m.diameter + ' mm', m.pack, alias].join(' '),
-    )
-    return terms.every((t) =>
-      /^-(pla|petg|tpu|abs|asa)$/.test(t)
-        ? !normalized(m.material).includes(t.slice(1))
-        : haystack.includes(t),
-    )
-  })
+  const candidates = materials.filter(
+    (m) =>
+      (!focusedId || m.id === focusedId) &&
+      (!colorFilter.length || colorFilter.includes(swatchId(m))) &&
+      (!activeType || normalized(activeType) === normalized(m.material)) &&
+      (source !== '实机上盘' || (data.printer?.connected && m.loaded.length)) &&
+      (source !== '手动登记' || manualIds.has(m.id)) &&
+      (source !== '已选' || selected.some((x) => x.id === m.id)) &&
+      matchesFacets(m, facets) &&
+      matchesStock(m, query),
+  )
+  const shown = candidates.filter((m) => matchesRoll(m, minimum))
+  const totals = stockTotals(shown)
+  const [emptyTitle, emptyHint] = shown.length ? [] : emptyResult(data, source, selected, candidates, minimum)
+  const focusResult = () => grid.current?.querySelector('button:not(:disabled)')?.focus()
   function select(id) {
     const ids = selected.map((m) => m.id)
     if (ids.includes(id)) {
@@ -1084,15 +1183,7 @@ export default function Materials(props) {
   function ask(text, items = []) {
     setInitial((prev) => ({
       ...prev,
-      chatDraft: { text },
-      ...(items.length
-        ? {
-            settings: {
-              ...prev?.settings,
-              materialIds: items.map((m) => m.id),
-            },
-          }
-        : {}),
+      chatDraft: { text, materialIds: items.map((m) => m.id) },
     }))
     navigate('chat')
   }
@@ -1150,96 +1241,121 @@ export default function Materials(props) {
         </div>
       </div>
       <Slots key={device.id} {...props} select={select} selected={selected} />
-      <div className="mat-between mat-sources">
-        <Segmented
-          label="按装载状态筛选"
-          className="mat-source-switch"
-          size="large"
-          value={source}
-          options={['全库存', '实机上盘', '手动登记', '已选']}
-          onChange={(next) => {
-            if (next === '已选') {
-              setColorFilter([])
-              setFacets({})
-              setQuery('')
-              setType('')
-            }
-            setSource(next)
-          }}
-        />
-      </div>
-      <div className="mat-filter" data-single={types.length <= 1}>
-        {types.length > 2 && (
-          <div className="mat-type-picker">
-            <Choice
-              label="按耗材系列筛选"
-              value={activeType}
-              onChange={setType}
-              items={[
-                { value: '', label: '全部系列 · ' + types.length },
-                ...[...new Set([...types, ...(activeType ? [activeType] : [])])].map((t) => ({
-                  value: t,
-                  label: t,
-                })),
-              ]}
-            />
-          </div>
-        )}
-        <ToggleGroup
-          className="mat-types"
-          aria-label="按耗材系列筛选"
-          value={[activeType ? 'type:' + activeType : 'all']}
-          onValueChange={([key]) => setType(key?.startsWith('type:') ? key.slice(5) : '')}
-        >
-          <ToggleGroupItem value="all">全部</ToggleGroupItem>
-          {types.map((t) => (
-            <ToggleGroupItem value={'type:' + t} key={t}>
-              {t}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-        <div className="mat-search-wrap">
-          <SearchField
-            labels={{
-              ariaLabel: '搜索耗材',
-              placeholder: '搜索颜色、品牌或线径',
+      <div className="mat-controls">
+        <div className="mat-between mat-sources">
+          <Segmented
+            label="按装载状态筛选"
+            className="mat-source-switch"
+            size="large"
+            value={source}
+            options={['全库存', '实机上盘', '手动登记', '已选']}
+            onChange={(next) => {
+              if (next === '已选') reset()
+              setSource(next)
             }}
-            query={query}
-            setQuery={setQuery}
-            onSearch={() => grid.current?.querySelector('button:not(:disabled)')?.focus()}
-            className="mat-search"
           />
-          <Popover open={advanced} onOpenChange={setAdvanced}>
-            <PopoverTrigger ref={filterButton} className="btn sm mat-more">
-              <SlidersHorizontal />
-              筛选{count ? ' · ' + count : ''}
-            </PopoverTrigger>
-            <PopoverPopup align="end" aria-label="耗材筛选" className="mat-facets-popup">
-              <FilterMenu groups={groups} title="耗材筛选" value={facets} onChange={setFacets} />
-              <div className="mat-filter-footer">
-                <FormButton variant="ghost" onClick={reset}>
-                  重置全部
-                </FormButton>
-                <PopoverClose className="btn sm primary">查看 {shown.length} 款</PopoverClose>
-              </div>
-            </PopoverPopup>
-          </Popover>
-          <Button
-            variant="quiet"
-            className="btn sm mat-ask"
-            aria-label="对话选材"
-            title="对话选材"
-            onClick={() => ask('现在有哪些颜色可以打印？哪些已经上盘？')}
+        </div>
+        <InputGroup className="mat-minimum">
+          <InputGroupAddon>已验收单卷 ≥</InputGroupAddon>
+          <InputGroupInput
+            inputMode="decimal"
+            name="minRollG"
+            autoComplete="off"
+            aria-label="已验收单卷至少多少克"
+            aria-invalid={minimum === null || undefined}
+            aria-describedby={minimum === null ? 'mat-minimum-error' : undefined}
+            placeholder="不限"
+            value={minimumText}
+            onChange={(e) => setMinimumText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
+              if (e.key === 'Enter' && minimum !== null) focusResult()
+              if (e.key === 'Escape') setMinimumText('')
+            }}
+          />
+          <InputGroupAddon align="inline-end">g</InputGroupAddon>
+        </InputGroup>
+        {minimum === null && (
+          <p className="mat-min-error" id="mat-minimum-error" role="alert">
+            请输入大于 0 的克数，最多两位小数。如 350 或 0.75。
+          </p>
+        )}
+        <div className="mat-filter" data-single={types.length <= 1}>
+          {types.length > 1 && (
+            <div className="mat-type-picker">
+              <Choice
+                label="按耗材系列筛选"
+                value={activeType}
+                onChange={setType}
+                items={[
+                  { value: '', label: '全部系列 · ' + types.length },
+                  ...[...new Set([...types, ...(activeType ? [activeType] : [])])].map((t) => ({
+                    value: t,
+                    label: t,
+                  })),
+                ]}
+              />
+            </div>
+          )}
+          <ToggleGroup
+            className="mat-types"
+            aria-label="按耗材系列筛选"
+            value={[activeType ? 'type:' + activeType : 'all']}
+            onValueChange={([key]) => setType(key?.startsWith('type:') ? key.slice(5) : '')}
           >
-            <MessageCircle />
-            <span>对话选材</span>
-          </Button>
+            <ToggleGroupItem value="all">全部</ToggleGroupItem>
+            {types.map((t) => (
+              <ToggleGroupItem value={'type:' + t} key={t}>
+                {t}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <div className="mat-search-wrap">
+            <SearchField
+              labels={{
+                ariaLabel: '搜索耗材',
+                placeholder: '颜色、系列或线径…',
+              }}
+              query={query}
+              setQuery={(v) => {
+                setFocusedId(undefined)
+                setQuery(v)
+              }}
+              onSearch={focusResult}
+              className="mat-search"
+            />
+            <Popover open={advanced} onOpenChange={setAdvanced}>
+              <PopoverTrigger ref={filterButton} className="btn sm mat-more">
+                <SlidersHorizontal />
+                筛选{count ? ' · ' + count : ''}
+              </PopoverTrigger>
+              <PopoverPopup align="end" aria-label="耗材筛选" className="mat-facets-popup">
+                <FilterMenu groups={groups} title="耗材筛选" value={facets} onChange={setFacets} />
+                <div className="mat-filter-footer">
+                  <FormButton variant="ghost" onClick={reset}>
+                    重置全部
+                  </FormButton>
+                  <PopoverClose className="btn sm primary">查看 {shown.length} 款</PopoverClose>
+                </div>
+              </PopoverPopup>
+            </Popover>
+            <Button
+              variant="quiet"
+              className="btn sm mat-ask"
+              aria-label="对话选材"
+              title="对话选材"
+              onClick={() => ask('现在有哪些颜色可以打印？哪些已经上盘？')}
+            >
+              <MessageCircle />
+              <span>对话选材</span>
+            </Button>
+          </div>
         </div>
       </div>
       {(colors.length > 1 || colorFilter.length > 0) && (
         <ColorSwatches colors={colors} value={colorFilter} onChange={setColorFilter} />
       )}
-      {(chips.length > 0 || query.trim()) && (
+      {(chips.length > 0 || query.trim() || minimum === null) && (
         <div className="mat-quick mat-chips" role="group" aria-label="当前筛选条件">
           {chips.map(({ label, remove }, i) => (
             <Badge
@@ -1262,65 +1378,93 @@ export default function Materials(props) {
           </Button>
         </div>
       )}
-      <p className="muted mat-note">
-        <span aria-live="polite">
+      {connected && shown.length > 0 && (
+        <p className="muted mat-note" aria-live="polite" aria-atomic="true">
           <ValuePill>
-            {shown.length} 款 · {grams(shown.reduce((n, m) => n + m.grams, 0))}
+            {shown.length} 款 · 账面 {grams(totals.grams)}
           </ValuePill>
-        </span>
-        <span>余量未扣排队用料，待核对的料卷仅供预排。</span>
-      </p>
+          <span>已验收 {grams(totals.verifiedG)}</span>
+          {totals.pendingG > 0 && <span>待验收 {grams(totals.pendingG)}</span>}
+          <span>
+            {minimum > 0
+              ? source === '实机上盘'
+                ? '按账面单卷筛选，最大一卷未必已上盘。'
+                : '按已验收单卷筛选，合计仍含同款其他卷。'
+              : '未扣排队用料。'}
+          </span>
+        </p>
+      )}
       <div className="mat-grid" ref={grid}>
         {shown.map((m) => {
           const picked = selected.some((v) => v.id === m.id)
-          const manual = manuals.filter((s) => s.materialId === m.id).map((s) => s.slot)
+          const { verifiedG, pendingG, maxVerifiedRollG } = stockOf(m)
+          const loaded = data.printer?.connected ? m.loaded : []
+          const manual = manuals
+            .filter((s) => s.materialId === m.id && (source === '手动登记' || live[s.slot] !== m.id))
+            .map((s) => s.slot)
+          const conflict = manual.some((n) => live[n] && live[n] !== m.id)
+          const unmatched = manual.some((n) => live[n] === null)
           return (
-            <Button
-              variant="quiet"
-              key={m.id}
-              type="button"
-              className="mat-card"
-              aria-pressed={picked}
-              onClick={() => select(m.id)}
-              disabled={!m.available || m.grams <= 0 || m.rolls <= 0}
-            >
-              <div className="mat-between">
-                <span className="mat-sub">{m.material}</span>
-                <span className="mat-check">{picked && <Check size={14} />}</span>
-              </div>
-              <Reel hex={m.hex} refill={m.pack === '补充装'} />
-              <div className="mat-between">
-                <strong className="mat-name">
-                  <i style={{ background: m.hex }} />
-                  {colorName(m)}
-                </strong>
-                <span className="mat-amount">{grams(m.grams)}</span>
-              </div>
-              <span className="mat-sub">
-                {m.brand} · {m.diameter} mm · {m.rolls} 卷
-              </span>
-              <span className="mat-sub">
-                {m.pack} · {m.verified ? '已核对' : '待核对'}
-              </span>
-              <span className="mat-status">
-                {m.grams <= 0 || m.rolls <= 0
-                  ? '已用尽'
-                  : !m.available
-                    ? device.support === 'display'
-                      ? '设备仅展示'
-                      : '线径不适配'
-                    : m.loaded.length
-                      ? '实机 ' +
-                        m.loaded.join(' / ') +
-                        ' 号' +
-                        (manual.length ? ' · 手记 ' + manual.join(' / ') + ' 号' : '')
-                      : manual.length
-                        ? '手记 ' + manual.join(' / ') + ' 号'
-                        : m.verified
-                          ? '在库'
-                          : '仅供预排'}
-              </span>
-            </Button>
+            <FilamentViewer key={m.id} item={m}>
+              <Button
+                variant="quiet"
+                type="button"
+                className="mat-card"
+                aria-pressed={picked}
+                onClick={() => select(m.id)}
+                disabled={!m.available || m.grams <= 0 || m.rolls <= 0}
+              >
+                <div className="mat-between">
+                  <span className="mat-sub">{m.material}</span>
+                  <span className="mat-check">{picked && <Check size={14} />}</span>
+                </div>
+                <Reel hex={m.hex} refill={m.pack === '补充装'} />
+                <div className="mat-between">
+                  <strong className="mat-name">
+                    <i style={{ background: m.hex }} />
+                    {colorName(m)}
+                  </strong>
+                  <span className="mat-amount">
+                    {pendingG > 0 && '账面 '}
+                    {grams(m.grams)}
+                  </span>
+                </div>
+                <span className="mat-sub">
+                  {m.brand} · {m.diameter} mm · {m.rolls} 卷
+                </span>
+                <span className="mat-sub">
+                  {m.pack} ·{' '}
+                  {verifiedG > 0 ? (pendingG > 0 ? '已验收 ' + grams(verifiedG) : '已验收') : '待验收'}
+                </span>
+                <span className="mat-status">
+                  {verifiedG > 0 && pendingG > 0 && <span>待验收 {grams(pendingG)}</span>}
+                  {verifiedG > 0 && m.rolls > 1 && (
+                    <span>
+                      {maxVerifiedRollG === null
+                        ? '单卷余量待核'
+                        : '已验收单卷最多 ' + grams(maxVerifiedRollG)}
+                    </span>
+                  )}
+                  {!m.available ? (
+                    <span>{device.support === 'display' ? '设备仅展示' : '线径不适配'}</span>
+                  ) : (
+                    <>
+                      {!verifiedG && <span>仅供预排</span>}
+                      {loaded.length > 0 && <span>实机 {loaded.join(' / ')} 号</span>}
+                      {manual.length > 0 && (
+                        <span>
+                          登记 {manual.join(' / ')} 号
+                          {conflict ? ' · 与设备不符' : unmatched ? ' · 设备未匹配' : ''}
+                        </span>
+                      )}
+                      {!!verifiedG && m.rolls === 1 && !loaded.length && !manual.length && (
+                        <span>{m.pack === '带盘' ? '在库' : '需确认装盘'}</span>
+                      )}
+                    </>
+                  )}
+                </span>
+              </Button>
+            </FilamentViewer>
           )
         })}
       </div>
@@ -1331,32 +1475,8 @@ export default function Materials(props) {
           variant="dashed"
           actionProps={{ className: 'mat-empty-actions' }}
           icon={PackageOpen}
-          title={
-            !connected
-              ? '库存连接已中断'
-              : !materials.length
-                ? '尚无在库耗材'
-                : source === '手动登记' && !manuals.length
-                  ? '没有单独登记的槽位'
-                  : source === '实机上盘' && !data.printer?.connected
-                    ? '设备离线，无法确认上盘'
-                    : source === '已选' && !selected.length
-                      ? '还没选择颜色'
-                      : '没有匹配的耗材'
-          }
-          description={
-            !connected
-              ? '请联系机主核对账本连接。原登记保持不变。'
-              : !materials.length
-                ? '有余量的料卷会显示在这里。可以先了解材料特性。'
-                : source === '手动登记' && !manuals.length
-                  ? '同一槽位有设备上报时，优先显示设备上报。'
-                  : source === '已选' && !selected.length
-                    ? '点选在库料卷即可比较多种配色。'
-                    : source === '实机上盘'
-                      ? '手动登记与库存不能证明已经装载。也可以先按库存预排。'
-                      : '试试其他颜色，或重置筛选条件。'
-          }
+          title={emptyTitle}
+          description={emptyHint}
           action={
             <>
               {' '}
@@ -1374,6 +1494,14 @@ export default function Materials(props) {
                   }}
                 >
                   浏览材料指南
+                </Button>
+              )}
+              {connected && (minimumText || focusedId) && (
+                <Button
+                  size="sm"
+                  onClick={() => (minimumText ? setMinimumText('') : setFocusedId(undefined))}
+                >
+                  {minimumText ? '清空克数' : '查看同色款'}
                 </Button>
               )}
               {connected && materials.length > 0 && (
@@ -1403,7 +1531,7 @@ export default function Materials(props) {
       {selected.length > 0 && (
         <div className="mat-tray" role="region" aria-label="当前配色">
           <span role="status" className="sr-only">
-            已选 {selected.length} 款，待核对 {selected.filter((m) => !m.verified).length} 款
+            已选 {selected.length} 款，含待验收卷 {selected.filter((m) => stockOf(m).pendingG > 0).length} 款
           </span>
           <div className="mat-palette" aria-hidden="true">
             {selected.map((m) => (

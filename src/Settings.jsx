@@ -38,9 +38,9 @@ import { Spinner } from './upstream/coss/ui/spinner'
 import { Form } from './upstream/coss/ui/form'
 import { Field, FieldLabel, FieldDescription, FieldError } from './upstream/coss/ui/field'
 import { Alert, AlertDescription, AlertTitle } from './upstream/coss/ui/alert'
-import { Avatar, AvatarFallback } from './upstream/coss/ui/avatar'
 import { Select, SelectTrigger, SelectValue, SelectPopup, SelectItem } from './upstream/coss/ui/select'
 import { Tabs, TabsList, TabsTab, TabsPanel } from './upstream/coss/ui/tabs'
+import Avatar from '@lobehub/ui/es/Avatar/Avatar'
 import Empty from '@lobehub/ui/es/Empty/Empty'
 import DeliveryNotice from '@lobehub/ui/es/Alert/Alert'
 import {
@@ -456,7 +456,8 @@ function SignInMethods(props) {
           description={
             [
               linked && googleEmailMasked,
-              !enabled && '本站尚未启用 Google 登录。',
+              !enabled && linked && '本站尚未启用 Google 登录。',
+              !enabled && !linked && hasPassword && '请使用用户名和密码登录。',
               !enabled && !hasPassword && '请联系管理员恢复授权或重置登录密码。',
             ]
               .filter(Boolean)
@@ -671,28 +672,21 @@ function deliveryStatus({ data, email, changed, enabled, dirty }) {
   if (!data.emailVerified) return '请先验证邮箱。验证前仅接收站内通知。'
   return prefix + '排队、打印和取件等进度也会通过邮件提醒。短时间内多次更新时，邮件可能只包含最新进度。'
 }
-// Lobe UI src/Avatar/utils.ts: name-seeded fallback, using RoomShell's local hue mapping.
-function avatarHue(name) {
-  let hue = 0
-  for (let i = 0; i < name.length; i++) hue = (hue * 31 + name.charCodeAt(i)) % 360
-  return hue
-}
 // Lobe UI src/ProfileCard/ProfileCard.tsx (MIT), upstream adapted from CopilotKit renderers/domain.tsx.
 // Use only the signed-in user's actual name and role. No external avatar or contact request.
 function ProfileCard({ name, role, action }) {
-  const parts = name.trim().split(/\s+/).filter(Boolean)
-  const initials =
-    (
-      (Array.from(parts[0] || '')[0] ?? '') + (parts.length > 1 ? Array.from(parts.at(-1))[0] : '')
-    ).toUpperCase() || '?'
   return (
     <section className="st-profile" aria-label="账号信息">
       <div className="st-profile-banner" aria-hidden />
       <div className="st-profile-body">
         <div className="st-profile-head">
-          <Avatar aria-hidden="true" className="room-initials" style={{ '--room-hue': avatarHue(name) }}>
-            <AvatarFallback>{initials}</AvatarFallback>
-          </Avatar>
+          <Avatar
+            aria-hidden="true"
+            className="st-profile-avatar"
+            fallbackVariant="initials"
+            shape="circle"
+            title={name}
+          />
           {action}
         </div>
         <div className="st-name-block">
@@ -726,7 +720,7 @@ function Profile(props) {
         action={
           <Button variant="outline" size="sm" disabled={!!busy} onClick={() => run('logout', onLogout)}>
             <LogOut aria-hidden />
-            退出登录
+            退出此浏览器
           </Button>
         }
       />
@@ -820,9 +814,11 @@ function Profile(props) {
               placeholder="name@example.com"
             />
           </FormKitField>
-          <Fold open={!!(changed && user.email)}>
-            <p>{email.trim() ? '更新地址后需要重新验证。' : '保存后将解绑当前邮箱并关闭邮件通知。'}</p>
-          </Fold>
+          {user.email && (
+            <Fold open={changed}>
+              <p>{email.trim() ? '更新地址后需要重新验证。' : '保存后将解绑当前邮箱并关闭邮件通知。'}</p>
+            </Fold>
+          )}
           <div className="st-between">
             <div className="st-rule">
               <AutomationSentence

@@ -1,3 +1,4 @@
+import { formatFileSize } from '../model-size.mjs'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Eye, LoaderCircle, Plus, RefreshCw, X, TriangleAlert } from 'lucide-react'
 import { Button } from '../upstream/coss/ui/button'
@@ -12,32 +13,28 @@ import {
 import { Progress } from '../upstream/coss/ui/progress'
 import { Radio, RadioGroup } from '../upstream/coss/ui/radio-group'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
-import FileTypeIcon from '@lobehub/ui/es/FileTypeIcon/FileTypeIcon'
+import { FileTypeIcon } from './AttachmentPromptBar'
 import SearchBar from '@lobehub/ui/es/SearchBar/SearchBar'
 import Upload from '@lobehub/ui/es/Upload/Upload'
-import { matchesAccept, modelAccept } from './AttachmentPromptBar'
+import { validateFile as checkFile } from '../workshop/import.mjs'
+import { uploadAttachment } from './picker.mjs'
 import './Uploads.css'
 const ModelViewer = lazy(() => import('../ModelViewer'))
 
 export function validateFile(file) {
-  if (!matchesAccept(file, modelAccept)) return '请选择 STL、OBJ 或 3MF'
-  if (file.size > 80 * 1024 * 1024) return '超过 80 MiB 上限'
-  if (!file.size) return '空文件无法上传'
-  return ''
+  try {
+    checkFile(file)
+    return ''
+  } catch (error) {
+    return error.message || '请选择 STL、OBJ 或 3MF'
+  }
 }
 
-export async function uploadModel(api, file, signal) {
-  const problem = validateFile(file)
-  if (problem) throw new Error(problem)
-  const body = new FormData()
-  body.append('file', file)
-  const result = await api('/api/models', { method: 'POST', body, signal })
-  if (!result?.model?.id) throw new Error('没有收到模型编号，请检查模型库。')
-  return result.model
-}
+export const uploadModel = uploadAttachment
 
 export function useUploads({
   api,
+  volume,
   refresh,
   request,
   model,
@@ -97,7 +94,7 @@ export function useUploads({
     setError('')
     setBusy('upload')
     try {
-      const value = await uploadModel(api, file, controller.signal)
+      const value = await uploadModel(api, file, controller.signal, notify)
       if (controller.signal.aborted) return null
       storeModel(value)
       return value
@@ -129,7 +126,7 @@ export function useUploads({
         if (controller.signal.aborted) break
         update(item, { status: 'uploading', error: '' })
         try {
-          const value = await uploadModel(api, item.file, controller.signal)
+          const value = await uploadModel(api, item.file, controller.signal, notify)
           controller.signal.throwIfAborted()
           addModel(value)
           // Drop successful file handles. The server deduplicates matching geometry files per user.
@@ -155,7 +152,10 @@ export function useUploads({
     restore()
     setNotice(
       value
-        ? '已选用 ' + value.name + '。' + (items.length > 1 ? '其他已上传模型可在模型库中找到。' : '')
+        ? '已选用 ' +
+            value.name +
+            '。' +
+            (items.some((i) => i.model && i.model.id !== value.id) ? '其他已上传模型可在模型库中找到。' : '')
         : '已关闭列表，已入库的模型仍可使用。',
     )
   }
@@ -166,6 +166,7 @@ export function useUploads({
     if (!remaining.length) show(false)
   }
   return {
+    volume,
     items,
     visible,
     select: (id) => {
@@ -210,18 +211,11 @@ function geometryOf(model) {
     : ''
 }
 
-const formats = new Map([
-  ['stl', '#3f6bd7'],
-  ['obj', '#12836c'],
-  ['3mf', '#8052c4'],
-])
-
 function FileRow({ item, batch, duplicate, showModified, reused, togglePreview, opened }) {
   const { id, name, status, size, model, error, selected } = item
   const ready = status === 'ready'
   const label = duplicate ? name + ' · 文件 ' + id : name
   const geometry = geometryOf(model)
-  const extension = name.split('.').pop().toLowerCase()
   const Row = ready ? 'label' : 'div'
   const actions = []
   if (error && item.file)
@@ -251,13 +245,7 @@ function FileRow({ item, batch, duplicate, showModified, reused, togglePreview, 
             aria-label={'选择 ' + label + (geometry ? ' · ' + geometry : '')}
           />
         )}
-        <FileTypeIcon
-          className="upl-format"
-          aria-hidden="true"
-          filetype={formats.has(extension) ? extension : 'file'}
-          color={formats.get(extension) || '#737786'}
-          size={36}
-        />
+        <FileTypeIcon className="upl-format" name={name} size={36} />
         <span className="upl-meta">
           <strong title={label}>
             {duplicate && <span className="upl-duplicate">#{id}</span>}
@@ -273,11 +261,7 @@ function FileRow({ item, batch, duplicate, showModified, reused, togglePreview, 
               ) : null}
               {selected ? '已选中' : reused ? '复用 #' + reused : labels[status]}
             </span>
-            {size < 1024
-              ? size + ' B'
-              : size < 1048576
-                ? Math.ceil(size / 1024) + ' KiB'
-                : (size / 1048576).toFixed(2) + ' MiB'}
+            {formatFileSize(size)}
           </small>
           {showModified &&
             !ready &&
@@ -335,6 +319,13 @@ export function Uploads({ batch, previous, clearPreview }) {
   const select = batch.select
   const [confirm, setConfirm] = useState(null)
   const { items, running } = batch
+  const canAdd = !running && !confirm && !preview
+  const [dragging, setDragging] = useState(false)
+  function add(files) {
+    if (!canAdd || !files?.length) return
+    setQuery('')
+    batch.stageFiles(files)
+  }
   const saved = items.filter((i) => i.model)
   const shown = !terms.length
     ? items
@@ -373,10 +364,35 @@ export function Uploads({ batch, previous, clearPreview }) {
           setConfirm(null)
           return
         }
+        setDragging(false)
         batch.show(open)
       }}
     >
-      <DialogPopup className="upl-panel" showCloseButton={!running}>
+      <DialogPopup
+        className="upl-panel"
+        showCloseButton={!running}
+        data-dropping={(dragging && canAdd) || undefined}
+        onDragOver={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = canAdd ? 'copy' : 'none'
+          setDragging(canAdd)
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false)
+        }}
+        onDrop={(e) => {
+          if (!e.dataTransfer.types.includes('Files')) return
+          e.preventDefault()
+          setDragging(false)
+          add(e.dataTransfer.files)
+        }}
+        onPaste={(e) => {
+          if (!e.clipboardData.files?.length) return
+          e.preventDefault()
+          add(e.clipboardData.files)
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{confirm ? '移除尚未入库的文件？' : '添加到模型库'}</DialogTitle>
           <DialogDescription>
@@ -415,10 +431,7 @@ export function Uploads({ batch, previous, clearPreview }) {
                   disabled={running}
                   className="upl-picker"
                   aria-label="继续添加"
-                  onFiles={(files) => {
-                    setQuery('')
-                    batch.stageFiles(files)
-                  }}
+                  onFiles={add}
                 >
                   <Plus size={16} aria-hidden="true" />
                   继续添加
@@ -486,7 +499,7 @@ export function Uploads({ batch, previous, clearPreview }) {
                     </DialogHeader>
                     <div className="upl-viewer">
                       <Suspense fallback={<span role="status">载入模型…</span>}>
-                        <ModelViewer model={preview} />
+                        <ModelViewer model={preview} volume={batch.volume} />
                       </Suspense>
                     </div>
                     <DialogFooter>
@@ -511,7 +524,7 @@ export function Uploads({ batch, previous, clearPreview }) {
                   ? '取消后会保留已入库模型，剩余文件可稍后继续。'
                   : previous
                     ? '选用后将替换当前模型「' + previous.name + '」。'
-                    : '每个文件最多 80 MiB。关闭窗口后可在当前对话中继续。'}
+                    : '可拖入或粘贴模型，每个文件最多 80 MiB。关闭后可继续。'}
               </p>
             </div>
             <DialogFooter className="upl-actions">

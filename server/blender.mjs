@@ -7,8 +7,15 @@ import { tmpdir } from 'node:os'
 
 const run = promisify(execFile)
 const script = fileURLToPath(new URL('../scripts/blender-worker.py', import.meta.url))
+// Only these curated messages may leave the server. Never forward the subprocess error.
+export class ModelingError extends Error {
+  constructor(statusCode, message) {
+    super(message)
+    this.statusCode = statusCode
+  }
+}
 const fail = (statusCode, message) => {
-  throw Object.assign(new Error(message), { statusCode })
+  throw new ModelingError(statusCode, message)
 }
 const limits = {
   tag: { width: [40, 12, 330], depth: [18, 8, 320], height: [2, 0.8, 325], hole: [4, 1, 20] },
@@ -103,7 +110,7 @@ export async function transform(inputPath, spec) {
       ],
       {
         cwd,
-        timeout: 30000,
+        timeout: 60_000,
         killSignal: 'SIGKILL',
         maxBuffer: 128 * 1024,
         env: {
@@ -125,8 +132,9 @@ export async function transform(inputPath, spec) {
     return { filename: 'printroom-' + cfg.kind + '.stl', buffer }
   } catch (e) {
     if (e.statusCode) throw e
-    if (e.killed) fail(504, '建模超过资源限制，请简化几何后再试')
-    if (e.code === 'ENOENT' && e.syscall?.startsWith('spawn')) fail(503, '本机未配置 Blender')
+    if (e.killed) fail(504, '建模超过 60 秒，已停止。请稍后重试，大模型可以先减少面数。')
+    if (e.code === 'ENOENT' && e.syscall?.startsWith('spawn'))
+      fail(503, '建模服务未就绪，请联系机主检查 Blender。')
     if (e.stdout?.includes('FLAT_AXIS')) fail(422, '目标方向没有可缩放的厚度，请选其他轴或先修改原模型')
     if (e.stdout?.includes('SCALE_RANGE')) fail(422, '目标尺寸需要的缩放倍数超出 0.01–100，请复核单位')
     if (e.stdout?.includes('OVER_SIZE')) fail(422, '超出建模成型空间 330 × 320 × 325 mm，请缩小或重新摆放')

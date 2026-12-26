@@ -60,7 +60,9 @@ import {
   Timer,
   X,
 } from 'lucide-react'
-import StudioReceipt from './StudioReceipt'
+import StudioReceipt, { MaterialCheck } from './StudioReceipt'
+import { durationChange, taskContext } from './queue-review.mjs'
+import { localModels } from './workshop/catalog.mjs'
 import './Queue.css'
 
 const pendingLabel = import.meta.env?.VITE_PRINTROOM_PENDING?.trim()
@@ -217,7 +219,7 @@ function Overview({ printer = {}, deviceInfo, active, waiting, line = [], waitMi
       ? '机主确认清台后才能开打下一单。'
       : active?.status === 'paused' || printer.state === 'paused'
         ? '暂停时间另计，等待机主恢复。'
-        : warning.includes('开打时间待机主确认')
+        : (!online && !active && !waiting) || warning.includes('开打时间待机主确认')
           ? ''
           : '开打时间待机主确认。'
   const breakdown = workload(line, waitMin, turnaroundMin)
@@ -255,7 +257,9 @@ function Overview({ printer = {}, deviceInfo, active, waiting, line = [], waitMi
                 ? '设备正在执行其他任务'
                 : waiting
                   ? '等待机主处理'
-                  : '暂无执行中的任务'}
+                  : online
+                    ? '暂无执行中的任务'
+                    : '开打时间待确认'}
           </div>
           {progress !== null && (
             <div className="pq-progress">
@@ -311,9 +315,10 @@ function Overview({ printer = {}, deviceInfo, active, waiting, line = [], waitMi
   )
 }
 
-function ConfirmAction({ pending, close, busy, error, submit }) {
+function ConfirmAction({ materials, pending, close, busy, error, submit }) {
   const { job, action } = pending
-  const [minutes, setMinutes] = useState(job.durationMin ?? '')
+  const timeHelp = useId()
+  const [minutes, setMinutes] = useState('')
   const [reason, setReason] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const [text, notice] = actionText[action]
@@ -348,7 +353,7 @@ function ConfirmAction({ pending, close, busy, error, submit }) {
           </AlertDialogHeader>
           {['approve', 'start'].includes(action) && (
             <Label className="pq-field">
-              预计打印时长（分钟）
+              切片时长（分钟，选填）
               <Input
                 nativeInput
                 type="number"
@@ -356,11 +361,20 @@ function ConfirmAction({ pending, close, busy, error, submit }) {
                 max="43200"
                 step="1"
                 value={minutes}
-                placeholder="按切片结果填写"
+                placeholder="留空保留原时长"
+                aria-describedby={timeHelp}
                 onChange={(e) => setMinutes(e.target.value)}
-                required
               />
             </Label>
+          )}
+          {['approve', 'start'].includes(action) && (
+            <p id={timeHelp} className="pq-sub">
+              当前{job.estimated ? '粗估' : '计划'} {duration(job.durationMin)}
+              。留空沿用原时长和标记，填入切片结果后按新时长排队。
+            </p>
+          )}
+          {['approve', 'handoff', 'start'].includes(action) && (
+            <MaterialCheck job={job} materials={materials} />
           )}
           {action === 'hold' && (
             <Label className="pq-field">
@@ -874,6 +888,7 @@ function Detail({
   const unavailable = deviceInfo.support === 'display' || mismatched
   const native = deviceInfo.support === 'h3c' && deviceInfo.id === 'h3c' && deviceInfo.model === 'H3C'
   const permitted = j.own || user.role === 'admin'
+  const context = taskContext(model, j, materials, deviceInfo)
   const s = j.settings
   const attrs = s
     ? [
@@ -940,6 +955,8 @@ function Detail({
       {user.role === 'admin' && native && !unavailable && j.status === 'ready' && j.handoffId && (
         <StudioReceipt
           key={j.handoffId}
+          materials={materials}
+          model={model}
           job={j}
           api={api}
           notify={notify}
@@ -962,11 +979,9 @@ function Detail({
           actions={actions}
           request={request}
           metrics={metrics}
-          onChat={j.own && model && model.id === j.modelId ? () => chat(model) : null}
+          onChat={context ? () => chat(context) : null}
           onRepeat={
-            !unavailable && stage(j) === 'archive' && j.own && model && model.id === j.modelId && s
-              ? () => repeat(model, s, j)
-              : null
+            !unavailable && stage(j) === 'archive' && context && s ? () => repeat(context, s, j.title) : null
           }
         />
       )}
@@ -1133,12 +1148,6 @@ function FilterTable({ filters, filter, setFilter }) {
   )
 }
 
-// Chat history reads the root flag. Submit restores the nested draft even after a model edit.
-function taskContext(model, job) {
-  const isPrivate = job.private === true
-  return { model, private: isPrivate, draft: { private: isPrivate } }
-}
-
 export default function Queue({ data, user, api, refresh, notify, navigate, initial, setInitial }) {
   const { jobs = [], printer, waitMin } = data
   const deviceInfo = data.catalog?.active || {
@@ -1206,12 +1215,11 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
     setInitial((prev) => ({ ...prev, metricJobId: id, studioEstimate }))
     navigate('metrics')
   }
-  function repeat(model, settings, job) {
-    const context = taskContext(model, job)
+  function repeat(context, settings, title) {
     setInitial({
       ...context,
       settings,
-      draft: { ...context.draft, title: job.title, delivery: job.delivery },
+      draft: { ...context.draft, title },
     })
     navigate('submit')
   }
@@ -1233,6 +1241,7 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
       current.status !== job.status ||
       current.updatedAt !== job.updatedAt ||
       current.durationMin !== job.durationMin ||
+      current.estimated !== job.estimated ||
       current.handoffId !== job.handoffId ||
       (reorder && current.position !== job.position)
     ) {
@@ -1241,7 +1250,7 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
     }
     if (critical.includes(action)) body.confirmed = confirmed
     if (action === 'hold') body.reason = reason.trim().replace(/[\r\n\t]+/g, ' ')
-    if (['approve', 'start'].includes(action) && minutes !== '') body.durationMin = Number(minutes)
+    Object.assign(body, durationChange(action, minutes))
     lock.current = true
     setBusy(true)
     setError('')
@@ -1399,19 +1408,41 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                   </Button>
                 ) : (
                   !displayOnly && (
-                    <div className="pq-buttons">
-                      <Button size="lg" className="rounded-full" onClick={() => navigate('submit')}>
-                        <Plus aria-hidden /> 上传模型
-                      </Button>
-                      <Button
-                        size="lg"
-                        variant="outline"
-                        className="rounded-full"
-                        onClick={() => navigate('chat')}
-                      >
-                        <MessagesSquare aria-hidden="true" /> 对话建模
-                      </Button>
-                    </div>
+                    <>
+                      <div className="pq-buttons">
+                        <Button size="lg" className="rounded-full" onClick={() => navigate('submit')}>
+                          <Plus aria-hidden /> 上传模型
+                        </Button>
+                        <Button
+                          size="lg"
+                          variant="outline"
+                          className="rounded-full"
+                          onClick={() => navigate('chat')}
+                        >
+                          <MessagesSquare aria-hidden="true" /> 对话建模
+                        </Button>
+                      </div>
+                      <div className="pq-discover">
+                        <Button variant="ghost" onClick={() => navigate('workshop')}>
+                          从创意工坊挑选 <ArrowUp className="rotate-45" aria-hidden />
+                        </Button>
+                        <div className="pq-samples">
+                          {localModels.slice(0, 3).map((model) => (
+                            <Button
+                              key={model.id}
+                              variant="ghost"
+                              onClick={() => {
+                                setInitial((prev) => ({ ...prev, workshopModelId: model.id }))
+                                navigate('workshop')
+                              }}
+                            >
+                              <img src={model.image} alt="" />
+                              {model.title}
+                            </Button>
+                          ))}
+                        </div>
+                      </div>
+                    </>
                   )
                 )
               }
@@ -1471,7 +1502,7 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                     <div className="pq-date">
                       <strong>{when(j, isOnline(printer))}</strong>
                       <span>
-                        {j.estimated ? '预计打印' : '计划打印'} {duration(j.durationMin)}
+                        {j.estimated ? '粗估打印' : '计划打印'} {duration(j.durationMin)}
                       </span>
                     </div>
                     <QueueBadge
@@ -1523,9 +1554,9 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
                         model={data.models?.find((m) => m.id === j.modelId)}
                         online={isOnline(printer)}
                         turnaroundMin={data.turnaroundMin}
-                        chat={(model) => {
+                        chat={(context) => {
                           setInitial({
-                            ...taskContext(model, j),
+                            ...context,
                             chatDraft: {
                               text: '请帮我检查这个模型的尺寸、适用材料和打印参数。',
                             },
@@ -1549,6 +1580,7 @@ export default function Queue({ data, user, api, refresh, notify, navigate, init
       </div>
       {pending && (
         <ConfirmAction
+          materials={materials}
           pending={pending}
           close={() => setPending(null)}
           busy={busy}

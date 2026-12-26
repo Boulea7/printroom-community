@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react'
+import PrintMark from './ui/PrintMark'
+import { searchText } from './search-terms.mjs'
+import { useEffect, useMemo, useState } from 'react'
+import { workspaceMatches } from './room-search.mjs'
 // Lobe UI v6, MIT. Keep coss's responsive drawer and focus trap outside the native rail.
 import SideNav from '@lobehub/ui/es/SideNav/SideNav'
 import List from '@lobehub/ui/es/List/List'
 import Avatar from '@lobehub/ui/es/Avatar/Avatar'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import Hotkey from '@lobehub/ui/es/Hotkey/Hotkey'
-import PrintMark from './ui/PrintMark'
+import { tools, management, useRailCollapsed } from './navigation.mjs'
 import { Kbd } from './upstream/affect/kbd'
 import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuSeparator } from './upstream/coss/ui/menu'
 import {
@@ -18,27 +21,22 @@ import {
   CommandList,
   CommandPanel,
 } from './upstream/coss/ui/command'
-import { useMediaQuery } from './upstream/coss/hooks/use-media-query'
 import {
-  Compass,
   CornerDownLeft,
+  BookOpen,
+  Box,
+  Compass,
+  ListOrdered,
+  MessagesSquare,
   PanelLeftOpen,
   PanelLeftClose,
   Ticket,
   Users,
   Bell,
-  BookOpen,
-  Box,
   Cable,
-  ChartNoAxesColumn,
-  House,
-  Layers,
-  ListOrdered,
-  MessagesSquare,
   Moon,
   Settings,
   Ellipsis,
-  FileUp,
   Keyboard,
   LogOut,
   Search,
@@ -64,24 +62,6 @@ import {
 } from './upstream/coss/ui/sidebar'
 import './RoomShell.css'
 
-const tools = [
-  ['chat', '对话', MessagesSquare, '助手 提问 设计 建模 ChatGPT Codex'],
-  [
-    'workshop',
-    '创意工坊',
-    Compass,
-    '模型市场 创意工场 创意工坊 MakerWorld MakerWord 发现 作品 搜索 收藏 模板',
-  ],
-  ['submit', '上传模型', FileUp, '新建任务 提交 打印 STL 3MF OBJ'],
-  ['models', '模型库', Box, '文件 下载 我的模型'],
-]
-const management = [
-  ['home', '工作台', House, '主页 打印机 状态'],
-  ['queue', '打印队列', ListOrdered, '排队 进度 历史 任务'],
-  ['materials', '耗材库', Layers, '材料 库存 颜色 工具 PLA PETG'],
-  ['metrics', '打印统计', ChartNoAxesColumn, '时间 成本 费用'],
-  ['guide', '使用指南', BookOpen, '新手 教程 入门 帮助'],
-]
 const accountRoutes = [
   ['profile', '账号设置', Settings, '登录 密码 邮箱 Google'],
   ['notifications', '站内通知', Bell, '消息 提醒'],
@@ -92,6 +72,11 @@ const adminRoutes = [
   ['invites', '邀请码', Ticket, '邀请 注册'],
   ['users', '成员管理', Users, '用户 访问权限'],
 ]
+const discoveries = [
+  ['workshop?source=local', '站内模型', Box, '创意工坊 三维 直接导入'],
+  ['workshop?source=makerworld', 'MakerWorld 精选', Compass, 'MakerWord 创意工坊 作品 中国站 国际站'],
+  ['workshop?source=open', '开放馆藏', BookOpen, '创意工坊 博物馆 Smithsonian'],
+]
 const destinations = [...tools, ...management, ...accountRoutes]
 const adminDestinations = [...destinations, ...adminRoutes]
 
@@ -100,12 +85,13 @@ function Initials({ name }) {
   return <Avatar size={30} shape="circle" title={name} aria-hidden="true" fallbackVariant="initials" />
 }
 
-function Routes({ page, items, title, close, children }) {
+function Routes({ page, items, title, close, children, activeJobs = 0 }) {
   const { state, isMobile } = useSidebar()
   const compact = state === 'collapsed' && !isMobile
   return (
     <SidebarGroup>
       {title && !compact && <SidebarGroupLabel>{title}</SidebarGroupLabel>}
+      {children && <SidebarMenu>{children}</SidebarMenu>}
       {compact ? (
         <SidebarMenu>
           {items.map(([id, label, icon]) => (
@@ -134,32 +120,142 @@ function Routes({ page, items, title, close, children }) {
             key,
             label,
             href: '#' + key,
+            extra:
+              key === 'queue' && activeJobs > 0 ? (
+                <span className="room-job-count">
+                  {activeJobs}
+                  <span className="sr-only"> 项排队中</span>
+                </span>
+              ) : undefined,
             avatar: key === 'chat' ? <PrintMark size={20} /> : <Icon size={18} />,
           }))}
         />
       )}
-      {children && <SidebarMenu>{children}</SidebarMenu>}
     </SidebarGroup>
   )
 }
 
-// Search is local and limited to navigation. No saved queries or member data.
-function Finder({ open, setOpen, navigate, settings, mobile, admin }) {
-  function choose(id) {
+// Keep the catalog and its matchers out of the initial navigation chunk.
+// The only request for member data is the signed-in user's own model list.
+async function loadCatalog() {
+  const [{ localModels }, { makerModels }, { searchModels }, { matchesStock }] = await Promise.all([
+    import('./workshop/catalog.mjs'),
+    import('./workshop/makerworld.mjs'),
+    import('./workshop/search.mjs'),
+    import('./material-filter.mjs'),
+  ])
+  return { items: [...localModels, ...makerModels], searchModels, matchesStock }
+}
+
+function Finder({ open, setOpen, navigate, settings, mobile, admin, data, api, setInitial }) {
+  const [query, setQuery] = useState('')
+  const [catalog, setCatalog] = useState(null)
+  const [library, setLibrary] = useState(null)
+  const hasLibrary = Boolean(data?.modelUsage)
+  const needLibrary = open && !hasLibrary && Boolean(query.trim())
+  useEffect(() => {
+    if (!open) {
+      setQuery('')
+      setLibrary(null)
+      return
+    }
+    let active = true
+    loadCatalog().then(
+      (index) => active && setCatalog(index),
+      () => active && setCatalog(false),
+    )
+    return () => {
+      active = false
+    }
+  }, [open])
+  useEffect(() => {
+    if (!needLibrary || library != null) return
+    const controller = new AbortController()
+    api('/api/models', { signal: controller.signal }).then(
+      ({ models }) => !controller.signal.aborted && setLibrary(models),
+      () => !controller.signal.aborted && setLibrary(false),
+    )
+    return () => controller.abort()
+  }, [api, needLibrary, library])
+
+  const items = useMemo(() => {
+    const keyword = searchText(query).replace(/\s+/g, '')
+    const device = data?.catalog?.active
+    const names = device ? [device.id, device.model, device.brand + device.model] : []
+    if (device?.brand === 'Bambu Lab') names.push('拓竹' + device.model)
+    const machine = names.some((name) => name && searchText(name).replace(/\s/g, '') === keyword)
+    const routes = admin ? adminDestinations : destinations
+    const links = keyword ? [...routes, ...discoveries] : routes
+    const matches = links
+      .filter(
+        ([route, label, , terms]) =>
+          (route === 'home' && machine) ||
+          (route === 'materials' && keyword === 'ams3h' && device?.support === 'h3c') ||
+          label.toLowerCase().replace(/\s+/g, '').includes(keyword) ||
+          terms
+            .toLowerCase()
+            .split(' ')
+            .some((word) => word.includes(keyword)),
+      )
+      .map((item) => {
+        const [route, label, icon] = item
+        return {
+          key: route,
+          route,
+          label,
+          icon,
+          hint:
+            tools.includes(item) || discoveries.includes(item)
+              ? '创作'
+              : management.includes(item)
+                ? '打印管理'
+                : '设置',
+        }
+      })
+    if (!keyword) return matches
+    const models = hasLibrary ? data.models : library || []
+    return [
+      ...matches,
+      ...workspaceMatches(query, { models, jobs: data?.jobs, materials: data?.materials }, catalog),
+    ]
+  }, [admin, query, hasLibrary, data, library, catalog])
+
+  const warning =
+    catalog === false
+      ? '工坊和耗材索引暂不可用。'
+      : needLibrary && library === false
+        ? '暂时无法读取我的模型。'
+        : ''
+  const loading = query.trim() && (catalog == null || (needLibrary && library == null))
+
+  function choose({ route, state }) {
     setOpen(false)
-    if (accountRoutes.some(([tab]) => tab === id) || (admin && adminRoutes.some(([tab]) => tab === id)))
-      settings(id)
-    else navigate(id)
+    if (accountRoutes.some(([tab]) => tab === route) || (admin && adminRoutes.some(([tab]) => tab === route)))
+      return settings(route)
+    if (state) setInitial((previous) => ({ ...previous, ...state }))
+    navigate(route)
   }
+
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
-      <CommandDialogPopup aria-label="查找功能" className="room-finder">
+      <CommandDialogPopup aria-label="搜索工作台" className="room-finder">
         <Command
-          items={admin ? adminDestinations : destinations}
-          itemToStringValue={([, label, , terms]) => label + ' ' + terms}
+          items={items}
+          filter={null}
+          value={query}
+          onValueChange={(value, details) => {
+            if (details.reason !== 'item-press') setQuery(value)
+          }}
+          itemToStringValue={(item) => item.label}
         >
           <div className="room-query">
-            <CommandInput aria-label="查找功能" placeholder="搜索入口，例如耗材、成本、上传…" />
+            <CommandInput
+              aria-label="查找功能、模型、耗材或我的排队任务"
+              placeholder="搜索功能、模型、耗材或我的任务…"
+              autoComplete="off"
+              maxLength={160}
+              spellCheck={false}
+            />
             <ActionIcon
               icon={X}
               size={mobile ? 'large' : 'middle'}
@@ -168,17 +264,26 @@ function Finder({ open, setOpen, navigate, settings, mobile, admin }) {
             />
           </div>
           <CommandPanel>
-            <CommandEmpty>没有匹配的功能，试试「使用指南」</CommandEmpty>
+            <CommandEmpty>{loading ? '正在查找…' : '未找到匹配项，试试「手机架」或「PLA」'}</CommandEmpty>
             <CommandList>
               {(item) => {
-                const [id, label, Icon] = item
+                const Icon =
+                  item.icon ||
+                  (item.route === 'models' ? Box : item.route === 'queue' ? ListOrdered : Compass)
                 return (
-                  <CommandItem key={id} value={item} onClick={() => choose(id)}>
-                    <Icon />
-                    {label}
-                    <span className="room-target">
-                      {tools.includes(item) ? '创作' : management.includes(item) ? '打印管理' : '设置'}
+                  <CommandItem key={item.key} value={item} onClick={() => choose(item)}>
+                    {item.image ? (
+                      <img className="room-hit-image" width="38" height="30" src={item.image} alt="" />
+                    ) : item.hex ? (
+                      <span className="room-hit-color" style={{ backgroundColor: item.hex }} aria-hidden />
+                    ) : (
+                      <Icon aria-hidden />
+                    )}
+                    <span className="room-hit-body">
+                      <bdi title={item.label}>{item.label}</bdi>
+                      {item.detail && <small title={item.detail}>{item.detail}</small>}
                     </span>
+                    <span className="room-target">{item.hint}</span>
                     <span className="room-return" aria-hidden="true">
                       <CornerDownLeft size={15} />
                     </span>
@@ -187,6 +292,11 @@ function Finder({ open, setOpen, navigate, settings, mobile, admin }) {
               }}
             </CommandList>
           </CommandPanel>
+          {warning && (
+            <p className="room-key-guide" role="status">
+              {warning}
+            </p>
+          )}
           {!mobile && (
             <div className="room-key-guide">
               <Kbd keys={['up', 'down']} /> 选择 <Hotkey keys="enter" /> 打开 <Kbd keys="esc" /> 关闭
@@ -274,16 +384,31 @@ function AccountMenu({ user, compact, mobile, settings, find, toggleTheme, theme
 
 function Brand({ onClick }) {
   return (
-    <a href="#home" className="room-brand" onClick={onClick}>
+    <a href="#home" aria-label="Printroom 工作台" className="room-brand" onClick={onClick}>
       <img src="/mark.svg" width="25" height="25" alt="" />
       Printroom
     </a>
   )
 }
 
-function Navigation({ user, page, theme, unread, toggleTheme, openSettings, onLogout, notify, navigate }) {
+function Navigation({
+  user,
+  page,
+  theme,
+  unread,
+  toggleTheme,
+  openSettings,
+  onLogout,
+  notify,
+  navigate,
+  data,
+  api,
+  setInitial,
+  searching,
+  setSearching,
+}) {
   const { state, isMobile, setOpenMobile, toggleSidebar } = useSidebar()
-  const [searching, setSearching] = useState(false)
+  const activeJobs = data?.jobs?.filter((job) => job.position != null).length || 0
   const compact = state === 'collapsed' && !isMobile
   const toggleLabel = isMobile ? '关闭导航' : compact ? '展开侧栏' : '收起侧栏'
   const notices = '通知，' + unread + ' 条未读'
@@ -342,7 +467,7 @@ function Navigation({ user, page, theme, unread, toggleTheme, openSettings, onLo
                 aria-expanded={!compact}
                 aria-keyshortcuts="Control+b Meta+b Control+Shift+S Meta+Shift+S"
                 tooltipProps={{ placement: 'bottom' }}
-                size={isMobile ? 'large' : 'middle'}
+                size={{ size: 19, blockSize: isMobile ? 44 : 38 }}
                 onClick={toggleSidebar}
               />
             </SidebarHeader>
@@ -353,18 +478,24 @@ function Navigation({ user, page, theme, unread, toggleTheme, openSettings, onLo
                 <Routes items={tools} page={page} close={close}>
                   <SidebarMenuItem>
                     <SidebarMenuButton
-                      tooltip="查找功能"
-                      aria-label="查找功能"
+                      tooltip="搜索工作台"
+                      aria-label="搜索工作台"
                       aria-keyshortcuts="Meta+K Control+K"
                       onClick={find}
                     >
                       <Search aria-hidden="true" />
-                      <span>查找功能</span>
+                      <span>搜索工作台</span>
                       {!compact && !isMobile && <Hotkey keys="mod+K" />}
                     </SidebarMenuButton>
                   </SidebarMenuItem>
                 </Routes>
-                <Routes items={management} title="打印管理" page={page} close={close} />
+                <Routes
+                  items={management}
+                  title="打印管理"
+                  page={page}
+                  close={close}
+                  activeJobs={activeJobs}
+                />
               </nav>
             </SidebarContent>
           }
@@ -412,14 +543,14 @@ function Navigation({ user, page, theme, unread, toggleTheme, openSettings, onLo
         admin={user.role === 'admin'}
         open={searching}
         setOpen={setSearching}
-        {...{ navigate, settings }}
+        {...{ navigate, settings, data, api, setInitial }}
         mobile={isMobile}
       />
     </>
   )
 }
 
-function MobileHeader({ page }) {
+function MobileHeader({ find }) {
   const { isMobile, openMobile } = useSidebar()
   if (!isMobile) return null
   return (
@@ -427,36 +558,21 @@ function MobileHeader({ page }) {
       <SidebarTrigger aria-label="打开导航" aria-expanded={openMobile} />
       <Brand />
       <div className="room-quick">
-        {tools
-          .filter(([id]) => page !== id)
-          .slice(0, 2)
-          .map(([id, label, Icon]) => (
-            <ActionIcon key={id} size="large" icon={Icon} aria-label={label} href={'#' + id} />
-          ))}
+        <ActionIcon size="large" icon={Search} aria-label="搜索工作台" onClick={find} />
+        <ActionIcon size="large" icon={MessagesSquare} aria-label="对话" href="#chat" />
       </div>
     </header>
   )
 }
 
-// Let the viewport decide until the user makes a choice. The coss provider
-// persists explicit toggles. Resizing never writes a preference or remounts a page.
-function sidebarPreference() {
-  try {
-    const value = localStorage.getItem('printroom:sidebar')
-    if (value === 'true' || value === 'false') return value === 'true'
-  } catch {
-    // Follow the viewport when storage is unavailable.
-  }
-}
-
 export default function RoomShell({ children, ...props }) {
-  const wide = useMediaQuery('(min-width: 1160px)')
-  const [preference, setPreference] = useState(sidebarPreference)
+  const [collapsed, setCollapsed] = useRailCollapsed()
+  const [searching, setSearching] = useState(false)
   return (
     <SidebarProvider
       className="bui-theme room-shell"
-      open={preference ?? wide}
-      onOpenChange={setPreference}
+      open={!collapsed}
+      onOpenChange={(open) => setCollapsed(!open)}
       style={{ '--sidebar-width-icon': '58px', '--sidebar-width': '264px' }}
     >
       <a
@@ -469,9 +585,9 @@ export default function RoomShell({ children, ...props }) {
       >
         跳到内容
       </a>
-      <Navigation {...props} />
+      <Navigation {...props} {...{ searching, setSearching }} />
       <SidebarInset className="room-main">
-        <MobileHeader page={props.page} />
+        <MobileHeader find={() => setSearching(true)} />
         {children}
       </SidebarInset>
     </SidebarProvider>

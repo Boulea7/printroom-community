@@ -1,3 +1,4 @@
+import { searchText } from './search-terms.mjs'
 import GuideCard from '@lobehub/ui/es/GuideCard/GuideCard'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import { useRef, useState } from 'react'
@@ -10,6 +11,7 @@ import {
   ChevronRight,
   CircleHelp,
   ClipboardCheck,
+  Compass,
   Copy,
   Cuboid,
   Handshake,
@@ -39,6 +41,7 @@ import './Guide.css'
 
 const symbols = {
   start: ClipboardCheck,
+  workshop: Compass,
   handoff: PackageCheck,
   filament: Palette,
   design: Cuboid,
@@ -57,6 +60,7 @@ const indexOfTopics = (topics) =>
         t.title,
         t.heading,
         t.intro,
+        t.list,
         ...(t.checks || []),
         ...(t.sections || []).flat(),
         ...(t.commands || []),
@@ -174,9 +178,12 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
         [key]: steps,
       })
   }
-  const term = normalize(query)
+  const term = searchText(query)
+  const terms = term.split(/[，,、\s]+/).filter(Boolean)
   const matches = topics.filter(
-    (topic, i) => index[i].includes(term) || (topic.id === 'filament' && findFilaments(term).length),
+    (topic, i) =>
+      terms.every((word) => index[i].includes(word)) ||
+      (topic.id === 'filament' && findFilaments(term).length),
   )
   const topic = matches.find((t) => t.id === active) || matches[0]
   const TopicIcon = symbols[topic?.id] || ClipboardCheck
@@ -211,7 +218,12 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
           }}
           maxLength={180}
           query={query}
-          setQuery={setQuery}
+          setQuery={(text) => {
+            setQuery(text)
+            const key = searchText(text).replace(/\s/g, '')
+            const exact = key && topics.find((t) => normalize(t.title).includes(key))
+            if (exact) setActive(exact.id)
+          }}
         />
       </div>
       <div className="guide-layout">
@@ -249,7 +261,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
             })}
           </GlideMenu>
           {term && (
-            <Button className="guide-reset" onClick={() => setQuery('')}>
+            <Button variant="quiet" className="guide-reset" onClick={() => setQuery('')}>
               <RotateCcw />
               全部主题
             </Button>

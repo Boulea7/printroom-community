@@ -1,6 +1,6 @@
 {
   "name": "@printroom/cli",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Shared 3D print service CLI and companion agent skill",
   "type": "module",
   "private": true,
@@ -16,7 +16,8 @@
     "client.mjs",
     "SKILL.md",
     "LICENSE",
-    "estimate.mjs"
+    "estimate.mjs",
+    "material-stock.mjs"
   ],
   "scripts": {
     "prepack": "node pack-skill.mjs"

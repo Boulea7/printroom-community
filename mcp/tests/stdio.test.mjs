@@ -8,6 +8,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js'
+import pkg from '../package.json' with { type: 'json' }
 
 test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private jobs', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'printroom-sdk-'))
@@ -21,6 +22,28 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   const approvals = []
   const token = randomUUID()
   const model = { id: 'model-1', name: 'box.stl', dimensions: [10, 20, 5] }
+  const workshopModel = {
+    kind: 'local',
+    id: 'duo',
+    title: '双格随手盘',
+    dimensions: [128, 76, 19],
+    license: 'MIT',
+    sensitive: 'omit',
+  }
+  const stock = {
+    id: 'PLA',
+    material: 'PLA Basic',
+    color: '蓝色',
+    available: true,
+    diameter: 1.75,
+    grams: 1200,
+    rolls: 3,
+    verifiedG: 700,
+    pendingG: 500,
+    verifiedRolls: 2,
+    maxVerifiedRollG: 400,
+    privateNote: 'omit',
+  }
   const active = {
     id: 'mini',
     brand: 'Example',
@@ -83,6 +106,12 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
       notice.read = true
     }
     const result = {
+      me: { user: { username: 'fixture', role: 'member', email: 'omit', historyId: 'omit' } },
+      workshop: {
+        items: [workshopModel, { kind: 'makerworld', id: 'mw-cn-99', title: '链接', modelId: '99' }],
+      },
+      'workshop?source=local': { items: [workshopModel] },
+      'workshop/import': { model: { ...model, sensitive: 'omit' } },
       metrics: ledger,
       filaments: {
         filamentTiers: ['常用', '按需'],
@@ -103,7 +132,7 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
       printer: { connected: false, state: 'offline', secret: token },
       assets: {
         connected: true,
-        materials: [{ id: 'PLA', available: true, grams: 1200, diameter: 1.75 }],
+        materials: [stock],
       },
       jobs:
         req.method === 'GET'
@@ -125,7 +154,7 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
               waitMin: 90,
             }
           : { job: { ...JSON.parse(path === 'jobs' ? body : '{}'), status: 'queued' } },
-      models: { model, models: [model] },
+      models: { model, models: [{ ...model, source: { kind: 'makerworld', url: 'omit' } }] },
       notifications: { notifications: notices, emailEnabled: false, emailVerified: false, email: 'omit' },
       'notifications/read': { ok: true },
       chat:
@@ -156,6 +185,7 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
     { mode: 0o600 },
   )
   let approve = false
+  let whileConfirming
   async function start(args, interactive = false) {
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -169,6 +199,7 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
     if (interactive)
       client.setRequestHandler(ElicitRequestSchema, async ({ params }) => {
         approvals.push(params.message)
+        whileConfirming?.()
         return { action: 'accept', content: { approve } }
       })
     await client.connect(transport)
@@ -181,10 +212,29 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
     return { client, invoke }
   }
   const { invoke, client } = await start(['--workspace', workspace], true)
-  assert.equal(client.getServerVersion().version, '0.2.0')
-  assert.equal((await client.listTools()).tools.length, 16)
+  assert.equal(client.getServerVersion().version, pkg.version)
+  assert.equal((await client.listTools()).tools.length, 19)
+  assert.deepEqual(await invoke('whoami'), { site, username: 'fixture', role: 'member' })
+  const listing = await invoke('workshop', { limit: 1 })
+  assert.equal(listing.items.length, 1)
+  assert.equal(listing.total, 2)
+  assert.equal(listing.items[0].preview, site + '/#workshop?id=duo')
+  assert.doesNotMatch(JSON.stringify(listing), /omit/)
+  const external = await invoke('workshop', { offset: 1 })
+  assert.equal(external.items[0].importable, false)
+  await invoke('import_workshop', { itemId: 'mw-cn-99' }, true)
+  await invoke('import_workshop', { itemId: 'duo' }, true)
+  assert.match(approvals.at(-1), /双格随手盘.*MIT/s)
+  assert.doesNotMatch(approvals.at(-1), /omit/)
   assert.deepEqual(await invoke('printer_status'), { connected: false, state: 'offline' })
   assert.equal((await invoke('inventory')).total, 1)
+  const check = await invoke('inventory', { query: 'ＰＬＡ 蓝', grams: 401 })
+  assert.equal(check.materials[0].singleRollEnough, false)
+  assert.equal(check.materials[0].verifiedG, 700)
+  assert.equal(check.materials[0].pendingG, 500)
+  assert.doesNotMatch(JSON.stringify(check), /omit/)
+  assert.equal((await invoke('inventory', { query: '白' })).total, 0)
+  await invoke('inventory', { grams: 0 }, true)
   const queue = await invoke('queue')
   assert.equal(queue.jobs[0].title, undefined)
   assert.equal(queue.connected, false)
@@ -192,6 +242,10 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   assert.match(queue.notice, /预计前方工作量/)
   assert.match(queue.notice, /机主确认/)
   assert.equal((await invoke('models')).models[0].id, model.id)
+  assert.equal((await invoke('models', { query: 'makerworld' })).models[0].origin, 'makerworld')
+  assert.doesNotMatch(JSON.stringify(await invoke('models')), /omit/)
+  assert.equal((await invoke('models', { query: 'BOX 10×20×5' })).total, 1)
+  assert.equal((await invoke('models', { query: 'missing' })).total, 0)
   const job = { title: 'test', modelId: model.id, settings: { materialIds: ['PLA'] } }
   assert.equal((await invoke('catalog')).activeId, 'mini')
   await invoke('preview_job', { ...job, printerId: 'second' }, true)
@@ -205,27 +259,65 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   await invoke('submit_job', { draftId: stale.draftId }, true)
   active.id = 'mini'
   const first = await invoke('preview_job', job)
+  assert.equal(first.job.private, true)
+  assert.match(first.visibility, /私密/)
+  assert.match(first.warnings.join(' '), /500 g 待验收.*未连接/)
+  assert.equal(first.stock[0].maxVerifiedRollG, 400)
+  assert.equal(first.printerConnected, false)
+  assert.deepEqual(first.dimensionsMm, model.dimensions)
+  const publicPreview = await invoke('preview_job', {
+    ...job,
+    private: false,
+    settings: { ...job.settings, scale: 150 },
+  })
+  assert.match(publicPreview.visibility, /公开/)
+  assert.deepEqual(publicPreview.dimensionsMm, [15, 30, 7.5])
   assert.equal(first.job.settings.nozzle, 0.6)
   assert.equal(first.printer.id, 'mini')
   await invoke('submit_job', { draftId: first.draftId }, true)
+  assert.match(
+    approvals.at(-1),
+    /私密.*单件 10 × 20 × 5 mm.*喷嘴 0.6 mm.*待验收 500 g.*最大单卷 400 g.*前方工作量 90 分钟/s,
+  )
   await invoke('mark_notification_read', { notificationId: 4 }, true)
   assert.match(approvals.at(-1), /准备取件/)
   assert.equal(notices[0].read, false)
   assert.deepEqual(log, [])
   approve = true
+  const changedStock = await invoke('preview_job', job)
+  stock.maxVerifiedRollG = 350
+  await invoke('submit_job', { draftId: changedStock.draftId }, true)
+  assert.deepEqual(log, [])
+  stock.maxVerifiedRollG = 400
+  const changing = await invoke('preview_job', job)
+  whileConfirming = () => {
+    stock.maxVerifiedRollG = 390
+  }
+  await invoke('submit_job', { draftId: changing.draftId }, true)
+  whileConfirming = undefined
+  assert.equal(stock.maxVerifiedRollG, 390)
+  assert.deepEqual(log, [])
+  stock.maxVerifiedRollG = 400
   await invoke('submit_job', { draftId: first.draftId }, true)
   const second = await invoke('preview_job', job)
   assert.equal((await invoke('submit_job', { draftId: second.draftId })).private, true)
   await invoke('upload', { file: 'link.stl' }, true)
+  await invoke('upload', { file: 'part.gcode.3mf' }, true)
   await invoke('upload', { file: 'box.stl' })
   await invoke('chat', { message: '尺寸' })
   await invoke('cancel_job', { jobId: 'mine' })
   const plain = await start([])
   await plain.invoke('chat', { message: '尺寸' }, true)
+  await plain.invoke('import_workshop', { itemId: 'duo' }, true)
   assert.deepEqual(log, ['jobs', 'models', 'chat', 'jobs/mine/action'])
   const ro = await start(['--read-only'])
   const readTools = (await ro.client.listTools()).tools
-  assert.equal(readTools.length, 11)
+  assert.equal(readTools.length, 13)
+  assert.equal(
+    readTools.some((tool) => tool.name === 'import_workshop'),
+    false,
+  )
+  assert.equal((await ro.invoke('workshop')).total, 2)
   assert.ok(readTools.every((t) => t.annotations.readOnlyHint))
   const details = await ro.invoke('job', { jobId: 'mine' })
   assert.deepEqual(details.settings, { copies: 2 })
@@ -257,6 +349,7 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   await invoke('chat', { ...follow, settings: { notes: 'omit' } }, true)
   await invoke('chat', { ...follow, settings: { copies: -1 } }, true)
   await invoke('chat', { ...follow, provider: 'claude' }, true)
+  await invoke('chat', { ...follow, codexMode: 'cli' }, true)
   await invoke('chat', { ...follow, history: [{ role: 'system', content: 'bad' }] }, true)
   await invoke('chat', { ...follow, history: Array(9).fill(follow.history[0]) }, true)
   await invoke('chat', { ...follow, modelId: 'foreign' }, true)
@@ -270,8 +363,13 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   assert.equal(reply.nextModelId, model.id)
   assert.doesNotMatch(JSON.stringify(reply), /omit/)
   assert.equal(chats.length, 2)
-  assert.deepEqual(chats.at(-1), follow)
+  assert.deepEqual(chats.at(-1), { ...follow, codexMode: 'api' })
   assert.deepEqual(log.slice(4), ['notifications/read', 'chat'])
+  const imported = await invoke('import_workshop', { itemId: 'duo' })
+  assert.equal(imported.nextModelId, model.id)
+  assert.equal(imported.submitted, false)
+  assert.doesNotMatch(JSON.stringify(imported), /omit/)
+  assert.equal(log.at(-1), 'workshop/import')
 
   const guide = await ro.invoke('filaments')
   assert.equal(guide.total, 2)

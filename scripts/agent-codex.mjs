@@ -1,6 +1,8 @@
 // Local macOS adapter. Do not invoke a login shell, consult a project or expose a browser session.
 import { createServer } from 'node:http'
 import { connect } from 'node:net'
+import { createInterface } from 'node:readline'
+import { codexTurn } from './codex-stream.mjs'
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdtemp, writeFile, rm, realpath } from 'node:fs/promises'
@@ -23,9 +25,7 @@ const runtimeDirs = new Set([
 ])
 function isolated(home) {
   return readdirSync(home, { withFileTypes: true }).every((entry) =>
-    entry.isDirectory()
-      ? runtimeDirs.has(entry.name)
-      : entry.isFile() && runtimeFiles.test(entry.name),
+    entry.isDirectory() ? runtimeDirs.has(entry.name) : entry.isFile() && runtimeFiles.test(entry.name),
   )
 }
 
@@ -64,13 +64,7 @@ function config(env) {
     if (realpathSync(home) !== home || statSync(home).uid !== process.getuid())
       throw Error('Owner home unavailable')
     const id = lstatSync(join(home, 'installation_id'))
-    if (
-      !id.isFile() ||
-      id.nlink !== 1 ||
-      id.uid !== process.getuid() ||
-      id.mode & 0o022 ||
-      !id.size
-    )
+    if (!id.isFile() || id.nlink !== 1 || id.uid !== process.getuid() || id.mode & 0o022 || !id.size)
       throw Error('Owner runtime unavailable')
     return { bin, home, owner: true }
   }
@@ -112,8 +106,7 @@ const verifySignature = (bin) => run('/usr/bin/codesign', verifyArgs(bin), verif
 export function cliAvailable(env) {
   try {
     const { bin, owner } = config(env)
-    if (owner)
-      execFileSync('/usr/bin/codesign', verifyArgs(bin), { ...verifyOptions, stdio: 'ignore' })
+    if (owner) execFileSync('/usr/bin/codesign', verifyArgs(bin), { ...verifyOptions, stdio: 'ignore' })
     return true
   } catch {
     return false
@@ -158,10 +151,7 @@ export async function cliReady(env) {
 
 // TLS stays end-to-end. Only the official provider endpoints can be reached.
 async function tunnel(proxyPort) {
-  if (
-    proxyPort !== undefined &&
-    (!/^[1-9][0-9]{0,4}$/.test(proxyPort) || Number(proxyPort) > 65535)
-  )
+  if (proxyPort !== undefined && (!/^[1-9][0-9]{0,4}$/.test(proxyPort) || Number(proxyPort) > 65535))
     throw Error('Invalid proxy port')
   const proxy = createServer((req, res) => {
     res.writeHead(403)
@@ -193,9 +183,7 @@ async function tunnel(proxyPort) {
     client.on('close', () => provider.destroy())
     provider.on('close', () => client.destroy())
   })
-  await new Promise((resolve, reject) =>
-    proxy.once('error', reject).listen(0, '127.0.0.1', resolve),
-  )
+  await new Promise((resolve, reject) => proxy.once('error', reject).listen(0, '127.0.0.1', resolve))
   return {
     port: proxy.address().port,
     close: () => {
@@ -226,17 +214,23 @@ const profile = (port, owner) =>
     '(allow network-outbound (remote ip "localhost:' + port + '"))',
   ].join('\n')
 
-export async function codexExec(env, prompt, schema, signal) {
+export async function codexExec(env, prompt, schema, signal, onText, instructions) {
   signal?.throwIfAborted()
   const { bin, home, owner } = config(env)
-  const cwd = await realpath(await mkdtemp(join(tmpdir(), 'printroom-ask-')))
+  // SQLite checks every ancestor at startup. Only the owner's home has
+  // metadata access in this profile. Never broaden it to macOS temp folders.
+  const streaming = owner && typeof onText === 'function' && !!instructions
+  const prefix = streaming ? join(userInfo().homedir, '.printroom-ask-') : join(tmpdir(), 'printroom-ask-')
+  const cwd = await realpath(await mkdtemp(prefix))
   let proxy
   try {
     signal?.throwIfAborted()
     proxy = await tunnel(env.PRINTROOM_CODEX_HTTPS_PROXY_PORT)
     signal?.throwIfAborted()
     const proxyUrl = 'http://127.0.0.1:' + proxy.port
-    await writeFile(join(cwd, 'schema.json'), JSON.stringify(schema), { mode: 0o600 })
+    // Only the verified owner binary runs the stdio protocol. Dedicated service
+    // installations keep exec's --ignore-user-config and --ignore-rules flags.
+    if (!streaming) await writeFile(join(cwd, 'schema.json'), JSON.stringify(schema), { mode: 0o600 })
     const args = [
       '-D',
       'BIN=' + bin,
@@ -249,14 +243,18 @@ export async function codexExec(env, prompt, schema, signal) {
       '-p',
       profile(proxy.port, owner),
       bin,
-      'exec',
-      '--ephemeral',
-      '--ignore-user-config',
-      '--ignore-rules',
-      '--skip-git-repo-check',
-      '--no-subagents',
-      '--sandbox',
-      'read-only',
+      ...(streaming
+        ? ['app-server', '--stdio', '--log-dir', cwd]
+        : [
+            'exec',
+            '--ephemeral',
+            '--ignore-user-config',
+            '--ignore-rules',
+            '--skip-git-repo-check',
+            '--no-subagents',
+            '--sandbox',
+            'read-only',
+          ]),
       '-c',
       'approval_policy="never"',
       '-c',
@@ -273,14 +271,25 @@ export async function codexExec(env, prompt, schema, signal) {
       'project_doc_max_bytes=0',
       '-c',
       'sqlite_home=' + JSON.stringify(cwd),
-      '-c',
-      'log_dir=' + JSON.stringify(cwd),
       ...disabledFeatures.flatMap((name) => ['--disable', name]),
-      '--output-schema',
-      join(cwd, 'schema.json'),
-      '--color',
-      'never',
-      '-',
+      ...(streaming
+        ? [
+            'computer_use',
+            'chronicle',
+            'remote_plugin',
+            'image_generation',
+            'daemon_auto_start',
+            'daemon_updates',
+          ].flatMap((name) => ['--disable', name])
+        : [
+            '-c',
+            'log_dir=' + JSON.stringify(cwd),
+            '--output-schema',
+            join(cwd, 'schema.json'),
+            '--color',
+            'never',
+            '-',
+          ]),
     ]
     if (owner) {
       try {
@@ -291,6 +300,7 @@ export async function codexExec(env, prompt, schema, signal) {
     }
     signal?.throwIfAborted()
     const stdout = await new Promise((resolve, reject) => {
+      let finalText, protocolError
       const child = execFile(
         '/usr/bin/sandbox-exec',
         args,
@@ -299,9 +309,10 @@ export async function codexExec(env, prompt, schema, signal) {
           signal,
           timeout: 60000,
           killSignal: 'SIGKILL',
-          maxBuffer: 256 * 1024,
+          maxBuffer: streaming ? 2 * 1024 * 1024 : 256 * 1024,
           env: {
             HOME: cwd,
+            CODEX_INTERNAL_APP_SERVER_REMOTE_CONTROL_DISABLED: '1',
             // Use macOS public CA roots, without consulting the personal keychain.
             SSL_CERT_FILE: '/etc/ssl/cert.pem',
             CODEX_CA_CERTIFICATE: '/etc/ssl/cert.pem',
@@ -316,8 +327,9 @@ export async function codexExec(env, prompt, schema, signal) {
           },
         },
         (err, out, diagnostic) => {
-          if (!err) return resolve(out)
-          const code = err.killed
+          if (protocolError) return reject(protocolError)
+          if (!err && (!streaming || finalText)) return resolve(streaming ? finalText : out)
+          const code = err?.killed
             ? 'TIMEOUT'
             : /initialize in-process|Operation not permitted|Permission denied/i.test(diagnostic)
               ? 'INIT'
@@ -330,7 +342,26 @@ export async function codexExec(env, prompt, schema, signal) {
         },
       )
       child.stdin.on('error', () => {})
-      child.stdin.end(prompt)
+      if (!streaming) return child.stdin.end((instructions ? instructions + '\n' : '') + prompt)
+      const turn = codexTurn({
+        cwd,
+        schema,
+        instructions,
+        input: prompt,
+        onText,
+        send: (message) => child.stdin.write(JSON.stringify(message) + '\n'),
+      })
+      createInterface({ input: child.stdout }).on('line', (line) => {
+        if (protocolError || finalText || signal?.aborted) return
+        try {
+          finalText = turn.accept(JSON.parse(line))
+          if (finalText) child.stdin.end()
+        } catch (error) {
+          protocolError = error
+          child.kill('SIGKILL')
+        }
+      })
+      turn.start()
     })
     return JSON.parse(stdout)
   } finally {

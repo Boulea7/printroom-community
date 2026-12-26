@@ -8,6 +8,7 @@ import {
   Download,
   FileBox,
   PanelRightOpen,
+  Paperclip,
   Settings2,
   X,
 } from 'lucide-react'
@@ -15,6 +16,7 @@ import { ContextCards, EntityChip } from '../upstream/beautiful/Chat'
 import { AssistantAvatar } from '../chat/AssistantAvatar'
 import { Spinner } from '../upstream/affect/spinner'
 import { Button } from '../upstream/coss/ui/button'
+import { Textarea } from '../upstream/coss/ui/textarea'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import Block from '@lobehub/ui/es/Block/Block'
 import LobeButton from '@lobehub/ui/es/Button/Button'
@@ -35,6 +37,7 @@ import {
   PopoverClose,
 } from '../upstream/coss/ui/popover'
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from '../upstream/coss/ui/tooltip'
+import { stockOf } from '../material-stock.mjs'
 import './ChatParts.css'
 
 // assistant-ui tooltip-icon-button.tsx (MIT, see LICENSE.assistant-ui).
@@ -100,6 +103,13 @@ export function ThinkingState({ provider, label }) {
   )
 }
 
+function stockLabel(m) {
+  if (!m.available) return '暂不可用'
+  const { verifiedG, pendingG } = stockOf(m)
+  if (!pendingG) return ''
+  return verifiedG ? '已验收 ' + verifiedG + ' g，另有待验收卷' : '待验收'
+}
+
 const printerStates = {
   idle: '空闲',
   printing: '打印中',
@@ -118,7 +128,8 @@ export function Context({ data }) {
     ? printerStates[printer.state] || '状态待核'
     : import.meta.env?.VITE_PRINTROOM_PENDING?.trim() || '离线'
   const stock = materials.filter((m) => m.available)
-  const loaded = materials.filter((m) => m.loaded?.length)
+  const loaded = printer?.connected ? materials.filter((m) => m.loaded?.length) : []
+  const reported = new Map((printer?.connected ? data.liveSlots || [] : []).map((s) => [s.slot, s]))
   const chunks = [
     {
       title: name,
@@ -154,7 +165,21 @@ export function Context({ data }) {
       tone: 'bg-teal-600',
       body:
         printer?.connected && loaded.length
-          ? loaded.map((m) => m.loaded.join('/') + ' 号 ' + m.material + ' ' + m.color).join('、')
+          ? loaded
+              .flatMap((m) =>
+                m.loaded.map((slot) => {
+                  const grams = reported.get(slot)?.reportedG
+                  return (
+                    slot +
+                    ' 号 ' +
+                    m.material +
+                    ' ' +
+                    m.color +
+                    (grams == null ? '' : '（设备约 ' + grams + ' g）')
+                  )
+                }),
+              )
+              .join('、')
           : '尚未匹配到实机材料，不能据此判断槽位为空。',
     },
   ]
@@ -168,7 +193,14 @@ export function Context({ data }) {
       body: manualSlots
         .map((s) => {
           const m = materials.find((x) => x.id === s.materialId)
-          return s.slot + ' 号 ' + (m ? m.material + ' ' + m.color : '待核')
+          const live = reported.get(s.slot)
+          const conflict = live?.materialId && live.materialId !== s.materialId
+          return (
+            s.slot +
+            ' 号 ' +
+            (m ? m.material + ' ' + m.color : '待核') +
+            (conflict ? '（与设备不符）' : live?.materialId === null ? '（设备未匹配）' : '')
+          )
         })
         .join('、'),
     })
@@ -188,7 +220,7 @@ export function Context({ data }) {
             className="bcp-pill"
             key={m.id}
             color={m.hex}
-            name={m.material + ' ' + m.color + (m.verified ? '' : ' · 待验收')}
+            name={[m.material + ' ' + m.color, stockLabel(m)].filter(Boolean).join(' · ')}
           />
         ))}
       </span>
@@ -407,9 +439,7 @@ export function DraftCard({
             className="bcp-pill"
             key={i}
             color={m.hex}
-            name={
-              m.material + ' ' + m.color + (!m.available ? ' · 暂不可用' : !m.verified ? ' · 待验收' : '')
-            }
+            name={[m.material + ' ' + m.color, stockLabel(m)].filter(Boolean).join(' · ')}
           />
         ) : (
           <span key={i}>材料已变更</span>
@@ -656,12 +686,7 @@ export function PreviewPanel({ id, messages, materials = [], volume, onChange, o
   const previewLabel = unavailable
     ? '建议耗材暂不可用，显示默认示意色'
     : color
-      ? [
-          suggested.length > 1 ? '首色示意' : '建议色',
-          first.material,
-          first.color,
-          !first.verified && '待验收',
-        ]
+      ? [suggested.length > 1 ? '首色示意' : '建议色', first.material, first.color, stockLabel(first)]
           .filter(Boolean)
           .join(' · ')
       : '默认示意色'
@@ -738,7 +763,7 @@ export function PreviewPanel({ id, messages, materials = [], volume, onChange, o
 }
 
 // Lobe ChatItem's render slot intentionally bypasses Markdown and its media loaders.
-// This snapshot never mounts a second thread runtime, draft editor or viewer.
+// Render replies without mounting a second thread runtime or model viewer.
 const TopicTurn = memo(function TopicTurn({ entry, sources }) {
   const user = entry.role === 'user'
   const model = entry.model || (!entry.missingModel && entry.sourceModel)
@@ -773,6 +798,7 @@ const TopicTurn = memo(function TopicTurn({ entry, sources }) {
               <Box aria-hidden size={14} />
               <bdi>{model.name}</bdi>
               <span>{fileSizeText(model)}</span>
+              {model.tag && <bdi>{model.tag}</bdi>}
             </div>
           ) : (
             (entry.missingModel || entry.missingSourceModel) && <span className="bcp-note">原附件不可用</span>
@@ -783,8 +809,107 @@ const TopicTurn = memo(function TopicTurn({ entry, sources }) {
   )
 })
 
-export function TopicPanel({ row, close, open, sources, busy }) {
+function TopicComposer({ editor }) {
+  const picker = useRef(null)
+  const disabled = !!editor.blocked || !editor.text.trim() || editor.text.length > 2000
+  return (
+    <div className="bcp-topic-compose">
+      <div className="bcp-topic-box">
+        {editor.attachment && (
+          <div className="bcp-topic-actions">
+            <Box size={15} aria-hidden />
+            <div className="min-w-0 flex-1">
+              <bdi className="block" title={editor.attachment}>
+                {editor.attachment}
+              </bdi>
+              {editor.selected ? (
+                <div className="bcp-topic-file">
+                  <span>{editor.differs ? '将沿用原附件' : '下次使用'}</span>
+                  <span>{fileSizeText(editor.selected)}</span>
+                  {editor.selected.tag && <bdi>{editor.selected.tag}</bdi>}
+                </div>
+              ) : (
+                Number.isFinite(editor.incomingBytes) && (
+                  <div className="bcp-topic-file">
+                    待上传 · {editor.incomingBytes.toLocaleString('zh-CN')} 字节
+                  </div>
+                )
+              )}
+            </div>
+            {editor.canRemove && (
+              <ActionIcon size="small" icon={X} aria-label="移除对照附件" onClick={editor.remove} />
+            )}
+          </div>
+        )}
+        <Textarea
+          unstyled
+          aria-label="追问对照话题"
+          placeholder="继续追问这个话题"
+          rows={2}
+          maxLength={2000}
+          value={editor.text}
+          onChange={(event) => editor.setText(event.target.value)}
+          onPaste={(event) => {
+            if (event.clipboardData.files.length) {
+              event.preventDefault()
+              editor.stage(event.clipboardData.files)
+            }
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key !== 'Enter' ||
+              event.shiftKey ||
+              event.nativeEvent.isComposing ||
+              event.keyCode === 229
+            )
+              return
+            event.preventDefault()
+            if (!disabled && !event.repeat) editor.send()
+          }}
+        />
+        <div className="bcp-topic-actions">
+          <input
+            hidden
+            ref={picker}
+            type="file"
+            accept=".stl,.obj,.3mf"
+            aria-label="选择对照模型文件"
+            disabled={!editor.canAttach}
+            onChange={(event) => {
+              editor.stage(event.target.files)
+              event.target.value = ''
+            }}
+          />
+          <ActionIcon
+            icon={Paperclip}
+            disabled={!editor.canAttach}
+            aria-label="添加对照附件"
+            title="添加对照附件"
+            onClick={() => picker.current?.click()}
+          />
+          <bdi>{editor.route}</bdi>
+          <LobeButton variant="primary" shape="round" disabled={disabled} onClick={editor.send}>
+            切换并发送
+          </LobeButton>
+        </div>
+      </div>
+      <p role="status">
+        {editor.blocked ||
+          (editor.online
+            ? '文字和打印摘要将联网处理，模型文件不外发。'
+            : '发送后在主栏回复，草稿随话题保留。')}
+      </p>
+    </div>
+  )
+}
+
+export function TopicPanel({ row, close, open, sources, busy, editor }) {
   const title = usePanelFocus(close, null, row.id)
+  const viewport = useRef(null)
+  useEffect(() => {
+    const pane = viewport.current
+    if (pane) pane.scrollTop = pane.scrollHeight
+  }, [row.id])
   const name = row.title || '未命名话题'
   const messages = row.messages.filter((turn) => turn.role === 'assistant' || turn.role === 'user')
   return (
@@ -798,7 +923,7 @@ export function TopicPanel({ row, close, open, sources, busy }) {
         styles={{ left: { paddingInline: 0, minWidth: 0 }, right: { overflow: 'visible' } }}
         left={
           <>
-            <Tag size="small">只读</Tag>
+            <Tag size="small">对照</Tag>
             <h2 tabIndex={-1} ref={title} title={name}>
               <bdi>{name}</bdi>
             </h2>
@@ -826,7 +951,8 @@ export function TopicPanel({ row, close, open, sources, busy }) {
         className="bcp-topic-scroll"
         viewportProps={{
           role: 'region',
-          'aria-label': '只读消息',
+          'aria-label': '对照消息',
+          ref: viewport,
           tabIndex: 0,
           className: 'bcp-topic-viewport',
         }}
@@ -840,6 +966,7 @@ export function TopicPanel({ row, close, open, sources, busy }) {
           <p className="bcp-note">这个话题还没有消息。</p>
         )}
       </ScrollArea>
+      <TopicComposer editor={editor} />
     </LayoutToc>
   )
 }

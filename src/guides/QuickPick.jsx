@@ -1,3 +1,4 @@
+import { materialTerms, materialMatch } from '../search-terms.mjs'
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from '../upstream/coss/ui/collapsible'
 import { useState } from 'react'
 import { Badge } from '../upstream/affect/badge'
@@ -24,12 +25,8 @@ const index = filaments.map((f) =>
   ),
 )
 export function findFilaments(q) {
-  const excluded = []
-  const term = normalized(q).replace(/(?:非|不含|排除|non-?)(pla|petg|tpu|abs|asa)/g, (_, family) => {
-    excluded.push(family)
-    return ''
-  })
-  return filaments.filter((f, i) => !excluded.includes(normalized(f.family)) && index[i].includes(term))
+  const terms = materialTerms(q)
+  return filaments.filter((f, i) => materialMatch(f, index[i], terms))
 }
 export default function QuickPick({ data, term, go, device }) {
   const [selected, select] = useState('常用')

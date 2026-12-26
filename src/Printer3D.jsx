@@ -16,13 +16,17 @@ import {
 import { Hand, LoaderCircle, Scan, ZoomIn, ZoomOut } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
 import { Tooltip, TooltipProvider, TooltipPopup, TooltipTrigger } from './upstream/coss/ui/tooltip'
+import { presets } from './catalog.mjs'
 import { PrinterViewIcon } from './ui/PrinterViewIcons'
 import './Printer3D.css'
 
 // The GLB is expressed in millimetres and Y is up. Match the Cycles portrait
 // without continuous shadow-map passes. Occlusion changes at the chamber,
 // the rail assembly and the back of the AMS, not with the viewer's yaw.
-function cabinetFinish(m) {
+function cabinetFinish(m, id) {
+  const studio = id === 'h3c'
+  const openFrame = id.startsWith('a')
+  const filament = m.name.startsWith('Filament')
   const glass = m.transparent
   const silver = m.name === 'Silver aluminium'
   if (silver) {
@@ -43,14 +47,25 @@ function cabinetFinish(m) {
   if (m.name === 'Door') m.opacity = 0.57
   if (m.name === 'Glass') m.opacity = 0.5
   if (m.name === 'Lid') m.opacity = 0.36
-  if (m.name === 'Side') m.opacity = 0.75
+  if (m.name === 'Side') m.opacity = studio ? 0.75 : 0.46
+  if (filament) {
+    m.roughness = 0.57
+    m.envMapIntensity = 0.58
+  }
 
   // Keep the shader key independent of spool colors and printer state.
-  m.customProgramCacheKey = () => (glass ? 'smoke-v2' : silver ? 'satin-v2' : 'chassis-v2')
+  const finishKey = glass ? 'smoke' : silver ? 'satin' : filament ? 'filament' : 'chassis'
+  m.customProgramCacheKey = () => id + '-' + finishKey
   m.onBeforeCompile = (shader) => {
+    // The smaller portraits use a quantized mesh. Recover millimetres with
+    // the glTF node transform before computing cabinet-space surface detail.
+    const position = studio ? 'position' : '(modelMatrix * vec4(position, 1.)).xyz'
     shader.vertexShader =
       'varying vec3 casePosition;\n' +
-      shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n casePosition = position;')
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n casePosition = ' + position + ';',
+      )
     const finish = glass
       ? `
       // Broad studio strip lights reflected by the door and curved cover.
@@ -72,7 +87,27 @@ function cabinetFinish(m) {
       vec3 fill = vec3(.073,.078,.085)*(.77+.45*upper);
       outgoingLight = (.986+.028*grain)*(fill+1.02*outgoingLight/(1.+.62*outgoingLight));
     `
-        : `
+        : filament
+          ? `
+      // Fine winding bands disappear at small sizes instead of aliasing.
+      float phase=casePosition.x*1.2;
+      float bands=cos(phase*6.2831853)*(1.-smoothstep(.05,.65,fwidth(phase)));
+      outgoingLight *= .97+.075*bands;
+    `
+          : openFrame
+            ? `
+      outgoingLight *= mix(.61,1.,smoothstep(0.,112.,casePosition.y));
+    `
+            : !studio
+              ? `
+      vec3 pos=casePosition;
+      float sides=1.-smoothstep(155.,194.,abs(pos.x));
+      float depth=1.-smoothstep(167.,211.,abs(pos.z));
+      float interior=smoothstep(28.,90.,pos.y)*(1.-smoothstep(305.,429.,pos.y));
+      float ao=1.-sides*depth*interior*.72;
+      outgoingLight=(outgoingLight-totalEmissiveRadiance)*ao+totalEmissiveRadiance;
+    `
+              : `
       vec3 pos=casePosition;
       float depthFade=1.-smoothstep(229.,273.,abs(pos.z));
       float cavity=(1.-smoothstep(189.,204.,abs(pos.x)))*depthFade;
@@ -92,16 +127,19 @@ function cabinetFinish(m) {
 
 // Keep the studio render until the first interaction or live spool update.
 // An inactive scene has no render loop. Its only asset is our local, texture-free GLB.
-async function viewer(canvas, signal) {
+async function viewer(canvas, signal, id) {
+  const studio = id === 'h3c'
   const [T, { GLTFLoader }, { RoomEnvironment }, buffer] = await Promise.all([
     import('three'),
     import('three/addons/loaders/GLTFLoader.js'),
     import('three/addons/environments/RoomEnvironment.js'),
-    fetch('/h3c-studio.glb', { signal }).then((res) => {
+    fetch(studio ? '/h3c-studio.glb' : '/printers/' + id + '.glb', { signal }).then((res) => {
       if (!res.ok) throw Error()
       return res.arrayBuffer()
     }),
   ])
+  signal.throwIfAborted()
+  const { scene: machine, cameras } = await new GLTFLoader().parseAsync(buffer, '')
   signal.throwIfAborted()
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true })
   if (!context) throw Error()
@@ -124,19 +162,20 @@ async function viewer(canvas, signal) {
         o.material?.dispose()
       })
       renderer.dispose()
+      // Each profile mounts a fresh canvas. Retire the old context immediately
+      // when paging through the full catalog on a memory-constrained phone.
+      if (!context.isContextLost()) renderer.forceContextLoss()
     },
     { once: true },
   )
-  const { scene: machine } = await new GLTFLoader().parseAsync(buffer, '')
-  signal.throwIfAborted()
-  machine.position.y = -489
+  if (studio) machine.position.y = -489
   scene.add(machine)
   const spools = [],
     lights = []
   machine.traverse((part) => {
     const m = part.material
     if (!m) return
-    cabinetFinish(m)
+    cabinetFinish(m, id)
     if (m.transparent) {
       m.depthWrite = false
       m.side = T.DoubleSide
@@ -144,10 +183,10 @@ async function viewer(canvas, signal) {
       m.envMapIntensity = 0.4
     }
     if (m.name.startsWith('Thread')) spools.push({ m, n: Number(m.name.slice(6)), color: m.color.clone() })
-    if (m.name === 'LED') lights.push(m)
+    if (studio && m.name === 'LED') lights.push(m)
   })
   renderer.toneMapping = T.AgXToneMapping
-  renderer.toneMappingExposure = 0.91
+  renderer.toneMappingExposure = studio ? 0.91 : 1.12
   room = new RoomEnvironment()
   pmrem = new T.PMREMGenerator(renderer)
   env = pmrem.fromScene(room, 0.04)
@@ -161,7 +200,17 @@ async function viewer(canvas, signal) {
   addLight(-1, 1, 1, 0xfff9f1, 1.77)
   addLight(0.7, 0.2, -1, 0xe7eeff, 1.42)
   addLight(0.3, 0.3, 1, 0xf0f7ff, 0.46)
-  const camera = new T.PerspectiveCamera(14.86, 1, 10, 12000)
+  // Orbit the exact Blender portrait camera for each catalog model. Restoring
+  // the original view therefore keeps the pose from the static fallback.
+  const camera = studio ? new T.PerspectiveCamera(14.86, 1, 10, 12000) : cameras[0]
+  if (!camera?.isPerspectiveCamera) throw Error()
+  const base = camera.position.clone()
+  const direction = camera.getWorldDirection(new T.Vector3())
+  const targetZ = studio ? -4 : 0
+  const targetY = studio ? 0 : base.y - (base.z * direction.y) / direction.z
+  const radius = studio ? 4594 : Math.hypot(base.x, base.z)
+  const bearing = studio ? 0.487 : Math.atan2(base.x, base.z)
+  camera.near = 10
   // One-shot renders only. Keep thin mechanical edges legible on 1× displays.
   const targetDpr = Math.min(Math.max(1.75, window.devicePixelRatio || 1), 2)
   const draw = (angle, colors, state) => {
@@ -173,11 +222,11 @@ async function viewer(canvas, signal) {
     if (canvas.width !== Math.floor(dpr * w) || canvas.height !== Math.floor(dpr * h)) {
       renderer.setDrawingBufferSize(w, h, dpr)
     }
-    const r = 4594 * Math.max(1, (0.72 * h) / w)
-    const yaw = 0.487 + angle
-    camera.position.set(Math.sin(yaw) * r, 601, Math.cos(yaw) * r - 4)
+    const r = studio ? radius * Math.max(1, (0.72 * h) / w) : radius
+    const yaw = bearing + angle
+    camera.position.set(Math.sin(yaw) * r, studio ? 601 : base.y, Math.cos(yaw) * r + targetZ)
     camera.aspect = w / h
-    camera.lookAt(0, 0, -4)
+    camera.lookAt(0, targetY, targetZ)
     camera.updateProjectionMatrix()
     for (const { m, n, color } of spools) {
       if (colors.size) m.color.set(colors.get(n) || '#85888c')
@@ -283,7 +332,7 @@ function ActionIconGroup({ items, label: groupLabel, disabled, tooltipPlacement 
 
 // A single media node is reparented on expand. React keeps the same canvas
 // mounted across both views so rotation and the WebGL context survive.
-function ModelScreen({ title, caption, children, controls, canRotate = false }) {
+function ModelScreen({ title, caption, children, controls, canRotate = false, onReset }) {
   const [open, setOpen] = useState(false)
   const [zoom, setZoom] = useState(1)
   const mount = useRef(null)
@@ -321,6 +370,11 @@ function ModelScreen({ title, caption, children, controls, canRotate = false }) 
     area.scrollTop = center.current.y * area.scrollHeight - area.clientHeight / 2
   }, [zoom, open])
 
+  function resetView() {
+    resizeTo(1)
+    onReset?.()
+  }
+
   const toolbar = (
     <div className="pr-model-tools flex shrink-0 items-center gap-1.5">
       <ActionIconGroup
@@ -340,7 +394,7 @@ function ModelScreen({ title, caption, children, controls, canRotate = false }) 
             icon: Scan,
             shortcut: '0',
             value: Math.round(zoom * 100) + '%',
-            onClick: () => resizeTo(1),
+            onClick: resetView,
           },
           {
             key: 'in',
@@ -395,7 +449,8 @@ function ModelScreen({ title, caption, children, controls, canRotate = false }) 
             if (!['+', '=', '-', '0'].includes(e.key)) return
             e.preventDefault()
             e.stopPropagation()
-            resizeTo(e.key === '0' ? 1 : zoom + (e.key === '-' ? -0.5 : 0.5))
+            if (e.key === '0') resetView()
+            else resizeTo(zoom + (e.key === '-' ? -0.5 : 0.5))
           }}
           showCloseButton={false}
           bottomStickOnMobile={false}
@@ -416,7 +471,11 @@ function ModelScreen({ title, caption, children, controls, canRotate = false }) 
             onPointerDown={(e) => {
               if (!pan || e.button !== 0 || !e.isPrimary || e.pointerType === 'touch') return
               const area = e.currentTarget
-              drag.current = { id: e.pointerId, x: area.scrollLeft + e.clientX, y: area.scrollTop + e.clientY }
+              drag.current = {
+                id: e.pointerId,
+                x: area.scrollLeft + e.clientX,
+                y: area.scrollTop + e.clientY,
+              }
               area.setPointerCapture(e.pointerId)
             }}
             onPointerMove={(e) => {
@@ -472,25 +531,6 @@ function ModelScreen({ title, caption, children, controls, canRotate = false }) 
   )
 }
 
-const portraits = new Set([
-  'a1-mini',
-  'a1',
-  'p3c',
-  'p2s',
-  'p1s',
-  'p1p',
-  'x1',
-  'x1e',
-  'x1c',
-  'h2d',
-  'h2d-pro',
-  'h2s',
-  'h2c',
-  'generic',
-  'a2l',
-  'x2d',
-])
-
 export default function Printer3D({ printer, materials = [], profile }) {
   const title = profile?.model || printer?.model || 'H3C'
   const id =
@@ -500,21 +540,34 @@ export default function Printer3D({ printer, materials = [], profile }) {
       .replace(/^bambu lab /, '')
       .replaceAll(' ', '-')
       .replace('x1-carbon', 'x1c')
-  if (id === 'h3c') return <StudioPortrait printer={printer} materials={materials} />
-  const image = portraits.has(id) ? id : 'generic'
+  // Custom profiles get the neutral illustration. Never construct a file
+  // path from a site-defined brand or model name.
+  const preset = presets.find((p) => p.id === id)
+  if (preset)
+    return (
+      <StudioPortrait
+        key={preset.id}
+        profile={preset}
+        display={profile?.support === 'display'}
+        printer={printer}
+        materials={materials}
+      />
+    )
   return (
-    <ModelScreen key={id} title={title} caption="外观、选配件及料卷仅作示意">
-      <div className={'pr-device pr-gallery ' + (image === 'p3c' ? 'pr-gallery-tall' : '')}>
-        <img key={image} src={'/printers/' + image + '.webp'} alt={title + ' 外观示意'} draggable={false} />
-        <span className="pr-gallery-caption" title="选配件及料卷仅用于示意，以实际配置为准">
-          {image === 'generic' ? '通用示意' : '机型示意'}
-        </span>
+    <ModelScreen key={id} title={title} caption="通用机型示意，以实际设备为准">
+      <div className="pr-device pr-gallery">
+        <img src="/printers/generic.webp" alt={title + ' 通用示意'} draggable={false} />
+        <span className="pr-gallery-caption">通用示意</span>
       </div>
     </ModelScreen>
   )
 }
 
-function StudioPortrait({ printer, materials = [] }) {
+function StudioPortrait({ printer, materials, profile, display }) {
+  const { id, model } = profile
+  const studio = id === 'h3c'
+  const title = studio ? 'H3C + AMS 3H' : model
+  const telemetry = studio && !display && printer?.connected
   const canvas = useRef(null),
     gesture = useRef(null),
     angle = useRef(0)
@@ -522,13 +575,14 @@ function StudioPortrait({ printer, materials = [] }) {
     live = useRef({})
   const [mode, setMode] = useState('still')
   const [rotated, setRotated] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const colors = new Map()
-  if (printer?.connected)
+  if (telemetry)
     for (const slot of printer.slots || []) {
       const hex = slot.hex || materials.find((m) => m.id === slot.materialId)?.hex
       if (/^#[a-f0-9]{6}$/i.test(hex)) colors.set(Number(slot.slot), hex)
     }
-  const state = printer?.connected ? printer.state : 'offline'
+  const state = telemetry ? printer.state : 'offline'
   const signatures = JSON.stringify([...colors])
   const request = () => setMode((m) => (m === 'still' ? 'loading' : m))
   const paint = () => draw.current?.(angle.current, live.current.colors, live.current.state)
@@ -552,12 +606,16 @@ function StudioPortrait({ printer, materials = [] }) {
     const el = canvas.current
     let resize
     const fallback = () => {
-      if (!ctrl.signal.aborted) setMode('fallback')
+      if (ctrl.signal.aborted) return
+      ctrl.abort()
+      setMode('fallback')
     }
+    const timer = window.setTimeout(fallback, 15000)
     el.addEventListener('webglcontextlost', fallback)
-    viewer(el, ctrl.signal)
+    viewer(el, ctrl.signal, id)
       .then((fn) => {
         if (ctrl.signal.aborted) return
+        clearTimeout(timer)
         draw.current = fn
         paint()
         resize = new ResizeObserver(paint)
@@ -566,22 +624,28 @@ function StudioPortrait({ printer, materials = [] }) {
       })
       .catch(fallback)
     return () => {
+      clearTimeout(timer)
+      el.removeEventListener('webglcontextlost', fallback)
       ctrl.abort()
       resize?.disconnect()
-      el.removeEventListener('webglcontextlost', fallback)
       draw.current = null
     }
-  }, [active])
+  }, [active, id, attempt])
   const message =
     mode === 'fallback'
-      ? '当前浏览器仅支持静态图'
+      ? '当前显示静态图，点击重试三维预览'
       : mode === 'loading'
         ? '正在载入三维模型'
         : rotated
           ? '恢复初始视角'
           : '旋转查看设备'
-  const caption = colors.size && mode === 'ready' ? '按设备上报颜色示意，灰色表示未知' : '料卷配色为示意'
+  const caption = !studio
+    ? '外观和选配件仅作示意'
+    : colors.size && mode === 'ready'
+      ? '按设备上报颜色示意，灰色表示未知'
+      : '料卷配色为示意'
   const pending = !printer?.connected && import.meta.env?.VITE_PRINTROOM_PENDING?.trim()
+  const status = display ? '仅展示' : pending || (!printer?.connected ? '未连接' : '')
   const controls = (
     <Tooltip>
       <TooltipTrigger
@@ -598,9 +662,13 @@ function StudioPortrait({ printer, materials = [] }) {
               mode === 'fallback' ? undefined : '可横向拖动设备或使用左右方向键旋转，按 Home 键复位'
             }
             aria-keyshortcuts={mode === 'fallback' ? undefined : 'ArrowLeft ArrowRight Home'}
-            disabled={mode === 'fallback'}
             aria-busy={mode === 'loading'}
-            onClick={() => rotate(rotated ? null : -0.79)}
+            onClick={() => {
+              if (mode === 'fallback') {
+                setAttempt((n) => n + 1)
+                setMode('loading')
+              } else rotate(rotated ? null : -0.79)
+            }}
             onKeyDown={(e) => {
               if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
               if (['ArrowLeft', 'ArrowRight', 'Home'].includes(e.key)) {
@@ -630,15 +698,27 @@ function StudioPortrait({ printer, materials = [] }) {
   )
   return (
     <ModelScreen
-      title="H3C + AMS 3H"
-      caption={[pending || (!printer?.connected ? '未连接' : ''), caption].filter(Boolean).join(' · ')}
+      title={title}
+      onReset={() => {
+        if (rotated) rotate(null)
+      }}
+      caption={[status, caption].filter(Boolean).join(' · ')}
       controls={controls}
       canRotate={mode !== 'fallback'}
     >
-      <div className={'pr-device pr-device-' + mode} data-active={state === 'printing'}>
+      <div
+        className={
+          'pr-device pr-device-' +
+          mode +
+          (studio ? '' : ' pr-gallery') +
+          (id === 'p3c' ? ' pr-gallery-tall' : '')
+        }
+        data-active={state === 'printing'}
+        data-family={profile.family}
+      >
         <div
           className="pr-machine"
-          title={caption + ' · 横向拖动旋转，双击复位'}
+          title={mode === 'fallback' ? caption : caption + ' · 横向拖动旋转，双击复位'}
           onPointerDown={(e) => {
             if (!e.isPrimary || e.button !== 0 || mode === 'fallback') return
             gesture.current = { id: e.pointerId, x: e.clientX }
@@ -660,8 +740,12 @@ function StudioPortrait({ printer, materials = [] }) {
             if (rotated) rotate(null)
           }}
         >
-          <img src="/h3c-studio.webp" draggable={false} alt={'H3C 与 AMS 3H 外观模型，' + caption} />
-          <canvas ref={canvas} aria-hidden="true" />
+          <img
+            src={studio ? '/h3c-studio.webp' : '/printers/' + id + '.webp'}
+            draggable={false}
+            alt={title + ' 外观模型，' + caption}
+          />
+          <canvas key={attempt} ref={canvas} aria-hidden="true" />
         </div>
         <span className="pr-device-hint" aria-live="polite">
           {message}

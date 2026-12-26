@@ -19,6 +19,27 @@ printroom skill install claude
 
 会话文件在 `$XDG_CONFIG_HOME/printroom`，未设置时为 `~/.config/printroom`，按协议、主机、端口分别保存。文件含有效会话，不上传、打印、备份或交给 Agent。Unix 目录 0700、文件 0600，Windows 需个人目录权限。不要在共用系统账号使用。切换用户前先运行 `printroom logout` 注销该站点的当前会话。若注销时站点不可达，重连后再注销。
 
+## 在工坊找模型
+
+先用站内目录找一件能装下钥匙的随手盘。第一组命令只读，点返回的 `preview` 可在本站查看。
+
+```sh
+printroom workshop 随手盘 --source local --max-edge 130 --json
+printroom import duo --json
+printroom workshop 手机架 --source makerworld --json
+```
+
+`--source` 省略时同时查站内模型与 MakerWorld 精选目录。关键词最多 80 字，`--max-edge` 按原始模型最长边筛选，单位 mm，未知尺寸不参与。MakerWorld 原作链接只供核对，`sourceModelId` 和 `profileId` 属于原站。请在原站核对作者许可、机型、配置与分板，下载获准分享的源模型后自行上传。本站不会代登录或按链接下载。
+
+确认选择了 `importable: true` 的站内模型，核对尺寸、用途和许可后，再执行第二组。
+
+```sh
+printroom import duo --confirm --json
+printroom models 随手盘 --json
+```
+
+导入只写本人模型库，不会排队。文件已存在时可复用原编号。使用返回的 `nextModelId` 继续预检，别把工坊编号 `duo` 当个人模型 ID。`models` 可按文件名、编号、来源或尺寸搜索，例如 `printroom models 128x76x19`。同名时核对编号及尺寸。
+
 ## 从模型到任务
 
 ```sh
@@ -27,12 +48,15 @@ printroom status --json
 printroom slots --json
 printroom filaments PLA --json
 printroom assets --json
+printroom assets "PLA Basic 白" --grams 350 --json
 printroom wait --json
 printroom upload ./part.stl --json
 printroom models --json
 ```
 
 `filaments [关键词]` 搜索材料、用途和注意事项，省略关键词查看全部参考。参考项不代表站点有货，入队请选 `assets` 返回的材料 ID。`wait` 和 `queue` 显示连接状态及前方工作量。离线时等待 0 分钟只表示无已知前序工作量。`available` 表示设备在线空闲且没有前序任务，`startPendingConfirmation` 提醒新任务仍待机主确认。
+
+`assets` 返回的 `available` 表示允许选用。按多个关键词筛选时用空格分隔。`grams` 是该款账面总量，`verifiedG` 已验收，`pendingG` 待验收，`maxVerifiedRollG` 是最大已验收单卷余量，单位均为 g。加 `--grams 350` 后看 `singleRollEnough`。两卷各剩 200 g 时为 false，没有分卷数据且总量够时为 null。即使为 true 也请核实装盘、干燥、前序任务用量和实际槽位。库存不会被预览或排队预留。设备上报的 `liveSlots` 与手记 `manualSlots` 分开，`reportedG` 仅是设备估计。
 
 支持 STL、OBJ、3MF，上传上限 80 MiB，服务器还会检查模型结构与资源用量。下列 MODEL_ID、MATERIAL_ID 替换为上传响应和库存列表中的 ID，PRINTER_ID 替换为 catalog 返回的 activeId。默认仅处理当前账号有权访问的模型。
 
@@ -46,6 +70,8 @@ printroom cancel JOB_ID --json
 ```
 
 `preview` 读取当前模型、材料、队列和打印机，按当前机型检查料槽数量和线径、喷嘴与单件六种轴向的成型空间。斜放、多件排版和实际设备避让仍需切片核对。它不会切片或入队。`submit` 再次检查活动机型和材料后提交，省略 `--private` 将公开任务。可选 `--shipping` 记录寄送意向，不收集地址。估时受现场取件清台和实际切片影响。旧站点缺少机型目录时，请联系机主升级。提交可指定唯一的 `--request-id`（1–100 位字母、数字、连字符和下划线）。请求中断先查队列，如需重试，同一次提交复用原编号和参数，下一次新任务换编号。私密任务仅对其他普通成员隐藏详情，管理员仍需处理模型。
+
+提交前核对 `visibility`、缩放后单件 `dimensionsMm`、分色库存 `stock` 和 `warnings`。待验收、补充装、设备离线和部分材料组合会提示复核。CLI 默认对站内成员公开，MCP 的 `preview_job` 默认私密。两者默认自取。
 
 | 参数                   | 默认         | 单位或限制                                              |
 | ---------------------- | ------------ | ------------------------------------------------------- |
@@ -90,6 +116,8 @@ printroom download MODEL_ID --out ./part-copy.stl
 
 按站点实际支持情况选 local、codex 或 claude。使用外部模型前确认信息可发送。下载必须显式指定新文件路径，已存在文件会保留。未经授权不要执行第三方模型夹带的程序。
 
+CLI 默认在站内用本地规则。明确选择 codex 时会查询并固定该次连接方式。要限定为机主已启用的本机 CLI，可用 `--provider codex --codex-mode cli`，只准 API 则用 `--codex-mode api`。两者都可能联网。连接方式不符合时不会发送这个问题。按实际回复的 `provider`、`codexMode` 与 `localReason` 判断处理路径。
+
 **连续调整。** 输入 `chat --interactive` 后每行发送一句。可以先“做一个 40×18×2 mm 的标签，孔径 4 mm”，再“缩放到 80%”，最后“改成蓝色，打印两份”。支持几何修改时会保存新模型，原稿保留。核对新模型 ID、参数和材料，单独运行 preview 与 submit。使用 `/new` 清空上下文及选中模型，`/exit` 退出。草稿文件仍保留在网站模型库。
 
 会话在进程内保存最近四轮文字、当前模型 ID 和建议参数。更换模型或提供方应新开会话。登录发生切换时，正在进行的命令拒绝把后续请求提交到新用户。选择外部提供方时先确认愿意分享同一助手的部分历史和模型摘要。网站强制转到本地处理的费用等问题不会由 CLI 续发给在线助手。用管道或加 `--json` 时每条回答输出一行 JSON，`currentModelId` 表示接下来选择的模型。
@@ -98,7 +126,7 @@ printroom download MODEL_ID --out ./part-copy.stl
 
 ## 打包与返回值
 
-在仓库运行 `cd cli && npm pack` 生成 `printroom-cli-0.2.0.tgz`，内含配套 Skill。部署构建会改名为 `printroom.tgz`。安装不需要额外运行时 npm 包。项目根目录可用 `node --test tests/cli.test.mjs` 验收。
+在仓库运行 `cd cli && npm pack` 生成 `printroom-cli-0.3.0.tgz`，内含配套 Skill。部署构建会改名为 `printroom.tgz`。安装不需要额外运行时 npm 包。项目根目录可用 `node --test tests/cli.test.mjs` 验收。
 
 默认输出缩进 JSON。加 `--json` 后成功结果是 stdout 单行 JSON，失败输出 stderr 单行 JSON，退出码 1。打印参数、文件名和对话内容在本地进程参数中可见，避免输入密码或地址等敏感信息。
 

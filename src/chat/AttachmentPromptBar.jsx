@@ -3,10 +3,36 @@
  * Use its token parser, icon, plus control and attachment chip. Real files
  * replace demo sources. assistant-ui handles navigation, coss handles focus.
  */
-import { lazy, Suspense, useState, useCallback, useMemo } from 'react'
-import { ChevronRight, Eye, Plus } from 'lucide-react'
+import { lazy, Suspense, useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
+import { ArrowUpRight, Check, ChevronRight, Eye, Plus, Store, X } from 'lucide-react'
 import { Menu } from '@base-ui/react/menu'
-import { formatFileSize } from '../upstream/arc/file-dropzone'
+import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
+import TooltipGroup from '@lobehub/ui/es/Tooltip/TooltipGroup'
+import LobeFileTypeIcon from '@lobehub/ui/es/FileTypeIcon/FileTypeIcon'
+import {
+  Command,
+  CommandDialog,
+  CommandDialogPopup,
+  CommandEmpty,
+  CommandFooter,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandPanel,
+} from '../upstream/coss/ui/command'
+import { localModels } from '../workshop/catalog.mjs'
+import { makerModels } from '../workshop/makerworld.mjs'
+import { readMakerPaste, searchModels } from '../workshop/search.mjs'
+import { workshopBytes } from '../workshop/import.mjs'
+import {
+  catalogFile,
+  catalogItem,
+  attachmentTag,
+  pickLibrary,
+  splitWorkshopQuery,
+  workshopTarget,
+} from './picker.mjs'
+import { formatFileSize } from '../model-size.mjs'
 import { Button } from '../upstream/coss/ui/button'
 import { Dialog, DialogHeader, DialogTitle, DialogDescription, DialogPopup } from '../upstream/coss/ui/dialog'
 import {
@@ -33,24 +59,6 @@ export function parseToken(draft) {
     query: match[3].toLowerCase(),
     start: match.index + match[1].length,
   }
-}
-
-function Icon({ children, size = 15, strokeWidth = 1.8 }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={strokeWidth}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {children}
-    </svg>
-  )
 }
 
 export function AttachmentTrigger({ disabled, uploading }) {
@@ -115,6 +123,166 @@ export function summary(item) {
     .join(' · ')
 }
 
+const allModels = [...localModels, ...makerModels]
+
+// coss Command owns keyboard navigation, focus trapping, and the active item.
+// Keep library searches private, even when users switch to the public catalogue.
+export function ModelPicker({ chat, mode, close, chooseModel, open }) {
+  const workshop = mode === 'workshop'
+  const [query, setQuery] = useState('')
+  const [reading, setReading] = useState('')
+  const [error, setError] = useState('')
+  const request = useRef(null)
+  useLayoutEffect(() => () => request.current?.abort(), [])
+  const { makerOnly, query: terms } = splitWorkshopQuery(query)
+  const pasted = workshop && readMakerPaste(query)
+  const results = useMemo(
+    () =>
+      workshop
+        ? searchModels(makerOnly ? makerModels : allModels, { query: terms })
+        : pickLibrary(chat.models, query),
+    [workshop, makerOnly, terms, chat.models, query],
+  )
+  const label = workshop ? '搜索创意工坊' : '搜索我的模型'
+  const route = workshopTarget(terms, pasted, makerOnly)
+  function dismiss() {
+    request.current?.abort()
+    close()
+  }
+  function viewWorkshop(path) {
+    dismiss()
+    chat.navigate(path)
+  }
+  async function select(item) {
+    if (request.current || chat.busy) return
+    if (workshop && item.url) return viewWorkshop('workshop?id=' + encodeURIComponent(item.id))
+    if (!workshop) {
+      close()
+      chooseModel(item)
+      return
+    }
+    const controller = new AbortController()
+    request.current = controller
+    setReading(item.id)
+    setError('')
+    try {
+      const bytes = await workshopBytes(item, controller.signal)
+      controller.signal.throwIfAborted()
+      // Mirror a local drop. Do not upload, invoke an assistant, or replace
+      // the user's current attachment without going through the normal picker.
+      chat.stageFiles([catalogFile(item, bytes)])
+      close()
+    } catch (e) {
+      if (!controller.signal.aborted) setError(e.message || '模型未能读取，请重试。')
+    } finally {
+      request.current = null
+      if (!controller.signal.aborted) setReading('')
+    }
+  }
+  return (
+    <CommandDialog open onOpenChange={(value) => !value && dismiss()}>
+      <CommandDialogPopup aria-label={label} className="pc2-picker" finalFocus={chat.composer}>
+        <Command
+          items={workshop ? allModels : chat.models}
+          filteredItems={results}
+          value={query}
+          onValueChange={setQuery}
+          itemToStringValue={(item) => (workshop ? item.title : item.name)}
+        >
+          <div className="pc2-query">
+            <CommandInput
+              aria-label={label}
+              maxLength={workshop ? 2048 : 120}
+              autoComplete="off"
+              spellCheck={false}
+              readOnly={!!reading}
+              placeholder={workshop ? '搜索站内模型或 MakerWorld 精选…' : '搜索文件名、尺寸、格式或编号…'}
+              showClear={!reading}
+              clearProps={{ 'aria-label': '清除搜索' }}
+            />
+            <Button variant="ghost" size="icon" aria-label="关闭模型列表" onClick={dismiss}>
+              <X />
+            </Button>
+          </div>
+          <CommandPanel data-slot="command-panel">
+            <CommandEmpty>
+              {workshop
+                ? pasted
+                  ? '这是精选目录外的链接，可在工坊核对来源。'
+                  : '没有匹配的模型。可到工坊继续搜索。'
+                : query
+                  ? '没有匹配的文件，请试试尺寸或编号。'
+                  : '暂无模型，请先上传或从创意工坊选择。'}
+            </CommandEmpty>
+            <CommandList>
+              {(item) => {
+                const external = workshop && item.url
+                const current = !workshop && item.id === chat.model?.id
+                return (
+                  <CommandItem key={item.id} value={item} disabled={!!reading} onClick={() => select(item)}>
+                    {external ? (
+                      <Store aria-hidden size={18} />
+                    ) : workshop ? (
+                      <img src={item.image} alt="" width={48} height={40} loading="lazy" />
+                    ) : (
+                      <FileTypeIcon name={item.name} size={30} />
+                    )}
+                    <span className="pc2-model-row">
+                      <span>{workshop ? item.title : item.name}</span>
+                      <small>
+                        {external
+                          ? 'MakerWorld · ' +
+                            (item.region === 'cn' ? '中国站' : '国际站') +
+                            ' · #' +
+                            item.modelId
+                          : workshop
+                            ? item.dimensions.join(' × ') + ' mm · ' + item.material
+                            : summary(item) + ' · #' + item.id.slice(0, 8)}
+                      </small>
+                    </span>
+                    {reading === item.id ? (
+                      <Spinner />
+                    ) : external ? (
+                      <span>
+                        查看来源
+                        <ChevronRight size={14} aria-hidden />
+                      </span>
+                    ) : current ? (
+                      <Check aria-label="当前附件" />
+                    ) : (
+                      <span>{workshop ? '添加附件' : '选用'}</span>
+                    )}
+                  </CommandItem>
+                )
+              }}
+            </CommandList>
+          </CommandPanel>
+          {error && <p role="alert">{error}</p>}
+          <CommandFooter>
+            <span role="status">
+              {reading ? '正在读取模型…' : results.length + (workshop ? ' 件作品' : ' 个模型')}
+            </span>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={!!reading}
+              onClick={() => open(workshop ? 'library' : 'workshop')}
+            >
+              {workshop ? '我的模型' : '搜索创意工坊'}
+            </Button>
+            {workshop && (
+              <Button variant="ghost" size="sm" disabled={!!reading} onClick={() => viewWorkshop(route)}>
+                {pasted ? '核对链接' : route === 'workshop' ? '打开工坊' : '在工坊搜索'}
+                <ArrowUpRight />
+              </Button>
+            )}
+          </CommandFooter>
+        </Command>
+      </CommandDialogPopup>
+    </CommandDialog>
+  )
+}
+
 export function AttachmentChip({ chat, disabled, preview }) {
   const { unresolved, model, file, pending, inlineModel, attach, apply } = chat
   const selected = file || model
@@ -122,12 +290,22 @@ export function AttachmentChip({ chat, disabled, preview }) {
   const uploading = chat.busy === 'upload'
   const name = unresolved ? '找不到原模型，请重新选择' : selected.name
   const { kind, before } = file ? { kind: '原件' } : attachmentHistory(chat.messages, model?.id)
-  const dimensions = dimensionsOf(selected)
+  const catalog = catalogItem(file)
+  const dimensions = dimensionsOf(catalog || selected)
   const sizeLabel = dimensions ? ' · ' + dimensions.join(' × ') + ' mm' : ''
-  const description = (inlineModel ? '沿用的' : '') + kind + ' ' + name + sizeLabel
+  const tag = attachmentTag(selected, chat.models)
+  const description = (inlineModel ? '沿用的' : '') + kind + ' ' + name + sizeLabel + (tag ? ' · ' + tag : '')
   const previewLabel = file ? '入库预览' : '预览'
   const geometry = geometryLabel(dimensions, before)
-  const caption = file ? (uploading ? '正在上传' : '发送时上传') : (inlineModel ? '沿用' : '') + kind
+  const caption = catalog
+    ? uploading
+      ? '正在入库'
+      : '工坊 · 发送时入库'
+    : file
+      ? uploading
+        ? '正在上传'
+        : '发送时上传'
+      : (inlineModel ? '沿用' : '') + kind
   const detail = geometry || (selected?.size ? formatFileSize(selected.size) : '')
   return (
     <div
@@ -154,7 +332,10 @@ export function AttachmentChip({ chat, disabled, preview }) {
               <strong>{caption}</strong>
               {detail && <span className="pc2-follow-measure">{detail}</span>}
             </span>
-            <span className="pc2-follow-name">{name}</span>
+            <span className="pc2-follow-name">
+              {tag && tag + ' · '}
+              {name}
+            </span>
           </span>
           {!uploading && (
             <span className="pc2-follow-action">
@@ -168,10 +349,12 @@ export function AttachmentChip({ chat, disabled, preview }) {
         <Button
           variant="ghost"
           className="pc2-setting pc2-go"
+          title={'为「' + model.name + '」设置打印'}
+          aria-label={'设置打印 · ' + model.name}
           onClick={() => apply({ model })}
           disabled={disabled}
         >
-          去设置
+          设置打印
           <ChevronRight />
         </Button>
       )}
@@ -182,9 +365,7 @@ export function AttachmentChip({ chat, disabled, preview }) {
           disabled={disabled}
           onClick={() => attach(null)}
         >
-          <Icon size={10} strokeWidth={2.5}>
-            <path d="M18 6L6 18M6 6l12 12" />
-          </Icon>
+          <X aria-hidden />
         </TooltipIconButton>
       )}
       {!inlineModel && !unresolved && !/\.stl$/i.test(name) && (
@@ -199,7 +380,7 @@ export function AttachmentChip({ chat, disabled, preview }) {
 export function useAttachmentPreview(chat) {
   const [target, setTarget] = useState(null)
   const [replacement, setReplacement] = useState(null)
-  function chooseModel(item) {
+  function chooseModel({ source: _, ...item }) {
     if (chat.uploadBlocking) return chat.openUploads()
     if (chat.file) setReplacement(item)
     else chat.attach(item)
@@ -248,7 +429,7 @@ export function useAttachmentPreview(chat) {
               <DialogHeader>
                 <DialogTitle>{target.name}</DialogTitle>
                 <DialogDescription>
-                  {summary(target)}
+                  {[attachmentTag(target, chat.models), summary(target)].filter(Boolean).join(' · ')}
                   {target.triangles ? ' · ' + target.triangles.toLocaleString() + ' 面' : ''}
                 </DialogDescription>
               </DialogHeader>
@@ -264,152 +445,49 @@ export function useAttachmentPreview(chat) {
   }
 }
 
-/*! Lobe UI src/FileTypeIcon/FileTypeIcon.tsx and src/FileTypeIcon/components/FileIcon.tsx
- * MIT © 2023 LobeHub, see src/upstream/lobe/LICENSE. File-only adapter, local palette. */
+// One extension palette for the attachment, the batch list and the transcript.
 const FORMAT_COLORS = new Map([
   ['stl', '#3f6bd7'],
   ['obj', '#12836c'],
   ['3mf', '#8052c4'],
 ])
-export function FileTypeIcon({ name = '', size = 32 }) {
+export function FileTypeIcon({ name = '', size = 32, className = '' }) {
   const filetype = name.includes('.') ? name.split('.').pop().toLowerCase() : ''
-  const filetypeShort = filetype.length > 4 ? filetype.slice(0, 4) : filetype
-  const fontSize = filetypeShort.length > 3 ? 24 / (4 + (filetypeShort.length - 3)) : 6
-  const iconColor = FORMAT_COLORS.get(filetype) || '#737786'
   return (
-    <svg
-      className="pr-attachment-file-type-icon"
-      height={size}
-      width={size}
-      style={{ width: size, height: size }}
-      viewBox="0 0 24 24"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      <path d="M6 2a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6H6z" fill={iconColor} />
-      <path d="M14 2l6 6h-4a2 2 0 01-2-2V2z" fill="#fff" fillOpacity=".5" />
-      {filetypeShort && (
-        <text fill="#fff" fontSize={fontSize} fontWeight="bold" textAnchor="middle" x="50%" y="70%">
-          {filetypeShort.toUpperCase()}
-        </text>
-      )}
-      <path
-        d="M6 2a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8l-6-6H6z"
-        fill="transparent"
-        stroke="currentColor"
-        strokeOpacity=".08"
-        strokeWidth={0.5}
-      />
-    </svg>
+    <LobeFileTypeIcon
+      className={'pr-attachment-file-type-icon ' + className}
+      filetype={FORMAT_COLORS.has(filetype) ? filetype : 'file'}
+      color={FORMAT_COLORS.get(filetype) || '#737786'}
+      size={size}
+      aria-hidden
+    />
   )
 }
 
-// Lobe UI src/ActionIcon/ActionIcon.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
-// coss tooltip/button host keeps the tooltip and keyboard accessible name in sync.
-const buttonVariant = {
-  borderless: 'ghost',
-  filled: 'secondary',
-  outlined: 'outline',
-}
-export function ActionIcon({
-  active,
-  className = '',
-  disabled,
-  icon: IconNode,
-  loading,
-  onClick,
-  size = 'small',
-  title,
-  variant = 'borderless',
-  ...rest
-}) {
-  const popupTriggerLabel = rest['aria-label'] ?? title
+// As in the source actions, each control needs a separate screen-reader label.
+export function ActionIconGroup({ variant, items = [], disabled, size = 'small', className = '' }) {
   return (
-    <TooltipIconButton
-      {...rest}
-      tooltip={title}
-      aria-label={popupTriggerLabel}
-      disabled={disabled || loading}
-      type="button"
-      className={'pr-attachment-action-icon ' + className}
-      data-active={active || undefined}
-      data-size={size}
-      variant={buttonVariant[variant]}
-      onClick={onClick}
-    >
-      {loading ? <Spinner /> : <IconNode aria-hidden="true" style={{ pointerEvents: 'none' }} />}
-    </TooltipIconButton>
-  )
-}
-
-// Lobe UI src/ActionIconGroup/ActionIconGroup.tsx · MIT © 2023 LobeHub, src/upstream/lobe/LICENSE.
-export function ActionIconGroup({
-  variant = 'filled',
-  disabled,
-  actionIconProps,
-  items = [],
-  horizontal = true,
-  onActionClick,
-  className = '',
-  size = 'small',
-  ...rest
-}) {
-  const tooltipPlacement = useMemo(
-    () => actionIconProps?.side || (horizontal ? 'top' : 'right'),
-    [actionIconProps, horizontal],
-  )
-  return (
-    <div
-      className={'pr-attachment-action-icon-group inline-flex items-center ' + className}
-      data-variant={variant}
-      data-horizontal={horizontal}
-      {...rest}
-    >
-      {items.map((item) => {
-        const { icon, key, label, onClick, loading, ...itemRest } = item
-        return (
+    <TooltipGroup>
+      <div className={'pr-attachment-action-icon-group ' + className}>
+        {items.map(({ key, label, ...item }) => (
           <ActionIcon
-            icon={icon}
             key={key}
-            loading={loading}
-            size={size}
             title={label}
-            side={tooltipPlacement}
-            onClick={(event) => {
-              onActionClick?.({
-                domEvent: event,
-                key: String(key),
-                keyPath: [String(key)],
-              })
-              onClick?.(event)
-            }}
-            {...actionIconProps}
-            {...itemRest}
-            disabled={disabled || loading || itemRest.disabled}
+            aria-label={label}
+            size={size}
+            variant={variant}
+            {...item}
+            disabled={disabled || item.loading || item.disabled}
           />
-        )
-      })}
-    </div>
+        ))}
+      </div>
+    </TooltipGroup>
   )
 }
 
 // Lobe UI src/Upload/Upload.tsx and src/Upload/helpers.ts · MIT © 2023 LobeHub.
 // Keep every selection for per-file error reporting in Uploads, including rejected files.
 export const modelAccept = '.stl,.obj,.3mf'
-export const matchesAccept = (file, accept) => {
-  const patterns = accept
-    ?.split(',')
-    .map((pattern) => pattern.trim().toLowerCase())
-    .filter(Boolean)
-  if (!patterns?.length) return true
-  const fileName = file.name.toLowerCase()
-  const fileType = (file.type || '').toLowerCase()
-  return patterns.some((pattern) => {
-    if (pattern.startsWith('.')) return fileName.endsWith(pattern)
-    if (pattern.endsWith('/*')) return fileType.startsWith(pattern.slice(0, -1))
-    return fileType === pattern
-  })
-}
 export function UploadInput({ inputRef, disabled, onFiles, ...rest }) {
   const handleInputChange = useCallback(
     (event) => {

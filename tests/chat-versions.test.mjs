@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createConversationSync } from '../src/chat/sync.mjs'
 import { createChatHistory } from '../src/chat-history.mjs'
 import { branchFrom, switchVersion, versionOptions, versionState } from '../src/chat/versions.mjs'
 
@@ -71,4 +72,54 @@ test('inactive history is bounded and overflow cannot create ambiguous IDs', () 
       ...pair('q', 'a'),
     ),
   )
+})
+
+test('previews expose exactly the arrow destinations, without switching or replacing earlier turns', () => {
+  const a = branchFrom(versionState(), original, 'old', 2, ...pair('换成白色', '白色'))
+  const b = branchFrom(a.state, a.messages, 'middle', 2, ...pair('换成粉色', '粉色'))
+  const before = structuredClone(b)
+  const last = versionOptions(b.state, b.messages, 2)
+  assert.equal(last.at, 2)
+  assert.deepEqual(
+    last.paths.map((path) => path?.modelId),
+    ['old', 'middle', undefined],
+  )
+  assert.equal(last.paths[1], last.prev)
+  assert.deepEqual(b, before)
+  const state = switchVersion(b.state, b.messages, 'pink', last.paths[0])
+  const first = versionOptions(state, original, 2)
+  assert.equal(first.paths[0], null)
+  assert.equal(first.paths[1], first.next)
+  assert.equal(first.paths[2].messages, b.messages)
+  assert.ok(!first.paths.includes(last.paths[0]))
+  assert.deepEqual(b, before)
+})
+
+test('preview is read-only during sync and applying preserves privacy and the model reference', async () => {
+  const owner = 'c'.repeat(32)
+  const store = createChatHistory(owner, {
+    session: { getItem: () => null, setItem() {} },
+    local: { getItem: () => null },
+  })
+  const prior = [{ ...original[0], model: { id: 'old', name: 'local-only.stl' } }, ...original.slice(1)]
+  const { state, messages } = branchFrom(versionState(), prior, 'old', 0, ...pair('新问题', '新答案'))
+  const id = store.save({ ...state, messages, private: true })
+  const writes = []
+  const sync = createConversationSync(store, owner, async (_, { body }) => {
+    writes.push(body.snapshot)
+    return { id: 'd'.repeat(32), revision: writes.length }
+  })
+  await sync.publish(id)
+  const [preview] = versionOptions(state, messages, 0).paths
+  assert.equal(preview.messages[0].model.name, 'local-only.stl')
+  await sync.changed(id)
+  assert.equal(writes.length, 1)
+  const next = switchVersion(state, messages, null, preview)
+  store.save({ id, ...next, messages: preview.messages, model: { id: preview.modelId } })
+  await sync.changed(id)
+  assert.equal(writes.length, 2)
+  assert.equal(writes[1].private, true)
+  assert.equal(writes[1].modelId, 'old')
+  assert.equal(writes[1].versionOrder, 0)
+  assert.doesNotMatch(JSON.stringify(writes), /local-only/)
 })

@@ -42,7 +42,7 @@
   overscroll-behavior: contain;
   background: var(--chat-main);
 }
-@media (min-width: 769px) {
+@media (min-width: 800px) {
   .prc-main {
     border-start-start-radius: 18px;
     border-end-start-radius: 18px;
@@ -116,7 +116,7 @@
   font-size: 18px;
   text-align: center;
 }
-@media (max-width: 768px) {
+@media (max-width: 799px) {
   .prc-chat,
   .prc-chat[data-collapsed='true'] {
     --chat-pad: 16px;
@@ -242,7 +242,7 @@
   min-height: 44px;
   padding-block: 3px;
 }
-@media (max-width: 768px) {
+@media (max-width: 799px) {
   .prc-chat .prc-note[data-online='true'] {
     font-size: 12.5px;
     line-height: 1.45;
@@ -253,5 +253,96 @@
   }
   .prc-chat[data-empty='false'] .pc2 .pc2-file-primary {
     font-size: 13px;
+  }
+}
+
+/* The draft stays attached until an explicit switch, even while reviewing a sibling path. */
+.prc-chat .prc-revision {
+  gap: 8px;
+  margin: 0 6px 6px;
+  min-width: 0;
+  justify-content: space-between;
+}
+.prc-revision .prc-difference {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1px 14px;
+  position: relative;
+  min-width: 0;
+  text-align: start;
+  color: var(--text);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.55;
+  padding: 5px 24px 5px 6px;
+  margin-left: -6px;
+  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+}
+.prc-revision .prc-difference > span {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.prc-difference span span {
+  color: var(--muted);
+  margin-right: 3px;
+}
+.prc-difference > svg {
+  position: absolute;
+  right: 4px;
+  color: var(--muted);
+}
+.prc-revision .prc-difference:is(:hover, [aria-expanded='true']) {
+  background: var(--soft);
+}
+.prc-difference:focus-visible {
+  outline: 2px solid var(--muted);
+}
+.prc-revision > [data-slot='button'] {
+  border-radius: 12px;
+  font-size: 13px;
+  flex: none;
+}
+.prc-compare-popup[data-slot='popover-popup'] {
+  width: min(400px, calc(100vw - 24px));
+  max-height: var(--available-height);
+  color: var(--text);
+}
+.prc-compare-popup [data-slot='popover-title'] {
+  font-size: 14px;
+  margin: 0 0 12px;
+}
+.prc-compare-popup table {
+  table-layout: fixed;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.prc-compare-popup table :is(th, td) {
+  padding: 8px 4px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  font-size: 13px;
+}
+.prc-compare-popup table :is(th, td):first-child {
+  width: 64px;
+  padding-inline-start: 8px;
+}
+@media (max-width: 768px), (pointer: coarse) {
+  .prc-chat .prc-revision {
+    gap: 4px;
+    margin: 0 0 4px;
+  }
+  .prc-revision .prc-difference {
+    font-size: 12px;
+    padding-block: 2px;
+    padding-right: 16px;
+    min-height: 40px;
+  }
+  .prc-revision > [data-slot='button'] {
+    min-height: 40px;
+    padding-inline: 9px;
   }
 }

@@ -666,11 +666,93 @@
   color: var(--muted);
 }
 
-.ml-start {
+.ml-resume {
   display: flex;
-  justify-content: center;
-  gap: 8px;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-bottom: 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ml-page .ml-onboard {
+  width: min(100%, 594px);
+  padding: clamp(8px, 3vh, 32px) 0;
+  gap: 20px;
+}
+.ml-onboard h2 {
+  font-size: clamp(19px, 2.1vw, 24px);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  margin-bottom: 6px;
+}
+.ml-onboard .ml-drop {
+  --text-sm: 15px;
+  --text-xs: 12px;
+}
+.ml-onboard .ml-drop > div > div:first-child {
+  min-height: clamp(192px, 24svh, 256px);
+  background-color: color-mix(in srgb, var(--soft) 60%, transparent);
+}
+.ml-onboard .ml-usage {
+  margin-top: 0;
+}
+.ml-examples {
+  width: 100%;
+}
+.ml-examples-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.ml-examples-heading h3 {
+  font-size: 14px;
+  font-weight: 550;
+}
+.ml-gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 1.4vw, 16px);
+}
+.ml-gallery .ml-sample {
+  min-width: 0;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  box-shadow: none;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.ml-gallery .ml-sample .ml-sample-image {
+  width: 100%;
+  aspect-ratio: 4/3;
+  object-fit: contain;
+  filter: drop-shadow(2px 5px 4px #0002);
+  transition: transform 220ms ease;
+}
+.ml-gallery .ml-sample .ml-sample-body {
+  padding: 4px 2px 12px;
+  align-items: center;
+}
+.ml-gallery .ml-sample .ml-sample-title {
+  font-size: clamp(12px, 1.2vw, 14px);
+  line-height: 1.5;
+  font-weight: 500;
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .ml-sample:hover .ml-sample-image {
+    transform: translateY(-3px);
+  }
+}
+@media (max-width: 600px) {
+  .ml-page .ml-onboard {
+    gap: 16px;
+    padding: 8px 0;
+  }
+  .ml-examples-heading button {
+    min-height: 40px;
+  }
 }
 .ml-page .ml-intro .ml-actions > button {
   min-height: 38px;

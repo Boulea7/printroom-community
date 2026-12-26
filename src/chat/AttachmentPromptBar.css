@@ -1,61 +1,8 @@
-/*! Lobe UI src/ActionIconGroup/style.ts and src/ActionIcon/style.ts
- * MIT © 2023 LobeHub. Locally scoped, with larger coarse-pointer targets. */
 .pr-attachment-action-icon-group {
-  display: inline-flex;
   flex: none;
-  align-items: center;
-  position: relative;
+  display: inline-flex;
   gap: 2px;
-  border-radius: 10px;
-}
-.pr-attachment-action-icon-group[data-horizontal='false'] {
-  flex-direction: column;
-}
-.pr-attachment-action-icon-group[data-variant='filled'] {
-  background: var(--soft);
-}
-.pr-attachment-action-icon-group[data-variant='outlined'] {
-  border: 1px solid var(--line);
-}
-.pr-attachment-action-icon-group[data-variant='borderless'] {
-  border: none;
-  background: transparent;
-  box-shadow: none;
-}
-button.pr-attachment-action-icon {
-  --icon-block: 28px;
-  color: var(--muted, #777);
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  width: var(--icon-block);
-  height: var(--icon-block);
-  border-radius: 7px;
-}
-button.pr-attachment-action-icon[data-size='middle'] {
-  --icon-block: 36px;
-}
-button.pr-attachment-action-icon[data-size='large'] {
-  --icon-block: 44px;
-}
-button.pr-attachment-action-icon:is(:hover:not(:disabled), [data-active]) {
-  color: var(--text);
-  background: color-mix(in srgb, currentColor 8%, transparent);
-}
-button.pr-attachment-action-icon:active:not(:disabled) {
-  transform: scale(0.95);
-}
-button.pr-attachment-action-icon:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: -2px;
-}
-button.pr-attachment-action-icon:disabled {
-  opacity: 0.45;
-}
-button.pr-attachment-action-icon svg {
-  width: 17px;
-  height: 17px;
-  stroke-width: 1.8;
+  align-items: center;
 }
 .pr-attachment-file-type-icon {
   flex: none;
@@ -66,17 +13,119 @@ button.pr-attachment-action-icon svg {
   letter-spacing: -0.1px;
 }
 @media (pointer: coarse) {
-  button.pr-attachment-action-icon {
-    --icon-block: 36px;
-  }
-  button.pr-attachment-action-icon:after {
-    max-width: 100%;
-    min-width: 100%;
+  .pr-attachment-action-icon-group button {
+    min-height: 36px;
+    min-width: 36px;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  button.pr-attachment-action-icon {
-    transition: none !important;
-    transform: none !important;
+
+/* coss CommandDialog, styled to match the app's RoomShell finder. */
+.pc2-picker {
+  color: var(--text);
+  border-color: var(--line);
+  max-height: min(500px, 76dvh);
+}
+.pc2-picker .pc2-query {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  padding-inline-end: 10px;
+}
+.pc2-query > div {
+  min-width: 0;
+  flex: 1;
+}
+.pc2-query input {
+  min-width: 0;
+  font-size: 16px;
+  padding: 0 32px 0 36px;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+.pc2-picker [data-slot='command-panel'] {
+  min-height: 0;
+  overflow: hidden;
+  border-color: var(--line);
+  border-radius: 0;
+  box-shadow: none;
+}
+.pc2-picker [data-slot='command-item'] {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  min-height: 58px;
+  cursor: pointer;
+  padding: 7px 10px;
+  border-radius: 10px;
+}
+.pc2-picker [data-slot='command-item'] > :is(svg, img) {
+  flex: none;
+}
+.pc2-picker [data-slot='command-item'] > img {
+  width: 48px;
+  height: 40px;
+  object-fit: contain;
+  background: var(--soft);
+  border-radius: 8px;
+}
+.pc2-picker .pc2-model-row {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+  flex: 1;
+  font-size: 14px;
+  font-weight: 500;
+}
+.pc2-model-row > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pc2-picker .pc2-model-row small,
+.pc2-picker .pc2-model-row + span {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.pc2-picker .pc2-model-row + span {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+}
+.pc2-picker [data-slot='command-item'][data-highlighted] .pc2-model-row + span {
+  color: var(--text);
+}
+.pc2-picker [data-slot='command-footer'] {
+  position: relative;
+  gap: 4px;
+  padding: 6px 10px;
+  border-color: var(--line);
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.pc2-picker [data-slot='command-footer'] > span {
+  margin-inline-end: auto;
+  padding-left: 6px;
+}
+.pc2-picker [role='alert'] {
+  color: var(--danger);
+  font-size: 13px;
+  padding: 6px 14px;
+}
+@media (max-width: 400px) {
+  .pc2-picker [data-slot='command-item'] {
+    gap: 7px;
+    padding-inline: 6px;
+  }
+  .pc2-picker [data-slot='command-footer'] button {
+    padding-inline: 6px;
+    min-height: 36px;
   }
 }

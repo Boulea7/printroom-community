@@ -2,6 +2,15 @@
 
 登录前和登录后使用同一个 `GET /api/catalog`。不提供配置时只有 H3C。每个站点同时只有一个接收任务的活动机型，其他机型用于展示。点击展示中的另一台设备不会改变实际队列和打印目标。若需多台机器并行运行，可为每台机器部署独立站点和数据目录。
 
+## 查看设备外观
+
+登录页可切换已公开的机型。工作台始终展示当前接单机型。站点默认只列 H3C，增加其他机型请按下文配置。16 个内置型号均提供本站绘制的外观示意、静态图和旋转模型。自定义设备使用通用静态图。屏幕、头位、背板、供料系统和配色都经过简化，不能用来确认实机的配件、接口、尺寸或上盘情况。
+
+- 横向拖动或点旋转按钮查看侧面。焦点在旋转按钮上时，可按左右方向键转动，按 Home 键恢复初始角度。也可以双击机身复位。
+- 全屏时点放大、缩小或按 `+`、`-`，可放大到 250%。放大后点手掌切换平移和旋转，点百分比或按 `0` 同时恢复缩放与视角。按 Esc 退出。
+- 首屏只取当前示意图。首次旋转时按需加载三维资源。登录后，H3C 上报可用颜色时也会加载模型，灰色代表未识别的料位。仅展示的机型不读取上盘数据。
+- 网络中断、资源超时或 WebGL 不可用时仍可放大已有静态图。恢复后点 `2D` 重试，无需刷新登录表单。减少动态效果设置会关闭旋转按钮动画和图像淡入，仍可手动操作。
+
 ## 首次配置
 
 选择一个公开配置文件，例如在服务外创建 `catalog.json`，将 `PRINTROOM_CATALOG_FILE` 设为其绝对路径。运行 Studio 交接工具时也应指定同一份配置。只用内置机型时可以直接填 ID。
@@ -48,3 +57,19 @@
 | x1 / x1c / x1e | [X1 和 X1 Carbon](https://cdn1.bambulab.com/documentation/Quick%20Start%20Guide%20for%20X1%20Combo%26X1-Carbon%20Combo-v1.pdf#page=17) · [X1E](https://cdn1.bambulab.com/x1e/spec/X1E%20Spec%28EN%29.pdf) | 256 × 256 × 256 | 核对切料避让和可用高度 |
 
 双头并集是两个喷嘴各自能触及区域的总和。若同一件模型需要两种喷嘴覆盖相同位置，请先核对交集范围。本站通用表单按表内单头尺寸初筛，不能代替双头切片验证。
+
+
+## 重建设备插图
+
+日常构建直接使用随包的 WebP 与 GLB。H3C 单独由 [h3c-studio.py](../scripts/h3c-studio.py) 生成。其他 15 个型号复用同一组材质和几何函数，以 [printer-gallery.py](../scripts/printer-gallery.py) 生成。GLB 保留原图相机、合并相同材质，通过 [gltfpack](https://meshoptimizer.org/gltf/) 进行 16 位位置量化。Three.js 直接解析，无需下载额外解码器。每份新增模型限制在 512 KiB 内。
+
+修改插图后，使用 Blender 5.3.1 和 gltfpack 1.3.0 重新生成并检查。后两条 Blender 命令可在末尾指定型号，如 `p3c h2d-pro`。不指定则重建该组所有文件。运行前请确认输出目录没有未保存的修改。
+
+```sh
+blender -b --factory-startup -t 3 --python-exit-code 1 -P scripts/h3c-studio.py
+blender -b --factory-startup -t 3 --python-exit-code 1 -P scripts/printer-gallery.py --
+npm exec --yes --ignore-scripts --package=gltfpack@1.3.0 -- blender -b --factory-startup -t 3 --python-exit-code 1 -P scripts/printer-gallery.py -- --glb
+node --test tests/catalog.test.mjs
+```
+
+在宽屏和窄屏上分别检查静态图、旋转、复位和全屏放大，确认各个视角都能看清设备。公开导出前需单独复核变更文件和版权，并同步已确认的资源摘要。

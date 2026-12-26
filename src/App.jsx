@@ -15,6 +15,7 @@ import { useMediaQuery } from './upstream/coss/hooks/use-media-query'
 import { ToastProvider, toastManager } from './upstream/coss/ui/toast'
 import { Spinner } from './upstream/affect/spinner'
 import { defaultCatalog } from './catalog.mjs'
+import { workspaceTransition } from './chat/draft.mjs'
 import { clearChatSession } from './chat-history.mjs'
 import { api as request } from './api.mjs'
 
@@ -27,26 +28,37 @@ const pages = {
   models: [lazy(() => import('./ui/ModelLibrary')), '模型库'],
   queue: [lazy(() => import('./Queue')), '打印队列'],
   materials: [lazy(() => import('./Materials')), '耗材库'],
+  shared: [lazy(() => import('./chat/SharedConversation')), '对话分享'],
   chat: [lazy(() => import('./Chat')), '对话'],
   guide: [lazy(() => import('./Guide')), '使用指南'],
-  submit: [lazy(() => import('./Submit')), '新建任务'],
+  submit: [lazy(() => import('./Submit')), '提交打印'],
   metrics: [lazy(() => import('./Metrics')), '打印统计'],
   settings: [lazy(() => import('./Settings')), '设置'],
 }
-const path = () => (Object.hasOwn(pages, location.hash.slice(1)) ? location.hash.slice(1) : 'home')
+function path() {
+  const route = location.hash.slice(1)
+  if (route.startsWith('shared?key=')) return 'shared'
+  if (route.startsWith('workshop?')) return 'workshop'
+  return Object.hasOwn(pages, route) ? route : 'home'
+}
 function subscribeRoute(update) {
   window.addEventListener('hashchange', update)
   return () => window.removeEventListener('hashchange', update)
 }
 
-// Google returns to / without the original fragment. Save only a local page ID,
+// Google returns to / without the original fragment. Save a page or published catalog ID,
 // never prompts, files, form fields, search strings or arbitrary return URLs.
 const targetKey = 'printroom:google-target'
 async function authRequest(url, options) {
   const response = await request(url, options)
   if (url === '/api/google/start' && new URL(response.url).origin === 'https://accounts.google.com') {
     try {
-      sessionStorage.setItem(targetKey, JSON.stringify({ page: path(), until: Date.now() + 600000 }))
+      const saved = { page: path(), until: Date.now() + 600000 }
+      if (saved.page === 'workshop') {
+        const { publishedSelection } = await import('./workshop/search.mjs')
+        saved.selection = await publishedSelection(location.hash)
+      }
+      sessionStorage.setItem(targetKey, JSON.stringify(saved))
     } catch {
       /* A disabled session store still permits normal sign-in. */
     }
@@ -61,10 +73,16 @@ function restoreTarget(user) {
     sessionStorage.removeItem(targetKey)
     const failed = new URLSearchParams(location.search).has('googleError')
     if (location.hash || (!user && !failed)) return
-    const { page, until } = JSON.parse(raw)
+    const { page, until, selection } = JSON.parse(raw)
     if (typeof page !== 'string' || !Object.hasOwn(pages, page) || !(until > Date.now())) return
     if (page !== 'home') {
-      history.replaceState(history.state, '', location.pathname + location.search + '#' + page)
+      const suffix =
+        page === 'workshop' &&
+        typeof selection === 'string' &&
+        /^(?:id=[A-Za-z0-9_-]{1,96}|source=(?:local|makerworld|open))$/.test(selection)
+          ? '?' + selection
+          : ''
+      history.replaceState(history.state, '', location.pathname + location.search + '#' + page + suffix)
     }
     return Boolean(user) && !failed
   } catch {
@@ -145,8 +163,32 @@ class Boundary extends Component {
   }
 }
 function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTheme }) {
-  const page = useSyncExternalStore(subscribeRoute, path)
-  const [initial, setInitial] = useState({})
+  // Keep the chat mounted until an external Back/Forward transition has been resolved.
+  const [route, setRoute] = useState(() => ({ page: path(), initial: {} }))
+  const { page, initial } = route
+  const exitGuard = useRef(null)
+  const setInitial = useCallback((value) => {
+    setRoute((prev) => ({
+      ...prev,
+      chatEntry: undefined,
+      initial: typeof value === 'function' ? value(prev.initial) : value,
+    }))
+  }, [])
+  useLayoutEffect(
+    () =>
+      subscribeRoute(() => {
+        const target = path()
+        if (target === page) return exitGuard.current?.(null)
+        const commit = () => {
+          if (path() === target) setRoute((prev) => workspaceTransition(prev, target))
+        }
+        if (!exitGuard.current) return commit()
+        exitGuard.current(commit, () => {
+          if (path() !== page) history.pushState(null, '', '#' + page)
+        })
+      }),
+    [page],
+  )
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [user, setUser] = useState(session)
@@ -157,7 +199,11 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
   const scope =
     page === 'queue' ? 'queue' : ['chat', 'submit', 'models', 'workshop'].includes(page) ? 'models' : 'active'
   const navigate = useCallback((id) => {
-    if (Object.hasOwn(pages, id)) location.hash = id
+    const target = typeof id === 'string' && id.startsWith('workshop?') ? 'workshop' : id
+    if (typeof target !== 'string' || !Object.hasOwn(pages, target)) return
+    // In-app exits have already passed the conversation's discard dialog.
+    location.hash = id
+    setRoute((prev) => workspaceTransition(prev, target))
   }, [])
   const notify = useCallback(
     (message, type = 'success') => {
@@ -255,8 +301,11 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
     [api, session, replaceSession, ctrl, scope, catalog],
   )
   useEffect(() => {
-    if (visible()) refresh({ poll: true }).catch(() => {})
-  }, [refresh])
+    // Re-entering the model workspace may follow an upload on the dashboard.
+    // The periodic poll below can still reuse a recent list.
+    if (visible()) refresh({ poll: scope !== 'models' }).catch(() => {})
+    else if (scope === 'models') modelCache.current.syncedAt = 0
+  }, [refresh, scope])
   const busyPrinter = data?.printer.connected || data?.jobs.some((j) => j.position != null)
   const pollDelay = !data || error ? 30000 : busyPrinter ? 12000 : 45000
   useEffect(() => {
@@ -295,7 +344,9 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
     navigate,
     refresh,
     onLogout,
-    initial,
+    initial: page === 'chat' ? route.chatEntry : initial,
+    exitGuard,
+    openSettings,
     setInitial,
     theme,
     toggleTheme,
@@ -338,7 +389,7 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
     <main>{content}</main>
   ) : (
     <RoomShell
-      {...{ page, user, theme, toggleTheme, openSettings, onLogout, notify, navigate }}
+      {...{ page, user, theme, toggleTheme, openSettings, onLogout, notify, navigate, data, api, setInitial }}
       unread={data?.notifications.filter((n) => !n.read).length || 0}
     >
       {content}
@@ -486,7 +537,10 @@ const installGlobalFocusRing = (doc = document) => {
     !win ||
     !doc.body ||
     !win.CSS?.supports('top', 'anchor(top)') ||
-    !win.CSS.supports('position-visibility', 'anchors-visible') ||
+    !(
+      win.CSS.supports('position-visibility', 'anchor-visible') ||
+      win.CSS.supports('position-visibility', 'anchors-visible')
+    ) ||
     !('showPopover' in doc.createElement('div'))
   )
     return () => {}

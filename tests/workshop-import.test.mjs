@@ -8,6 +8,7 @@ import Fastify from 'fastify'
 import multipart from '@fastify/multipart'
 import { zipSync } from 'fflate'
 import models from '../server/models.mjs'
+import workshop from '../server/workshop.mjs'
 import { readGeometry } from '../src/preview-scene.mjs'
 import { localModels } from '../src/workshop/catalog.mjs'
 import { importWorkshop, validateFile, workshopBytes } from '../src/workshop/import.mjs'
@@ -55,15 +56,23 @@ test('工坊与个人模型库共用真实上传和去重，聊天草稿与设�
   app.addHook('preHandler', async (req) => {
     req.user = { id: 1, role: 'member' }
   })
-  await models(app, { db, dataDir })
+  const ctx = { db, dataDir }
+  await models(app, ctx)
+  await workshop(app, ctx)
   const getList = async () => (await app.inject({ url: '/api/models' })).json().models
   const calls = []
   const flow = {
     item: localModels[0],
     initial: { private: true, settings: { scale: 500 }, draft: { title: '旧标题' } },
     api: async (url, request) => {
-      assert.equal(url, '/api/models')
       assert.equal(request.method, 'POST')
+      if (url === '/api/workshop/import') {
+        assert.deepEqual(request.body, { id: flow.item.id })
+        const result = await app.inject({ method: 'POST', url, payload: request.body })
+        assert.equal(result.statusCode, 200, result.body)
+        return result.json()
+      }
+      assert.equal(url, '/api/models')
       const data = new Response(request.body)
       const result = await app.inject({
         method: 'POST',
@@ -78,15 +87,28 @@ test('工坊与个人模型库共用真实上传和去重，聊天草稿与设�
     setInitial: (value) => calls.push(value),
     navigate: (where) => calls.push(where),
   }
-  staticAssets(t)
+  const fetchAsset = staticAssets(t)
   const first = await importWorkshop({ ...flow, destination: 'chat' })
+  assert.equal(fetchAsset.mock.callCount(), 0)
   assert.equal(first.triangles, flow.item.triangles)
+  assert.deepEqual((await getList())[0].source, { kind: 'local', id: flow.item.id })
+  assert.ok(!('source' in first))
   assert.equal(calls[0], 1)
   assert.equal(calls[1].model.id, first.id)
   assert.ok(calls[1].chatDraft.text)
   assert.equal(calls[2], 'chat')
   const copy = new File([await workshopBytes(flow.item)], 'another.stl')
-  const second = await importWorkshop({ ...flow, file: copy, destination: 'submit' })
+  let result
+  const second = await importWorkshop({
+    ...flow,
+    file: copy,
+    destination: 'submit',
+    notify: (s) => (result = s),
+  })
+  assert.ok(result.includes('#' + first.id.slice(0, 8)))
+  assert.ok(result.includes(first.name))
+  assert.ok(result.includes(first.dimensions.map((v) => Number(v.toFixed(1))).join(' × ') + ' mm'))
+  assert.ok(!result.includes('another.stl'))
   assert.equal(first.id, second.id)
   assert.deepEqual(calls.slice(3), [1, { model: first, private: true }, 'submit'])
   const sliced = new File([zipSync({ 'Metadata/plate_1.gcode': new Uint8Array(10) })], 'job.3mf')
@@ -143,5 +165,38 @@ test('由空白任务打开工坊时保留显式设置、私密状态和取件�
       settings,
       ...(title.trim() && { draft: { title, delivery: 'shipping' } }),
     })
+  }
+})
+
+test('从已有私人任务经工坊换模型保留材料和配送，不复用旧的比例、备注、数量与时长', async () => {
+  for (const destination of ['submit', 'chat']) {
+    let next
+    await importWorkshop({
+      initial: {
+        model: { id: 'old' },
+        draft: { private: true, delivery: 'shipping', durationMin: 67, notes: 'old notes' },
+        settings: { materialIds: ['red'], scale: 500, copies: 20 },
+      },
+      destination,
+      file: new File(['x'], 'stand.obj'),
+      api: async (path, { body }) => {
+        assert.deepEqual([...body.keys()], ['file'])
+        return { model: { id: 'new' } }
+      },
+      setInitial(value) {
+        next = value
+      },
+      navigate(page) {
+        assert.equal(page, destination)
+      },
+      refresh: async () => {},
+    })
+    assert.deepEqual(next.settings, { materialIds: ['red'] })
+    assert.equal(next.private, true)
+    assert.equal(next.delivery, 'shipping')
+    assert.equal(next.model.id, 'new')
+    assert.equal(next.draft?.notes, undefined)
+    assert.equal(next.draft?.durationMin, undefined)
+    if (destination === 'chat') assert.equal(next.draft.private, true)
   }
 })

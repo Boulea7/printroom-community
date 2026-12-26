@@ -1,10 +1,14 @@
 """Build original, approximate family portraits. These are not hardware or slot specifications.
 blender -b --factory-startup -t 3 -P scripts/printer-gallery.py [-- p2s a1-mini]
-The other script contains shared primitive builders and material definitions.
+For the interactive models install gltfpack 1.3.0 on PATH and append -- --glb [p2s a1-mini].
+Share geometry and material definitions with the H3C illustration.
 """
 from pathlib import Path
 import runpy
 import sys
+import shutil
+import subprocess
+import tempfile
 import bpy
 
 lib=runpy.run_path(str(Path(__file__).with_name('h3c-studio.py')))
@@ -105,6 +109,32 @@ def bed(z,wide=310):
     box(black,0,-wide/2-19,z+2,57,14,2)
     box(blue,0,-wide/2-21,z-9,wide-10,2,2)
 
+def rear_panel(w,d,h):
+    # Illustrative cabinet detailing for views absent from the front portrait.
+    # No labels, port assignments, access codes or machine identifiers.
+    panel_y=d-1
+    for side in (-1,1):
+        for z in (74,h-78):
+            rod(black,(side*(w-56),d-5,z),(side*(w-56),d,z),5,12)
+            rod(grey,(side*(w-56),d,z),(side*(w-56),d+1,z),3,6)
+    x,z=w-101,h-147
+    box(panel,x,panel_y,z,110,8,110,5)
+    rod(black,(x,d+3,z),(x,d+6,z),46,32)
+    rod(grey,(x,d+6,z),(x,d+8,z),13,16)
+    for level in range(-6,7):
+        y=level*7
+        box(panel,x,d+9,z+y,2*math.sqrt(47**2-y**2),4,2)
+    for i in range(18):
+        box(black,-w+62+i*6,panel_y,94,3,7,55)
+    box(shell,w-98,panel_y,78,82,9,34,2)
+    box(black,w-110,d+3,78,37,4,25,1)
+    box(grey,w-76,d+4,78,16,4,22)
+    box(shell,-w+98,panel_y,h-97,86,9,48,4)
+    for index in range(4):
+        box(grey,-w+68+index*19,d+5,h-97,13,5,22,1)
+    for i in range(2):
+        wire(rubber,[(-w+80+i*18,d,h-118),(-w+80+i*18,d+17,h-156),(-w+107+i*20,d+19,h-194),(-w+172+i*11,d-3,h-206)],3.4)
+
 def open_printer(mini,large=False):
     # Cantilever mini, full-width gantry for the larger A1.
     floor=314 if mini else (513 if large else 413)
@@ -151,6 +181,19 @@ def open_printer(mini,large=False):
     screen(L-53,-176,66,.59 if mini else (1.15 if large else .87))
     label(dark,'A1 mini' if mini else ('A2L' if large else 'A1'),-89,-184.6,39,13)
     illumination(H+57,584 if mini else (785 if large else 690),.36)
+    if interactive:
+        for k in range(15):
+            box(panel,-125+k*5,184,40,2,2,18)
+        box(black,74,184,40,51,4,24,1)
+        box(panel,64,187,40,22,3,14,1)
+        box(grey,90,187,40,10,3,14)
+        for x in ([L] if mini else [-L,L]):
+            for z in [C-22,C+22]:
+                rod(panel,(x,44,z),(x,101,z),4,8)
+        for x in (-40,40):
+            for y in (-45,45):
+                box(steel,x,y,90,24,16,16,2)
+
 
 def enclosure(model):
     h2=model.startswith('h2')
@@ -165,6 +208,7 @@ def enclosure(model):
     W=244 if h2 else 203
     H=560 if h2 else 490
     D=253 if h2 else 210
+    if interactive:rear_panel(W,D,H)
     box(black,0,0,10,W*2-8,D*2-9,18,6)
     box(alloy,0,0,28,W*2,D*2,25,5)
     box(dark,0,0,49,W*2-25,D*2-15,19,5)
@@ -277,11 +321,12 @@ def ams(h,tall):
         y=-d+113
         x=(i-1.5)*82
         z=base+111
-        material=mat('Filament',c)
+        material=filaments[i] if interactive else mat('Filament',c)
         rod(material,(x-36,y,z),(x+36,y,z),94,64)
-        for k in range(18):
-            px=x-33+k*4
-            rod(material,(px,y,z),(px+1,y,z),94.6,48)
+        if not interactive:
+            for k in range(18):
+                px=x-33+k*4
+                rod(material,(px,y,z),(px+1,y,z),94.6,48)
         for a in [-1,1]:
             rod(ivory,(x+a*35,y,z),(x+a*39,y,z),100,64,1)
             rod(grey,(x+a*38,y,z),(x+a*40,y,z),29,25)
@@ -298,11 +343,58 @@ def ams(h,tall):
     if tall:box(panel,0,100,base+132,341,121,160,17)
 
 models=['a1-mini','a1','p3c','p2s','p1s','p1p','x1','x1e','x1c','h2d','h2d-pro','h2s','h2c','generic','a2l','x2d']
-for model in (sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else models):
+args=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
+interactive='--glb' in args
+selected=[m for m in args if m!='--glb']
+if interactive:
+    packer=shutil.which('gltfpack')
+    if not packer:raise RuntimeError('gltfpack required for --glb (see docs/catalog.md)')
+    models.remove('generic')
+    filaments=[mat('Filament'+str(i+1),c) for i,c in enumerate(['dadbd6','3867bc','79a788','f26b33'])]
+
+def interactive_model(model):
+    # Bake transforms (including the tilted LCD) before batching by material.
+    # Keep the illustrated camera for the initial pose. No lights, paths, texture dependencies
+    # or annotation extras. Quantized attributes are read directly by Three.
+    bpy.ops.object.select_all(action='DESELECT')
+    for ob in scene.objects:
+        if ob.type not in ('MESH','CURVE','FONT'):continue
+        for mod in ob.modifiers:
+            if mod.type=='BEVEL':mod.segments=2 if mod.width>=3 else 1
+        if ob.type=='CURVE':ob.data.resolution_u=6
+        if ob.type=='FONT':ob.data.resolution_u=3
+        ob.select_set(True)
+    bpy.context.view_layer.objects.active=next(o for o in scene.objects if o.select_get())
+    bpy.ops.object.convert(target='MESH')
+    bpy.ops.object.parent_clear(type='CLEAR_KEEP_TRANSFORM')
+    bpy.ops.object.transform_apply(location=True,rotation=True,scale=True)
+    groups={}
+    for ob in scene.objects:
+        if ob.type=='MESH':
+            groups.setdefault(ob.data.materials[0].name,[]).append(ob)
+    for name,parts in groups.items():
+        bpy.ops.object.select_all(action='DESELECT')
+        for ob in parts:ob.select_set(True)
+        bpy.context.view_layer.objects.active=parts[0]
+        if len(parts)>1:bpy.ops.object.join()
+        parts[0].name='Group_'+name
+        parts[0].data.name='Part_'+name
+    with tempfile.TemporaryDirectory() as work:
+        raw=Path(work)/'raw.glb'
+        done=Path(work)/(model+'.glb')
+        bpy.ops.export_scene.gltf(filepath=str(raw),export_format='GLB',export_texcoords=False,export_yup=True,export_cameras=True)
+        subprocess.run([packer,'-i',str(raw),'-o',str(done),'-vp','16','-km'],check=True)
+        if done.stat().st_size>512*1024:raise ValueError(f'{model}: interactive portrait exceeds budget')
+        shutil.copyfile(done,dest/done.name)
+
+for model in (selected or models):
     if model not in models:raise ValueError(model)
     bpy.ops.object.select_all(action='SELECT')
     bpy.ops.object.delete(use_global=False)
     if model.startswith('a'):open_printer(model=='a1-mini',model=='a2l')
     else:enclosure(model)
-    scene.render.filepath=str(dest/(model+'.webp'))
-    bpy.ops.render.render(write_still=True)
+    if interactive:
+        interactive_model(model)
+    else:
+        scene.render.filepath=str(dest/(model+'.webp'))
+        bpy.ops.render.render(write_still=True)

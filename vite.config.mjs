@@ -21,6 +21,7 @@ const componentLicenses = {
       shadcn: 'upstream/login/LICENSE.shadcn',
       primer: 'upstream/login/LICENSE.primer',
       lobe: 'upstream/lobe/LICENSE',
+      'lobe-editor': 'chat/Composer.Editor.LICENSE',
     }
     for (const [name, path] of Object.entries(licenses)) {
       const source = readFileSync(new URL(`./src/${path}`, import.meta.url))
@@ -169,9 +170,12 @@ export default defineConfig({
       output: {
         // Keep the chat runtime lazy, without pulling shared React into it.
         onlyExplicitManualChunks: true,
+        // Merge tiny shared primitives, keeping the login path free of chat and Three.js.
+        experimentalMinChunkSize: 3600,
         manualChunks(id) {
           if (id.includes('/node_modules/@assistant-ui/')) return 'chat-runtime'
-          if (id.includes('/node_modules/react/')) return 'react'
+          if (id.includes('commonjsHelpers') || /\/node_modules\/(?:react|react-dom|scheduler)\//.test(id))
+            return 'react'
           // Group small icon chunks instead of issuing a request per shared glyph.
           if (id.includes('/node_modules/lucide-react/')) return 'icons'
           // Keep renderer code shared between the printer and model viewer.

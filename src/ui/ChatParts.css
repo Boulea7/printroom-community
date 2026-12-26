@@ -651,11 +651,13 @@
   grid-template:
     'header' 52px
     'messages' minmax(0, 1fr)
+    'composer' auto
     / minmax(0, 1fr);
 }
 .bcp-topic .bcp-topic-header {
   position: static;
   grid-area: header;
+  padding-inline: 14px;
   z-index: auto;
   width: 100%;
   min-width: 0;
@@ -740,4 +742,52 @@
 }
 .bcp-topic-text + .bcp-topic-file {
   margin-top: 8px;
+}
+
+.bcp-topic-compose {
+  grid-area: composer;
+  padding: 8px 14px 12px;
+  min-width: 0;
+}
+.bcp-topic-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 10px;
+  gap: 6px;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+}
+.bcp-topic-box:focus-within {
+  border-color: var(--muted);
+}
+.bcp-topic-box textarea {
+  min-height: 42px;
+  outline: none;
+  border: 0;
+  box-shadow: none;
+  max-height: min(150px, 18vh);
+  background: transparent;
+  resize: none;
+  padding: 2px 4px;
+  font: inherit;
+  font-size: 14px;
+}
+.bcp-topic-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.bcp-topic-actions > div > bdi {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bcp-topic-compose p {
+  text-align: center;
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
 }

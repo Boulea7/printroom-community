@@ -1,6 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { createDraftBuffer, conversationInput, submissionDraft, resultingModel } from '../src/chat/draft.mjs'
+import {
+  createDraftBuffer,
+  conversationInput,
+  submissionDraft,
+  resultingModel,
+  workspaceTransition,
+  previewTarget,
+  restoredChoice,
+  resolvedChoice,
+} from '../src/chat/draft.mjs'
 
 const a = { id: 'a' },
   b = { id: 'b' }
@@ -152,4 +161,119 @@ test('restored null references keep unbound conversation history scoped to its o
   })
   assert.deepEqual(input('codex').history, [{ role: 'user', content: 'remote only' }])
   assert.deepEqual(input('local', a), { history: [], settings: {} })
+})
+
+test('returning to chat from a blank or configured submission never starts a new conversation', () => {
+  for (const initial of [{ draft: {}, model: null }, context, { ...context, fromSubmit: true }]) {
+    const chat = workspaceTransition({ page: 'submit', initial }, 'chat')
+    assert.deepEqual(chat.chatEntry, {})
+    assert.equal(chat.initial.draft, initial.draft)
+    assert.equal(chat.initial.model, initial.model)
+    assert.equal(chat.initial.fromSubmit, undefined)
+    assert.equal(workspaceTransition(chat, 'chat'), chat)
+  }
+})
+
+test('a model question carries its private context once, retaining the submission on return', () => {
+  for (const page of ['submit', 'queue', 'models', 'workshop']) {
+    const initial = { ...context, chatDraft: { text: 'check', provider: 'default' } }
+    const chat = workspaceTransition({ page, initial }, 'chat')
+    assert.equal(chat.chatEntry.model, a)
+    assert.equal(chat.chatEntry.private, true)
+    assert.equal(chat.chatEntry.chatDraft.provider, 'local')
+    assert.equal(chat.chatEntry.chatDraft.text, 'check')
+    const back = workspaceTransition(chat, 'submit')
+    assert.deepEqual(back.initial, context)
+    assert.equal(back.chatEntry, undefined)
+    assert.deepEqual(workspaceTransition(back, 'chat').chatEntry, {})
+  }
+})
+
+test('fresh home, guide and palette questions never attach a background model or import its scale', () => {
+  for (const page of ['guide', 'home', 'materials']) {
+    const chatDraft = { text: 'which?', fresh: page === 'home', provider: 'default' }
+    if (page === 'materials') chatDraft.materialIds = ['in']
+    const initial = { ...context, chatDraft, fromSubmit: true, message: 'older prompt' }
+    const chat = workspaceTransition({ page, initial }, 'chat')
+    assert.deepEqual(chat.initial, context)
+    assert.equal(chat.chatEntry.model, undefined)
+    assert.equal(chat.chatEntry.fromSubmit, undefined)
+    assert.equal(chat.chatEntry.chatDraft.text, 'which?')
+    assert.equal(chat.chatEntry.chatDraft.provider, 'default')
+    assert.deepEqual(chat.chatEntry.settings, page === 'materials' ? { materialIds: ['in'] } : undefined)
+  }
+})
+
+test('leaving without opening chat discards the one-shot request and its local file', () => {
+  const chatDraft = { file: new File(['demo'], 'demo.stl'), provider: 'default' }
+  const state = { page: 'home', initial: { ...context, chatDraft } }
+  assert.equal(workspaceTransition(state, 'chat').chatEntry.chatDraft.provider, 'local')
+  const skipped = workspaceTransition(state, 'queue')
+  assert.deepEqual(skipped.initial, context)
+  assert.deepEqual(workspaceTransition(skipped, 'chat').chatEntry, {})
+})
+
+test('parked text in a named thread still requires a discard warning', () => {
+  const drafts = createDraftBuffer()
+  drafts.park('one', { model: a, text: ' ' })
+  drafts.park('two', { text: 'keep me' })
+  assert.equal(drafts.hasUnsent(), true)
+  drafts.take('two')
+  assert.equal(drafts.hasUnsent(), false)
+  drafts.park(null, { text: 'temporary' }, true)
+  assert.equal(drafts.hasUnsent(), false)
+})
+
+test('a preview identifies the actual viewed result and honors dock selection and missing geometry', () => {
+  const messages = [
+    { key: 0, role: 'user', model: a },
+    { key: 1, role: 'assistant', model: b, sourceModel: a },
+    { key: 2, role: 'assistant', modelId: 'deleted', missingModel: true, sourceModel: a },
+    { key: 3, role: 'assistant', sourceModel: a },
+  ]
+  assert.equal(previewTarget(messages, 1), b)
+  assert.equal(previewTarget(messages, 1, { id: 'a' }), a)
+  assert.equal(previewTarget(messages, 2), null)
+  assert.equal(previewTarget(messages, 3), a)
+  assert.equal(previewTarget(messages, null), null)
+  assert.equal(previewTarget(messages, 1, { topicId: 'other' }), null)
+  assert.equal(previewTarget(messages, 3, { id: 'missing' }), null)
+})
+
+test('an old Codex selection is bound to its original connection until explicitly changed', () => {
+  for (const codexMode of ['cli', 'api']) {
+    const saved = restoredChoice({ provider: 'codex', codexMode, text: 'unsent' })
+    assert.equal(resolvedChoice(saved, codexMode), 'codex')
+    assert.equal(resolvedChoice(saved, codexMode === 'api' ? 'cli' : 'api'), '')
+    assert.equal(resolvedChoice(saved, undefined), '')
+    assert.equal(resolvedChoice(restoredChoice({ provider: 'codex' }), codexMode), '')
+    assert.equal(resolvedChoice('codex', codexMode), 'codex')
+    assert.equal(resolvedChoice('local', codexMode), 'local')
+  }
+})
+
+test('adjusting a model retains shipping and privacy without copying notes or timings', () => {
+  const result = submissionDraft({
+    context: { ...context, draft: { ...context.draft, delivery: 'shipping', notes: 'private note' } },
+    entry: { model: b, sourceModel: a },
+  })
+  assert.deepEqual(result.draft, { private: true, delivery: 'shipping' })
+})
+
+test('a model handoff leaves its source citation and unrelated panel state in the workspace', () => {
+  const initial = {
+    model: { ...a, source: { url: 'https://example.org/design' } },
+    metricJobId: 'unrelated',
+    chatDraft: { text: 'check' },
+  }
+  const { chatEntry, initial: retained } = workspaceTransition({ page: 'workshop', initial }, 'chat')
+  assert.deepEqual(chatEntry.model, a)
+  assert.equal(chatEntry.metricJobId, undefined)
+  assert.equal(retained.model.source.url, 'https://example.org/design')
+  const withFile = workspaceTransition(
+    { page: 'submit', initial: { ...context, chatDraft: { file: new File(['demo'], 'demo.stl') } } },
+    'chat',
+  )
+  assert.equal(withFile.chatEntry.model, undefined)
+  assert.equal(withFile.chatEntry.settings, undefined)
 })

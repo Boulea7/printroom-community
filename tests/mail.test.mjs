@@ -208,3 +208,73 @@ test('A failed in-flight delivery cannot resurrect an obsolete hold after releas
     ['Printroom · 任务已暂缓', 'Printroom · 任务已恢复排队'],
   )
 })
+
+test('Turning delivery off cancels waiting mail, even if it is turned on again before the next drain', async (t) => {
+  const { ctx, request, db, verify, received, control, tick } = await setup(t)
+  await verify()
+  ctx.notify(1, 'queued', { jobId: 'part-one' })
+  control.reject = true
+  await ctx.flushMail()
+  control.reject = false
+  ctx.notify(1, 'ready', { jobId: 'part-two' })
+  db.exec('UPDATE users SET notify=0 WHERE id=1; UPDATE users SET notify=1 WHERE id=1')
+  ctx.notify(1, 'printing', { jobId: 'part-new' })
+  tick(61000)
+  await ctx.flushMail()
+  assert.deepEqual(
+    received.map((m) => m.subject),
+    ['Printroom · 任务已排队', 'Printroom · 打印已开始'],
+  )
+  assert.equal((await request()).json().notifications.length, 3)
+  assert.deepEqual(
+    db
+      .prepare('SELECT status FROM mail_outbox ORDER BY id')
+      .all()
+      .map((r) => r.status),
+    ['skipped', 'skipped', 'sent'],
+  )
+})
+
+test('Changing the address or disabling an account cancels its pending messages and leaves others alone', async (t) => {
+  const { ctx, db, request, verify, received } = await setup(t)
+  await verify()
+  assert.equal((await request('/verify/request', {}, 2)).statusCode, 200)
+  const code = received.pop().text.match(/\d{6}/)[0]
+  assert.equal((await request('/verify', { code }, 2)).statusCode, 200)
+  ctx.notify(1, 'queued', { jobId: 'first' })
+  ctx.notify(2, 'printing', { jobId: 'second' })
+  db.exec('UPDATE users SET disabled=1 WHERE id=1; UPDATE users SET disabled=0 WHERE id=1')
+  ctx.notify(1, 'printing', { jobId: 'third' })
+  db.exec("UPDATE users SET email='new@example.test' WHERE id=1")
+  assert.deepEqual(
+    db
+      .prepare("SELECT id FROM mail_outbox WHERE status='pending'")
+      .all()
+      .map((r) => r.id),
+    [2],
+  )
+  await ctx.flushMail()
+  assert.deepEqual(
+    received.map((m) => m.to),
+    ['b@example.test'],
+  )
+  assert.equal((await request()).json().notifications.length, 2)
+  assert.equal((await request()).json().emailVerified, false)
+})
+
+test('Hourly limit and stale mail expiry do not drop in-app notifications', async (t) => {
+  const { ctx, db, request, verify, received, tick } = await setup(t)
+  await verify()
+  for (let i = 0; i < 31; i++) ctx.notify(1, 'queued', { jobId: 'part-' + i })
+  assert.equal(db.prepare('SELECT count(*) AS n FROM mail_outbox').get().n, 30)
+  tick(86400000)
+  ctx.notify(1, 'printing', { jobId: 'another' })
+  await ctx.flushMail()
+  await ctx.flushMail()
+  assert.equal(db.prepare("SELECT count(*) AS n FROM mail_outbox WHERE status='skipped'").get().n, 30)
+  assert.deepEqual(
+    received.map((m) => m.subject),
+    ['Printroom · 打印已开始'],
+  )
+  assert.equal((await request()).json().notifications.length, 32)
+})

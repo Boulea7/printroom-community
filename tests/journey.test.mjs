@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
+import { hasBlender } from './blender-available.mjs'
 import { randomUUID } from 'node:crypto'
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -201,10 +202,8 @@ test('real HTTP: two members, CLI, Studio ticket, bed clearance, delivery and re
   await alice('notifications/read', {})
   assert.ok((await run('notifications')).notifications.every((m) => m.read))
   assert.equal((await run('chat', '现在有什么材料', '--provider', 'local')).provider, 'local')
-  const binary = process.env.PRINTROOM_BLENDER || 'blender'
   await t.test('local assistant creates a downloadable Blender draft without enqueuing it', async (t) => {
-    if (spawnSync(binary, ['-b', '--version'], { timeout: 10000 }).status !== 0)
-      return t.skip('Blender not installed')
+    if (!hasBlender) return t.skip('Blender not installed')
     const draft = await run('chat', '做一个 40×18×2 mm 的灰色标签，孔径 4 mm', '--provider', 'local')
     assert.deepEqual(draft.model.dimensions, [40, 18, 2])
     assert.ok(draft.model.triangles > 4)

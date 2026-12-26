@@ -26,19 +26,21 @@ const fail = (statusCode, message) => {
   throw Object.assign(new Error(message), { statusCode })
 }
 
-function transportFromEnv() {
+export function transportFromEnv(env = process.env) {
   const {
     PRINTROOM_SMTP_HOST: host,
     PRINTROOM_SMTP_PORT,
     PRINTROOM_SMTP_USER: user,
     PRINTROOM_SMTP_PASS: pass,
     PRINTROOM_SMTP_FROM: from,
-  } = process.env
+  } = env
   const port = Number(PRINTROOM_SMTP_PORT || 465)
   if (!host || !user || !pass || !valid(from) || ![465, 587].includes(port)) return null
   const client = nodemailer.createTransport({
     host,
     port,
+    // Use Nodemailer's non-FQDN greeting even when the machine has a private DNS suffix.
+    name: '[127.0.0.1]',
     auth: { user, pass },
     secure: port === 465,
     requireTLS: true,
@@ -77,6 +79,12 @@ export default async function register(app, ctx) {
     CREATE TRIGGER IF NOT EXISTS print_email_changed AFTER UPDATE OF email ON users
       WHEN old.email IS NOT new.email BEGIN
         DELETE FROM verified_email WHERE user_id=new.id;
+      END;
+    CREATE TRIGGER IF NOT EXISTS print_mail_preference_changed AFTER UPDATE OF email,notify,disabled ON users
+      WHEN old.email IS NOT new.email OR (old.notify=1 AND new.notify=0) OR (old.disabled=0 AND new.disabled=1)
+      BEGIN
+        UPDATE mail_outbox SET status='skipped'
+          WHERE status='pending' AND id IN (SELECT id FROM print_notifications WHERE user_id=new.id);
       END;
   `)
   const account = (id) => db.prepare('SELECT email,notify,disabled FROM users WHERE id=?').get(id)

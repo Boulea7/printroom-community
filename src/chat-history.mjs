@@ -1,4 +1,4 @@
-// History is browser-local. Never persist file contents, URLs, unsubmitted drafts,
+// The default store is browser-local. Never persist file contents, URLs, unsubmitted drafts,
 // credentials, or arbitrary fields returned by providers. Resolve model IDs only
 // against the signed-in user's current library.
 const prefix = 'printroom:chat:v1:'
@@ -130,7 +130,22 @@ function retainedOffset(active, paths) {
 }
 
 function autoTitle(messages) {
-  return messages[0].content.slice(0, 32).trim() || '未命名对话'
+  const [first, result] = messages
+  // Use the saved result, not a guessed dimension in a self-corrected prompt.
+  // Only the first exchange labels a topic. Earlier versions keep their title.
+  if (first.content.length > 18 && result?.modelId && result.modelOperation) {
+    const shape = { box: '收纳盒', pad: '圆垫', tag: '带孔标签', edit: '模型调整' }[result.modelOperation]
+    const receipt = /^已[^\n]+未加入队列。\n单件 (\d+(?:\.\d+)? × \d+(?:\.\d+)? × \d+(?:\.\d+)?) mm，/.exec(
+      result.content,
+    )
+    if (shape && receipt) return shape + ' · ' + receipt[1] + ' mm'
+  }
+  return (
+    first.content
+      .slice(0, 32)
+      .replace(/[\uD800-\uDBFF]$/, '')
+      .trim() || '未命名对话'
+  )
 }
 
 function thread(raw, newPaths) {
@@ -211,6 +226,31 @@ function thread(raw, newPaths) {
     messages,
     modelId: reference(raw.model?.id ?? raw.modelId),
   }
+}
+
+// Cloud copies use the same strict projection in both processes. Keep only
+// references and printable settings. Free-form delivery notes stay local.
+export function conversationSnapshot(raw) {
+  if (!raw || raw.temporary || !Array.isArray(raw.messages)) return null
+  const row = thread(raw)
+  if (!row) return null
+  for (const path of [row, ...(row.alternatives || [])]) {
+    for (const m of path.messages) {
+      if (m.settings) {
+        delete m.settings.notes
+        if (!Object.keys(m.settings).length) delete m.settings
+      }
+    }
+  }
+  return row
+}
+
+// Remember the common ancestor, never the permission to send future changes.
+function remoteRef(value) {
+  const id = reference(value?.id)
+  if (!id || !/^[a-f0-9]{32}$/.test(id) || !Number.isSafeInteger(value.revision) || value.revision < 1)
+    return null
+  return { id, revision: value.revision }
 }
 
 function restore(row, models) {
@@ -295,6 +335,8 @@ export function createChatHistory(userId, options = {}) {
       const row = thread(candidate)
       if (!row || row.updatedAt <= time - lifetime || row.updatedAt > time || seen.has(row.id)) continue
       seen.add(row.id)
+      const remote = remoteRef(candidate.remote)
+      if (remote) row.remote = remote
       restored.push(row)
     }
     rows = restored
@@ -367,15 +409,30 @@ export function createChatHistory(userId, options = {}) {
     get warning() {
       return warning
     },
-    list(query = '', { models = [], project, sort = 'recent' } = {}) {
+    list(query = '', { models = [], project, sort = 'recent', period, kind, previews = false } = {}) {
       if (!valid()) return []
       const fold = (text) => text.normalize('NFKC').toLowerCase()
       const q = fold(query.trim())
       const names = new Map()
       if (q) for (const m of models) if (reference(m?.id) && m.name) names.set(m.id, safeText(m.name, 255))
       const results = []
-      for (const { id, title, updatedAt, messages, pinned, archived, project: label, modelId } of rows) {
+      const days = { day: 1, week: 7, month: 30 }[period]
+      const from = Number.isInteger(days) ? now() - days * 86400000 : 0
+      for (const {
+        id,
+        title,
+        updatedAt,
+        messages,
+        pinned,
+        archived,
+        project: label,
+        modelId,
+        private: restricted,
+      } of rows) {
         if (project !== undefined && (label || '') !== project) continue
+        if (updatedAt < from || (kind === 'pinned' && !pinned)) continue
+        const hasModel = !!modelId || messages.some((m) => m.modelId || m.sourceModelId)
+        if (kind === 'model' && !hasModel) continue
         let hitKey,
           snippet = ''
         if (q) {
@@ -402,7 +459,19 @@ export function createChatHistory(userId, options = {}) {
           archived,
           count: messages.length,
           snippet,
-          hasModel: !!modelId || messages.some((m) => m.modelId || m.sourceModelId),
+          hasModel,
+          // Return only a short text excerpt for the requested card view.
+          // Do not attach the private context, model object, or any alternate branch.
+          ...(previews &&
+            !restricted && {
+              preview: safeText(
+                messages.findLast((m) => m.content && m.role === 'user' && m.content !== title)?.content ||
+                  messages.find((m) => m.content && m.role === 'user')?.content,
+                120,
+              )
+                .replace(/\s+/gu, ' ')
+                .trim(),
+            }),
           ...(label && { project: label }),
           ...(hitKey !== undefined && { hitKey }),
         })
@@ -418,11 +487,56 @@ export function createChatHistory(userId, options = {}) {
     get(id, models = []) {
       return valid() ? restore(find(id), models) : null
     },
+    snapshot(id) {
+      return valid() ? conversationSnapshot(find(id)) : null
+    },
+    remote(id) {
+      return valid() ? remoteRef(find(id)?.remote) : null
+    },
+    link(id, value) {
+      const row = find(id)
+      const remote = remoteRef(value)
+      if (!valid() || !row || !remote) return false
+      // A sync acknowledgement must not cause local eviction.
+      const candidate = rows.map((item) => (item.id === id ? { ...item, remote } : item))
+      if (JSON.stringify({ owner: key, active, rows: candidate }).length > maxChars) return false
+      row.remote = remote
+      return persist()
+    },
+    importConversation(snapshot, value) {
+      if (!valid() || snapshot?.temporary) return null
+      const remote = remoteRef(value)
+      const row = conversationSnapshot({ ...snapshot, id: newId(), updatedAt: now(), archived: false })
+      if (!row || !remote) return null
+      const original = rows.find(
+        (r) => !r.archived && r.remote?.id === remote.id && r.remote.revision === remote.revision,
+      )
+      if (original) {
+        const stored = conversationSnapshot(original)
+        const same = { ...row, id: original.id, updatedAt: original.updatedAt }
+        if (JSON.stringify(stored) === JSON.stringify(same)) return original.id
+      }
+      row.remote = remote
+      // A later version from another device must not overwrite a tab's
+      // in-progress context, attachments, branch selection, or draft buffer.
+      const candidate = [row, ...rows]
+      if (
+        candidate.length > maxThreads ||
+        JSON.stringify({ owner: key, active, rows: candidate }).length > maxChars
+      ) {
+        warning = '本机历史空间不足。请先整理本机对话，再取回。'
+        return null
+      }
+      rows = candidate
+      if (persist()) return row.id
+      rows = rows.slice(1)
+      return null
+    },
     current(models = []) {
       return this.get(active, models)
     },
     save(data) {
-      if (!valid()) return null
+      if (!valid() || data?.temporary) return null
       const id = reference(data?.id) || newId()
       const prev = find(id)
       const row = thread(
@@ -446,6 +560,7 @@ export function createChatHistory(userId, options = {}) {
         data?.alternatives,
       )
       if (!row) return null
+      if (prev?.remote) row.remote = prev.remote
       // Never rename a manual, forked or already-trimmed topic on navigation.
       if (
         prev &&
@@ -463,6 +578,32 @@ export function createChatHistory(userId, options = {}) {
       if (!valid() || (id != null && !find(id))) return false
       active = id ?? null
       return persist()
+    },
+    // Organizing existing topics must never evict other chats to make room for a label.
+    // Commit all selected metadata in one write, including across local-storage conflicts.
+    organize(ids, operation, project) {
+      if (!valid() || !Array.isArray(ids) || !ids.length || ids.some((id) => !find(id))) return false
+      const moving = operation === 'move'
+      if (moving ? typeof project !== 'string' : !['pin', 'unpin'].includes(operation)) return false
+      const targets = new Set(ids)
+      const label = moving ? projectName(project) : ''
+      const before = rows
+      const candidate = rows.map((row) => {
+        if (!targets.has(row.id)) return row
+        if (!moving) return { ...row, pinned: operation === 'pin' }
+        const next = { ...row }
+        if (label) next.project = label
+        else delete next.project
+        return next
+      })
+      if (JSON.stringify({ owner: key, active, rows: candidate }).length > maxChars) {
+        warning = '本机历史空间不足，未更改任何对话。请先整理历史或缩短项目名。'
+        return false
+      }
+      rows = candidate
+      if (persist()) return true
+      rows = before
+      return false
     },
     pin(id, enabled) {
       const row = find(id)

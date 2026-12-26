@@ -27,9 +27,11 @@ SOFTWARE.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Flexbox } from '@lobehub/ui/es/Flex/index'
+import ComparisonTable from '@lobehub/ui/es/ComparisonTable/ComparisonTable'
 import { AssistantRuntimeProvider, ThreadPrimitive, useExternalStoreRuntime } from '@assistant-ui/react'
-import { X, Box, Clock3, Layers, RotateCcw, SlidersHorizontal } from 'lucide-react'
+import { X, Box, Clock3, Layers, RotateCcw, SlidersHorizontal, ChevronDown } from 'lucide-react'
 import { Button } from './upstream/coss/ui/button'
+import { Popover, PopoverTrigger, PopoverPopup, PopoverTitle } from './upstream/coss/ui/popover'
 import {
   Dialog,
   DialogClose,
@@ -41,18 +43,28 @@ import {
 } from './upstream/coss/ui/dialog'
 import { getThreadShortcut as assistantShortcut } from './upstream/assistant/thread-shortcuts'
 import { useStickToBottom } from 'use-stick-to-bottom'
+import { useRailCollapsed } from './navigation.mjs'
 import { createChatHistory } from './chat-history.mjs'
 import { Welcome } from './chat/Welcome'
 import { branchFrom, versionOptions, switchVersion, versionState } from './chat/versions.mjs'
 import Sidebar from './chat/Sidebar'
-import History from './chat/History'
+import History, { SyncStatus } from './chat/History'
 import Composer from './chat/Composer'
 import Thread from './chat/Thread'
 import Toolbar from './chat/Toolbar'
 import { ActionIconGroup } from './chat/AttachmentPromptBar'
 import { PreviewPanel, TopicPanel } from './ui/ChatParts'
-import { Uploads, useUploads, uploadModel } from './chat/Uploads'
-import { createDraftBuffer, conversationInput, submissionDraft, resultingModel } from './chat/draft.mjs'
+import { Uploads, useUploads, uploadModel, validateFile } from './chat/Uploads'
+import {
+  createDraftBuffer,
+  conversationInput,
+  submissionDraft,
+  resultingModel,
+  previewTarget,
+  restoredChoice,
+  resolvedChoice,
+} from './chat/draft.mjs'
+import { resultChoice } from './chat/reply.mjs'
 import './Chat.css'
 
 const sources = { local: '本地规则', codex: 'Codex', claude: 'Claude' }
@@ -65,7 +77,34 @@ const examples = [
 ]
 
 // assistant-ui WebSpeechSynthesisAdapter, narrowed to an installed local voice.
-function useLocalSpeech() {
+function useLocalSpeech(scope, provider, blocked, setNotice) {
+  const [listening, setListening] = useState(false)
+  const [mode, setMode] = useState('')
+  const playback = useRef(null)
+  const armed = useRef(false)
+  function stop() {
+    armed.current = false
+    setMode('')
+    const previous = playback.current
+    playback.current = null
+    previous?.cancel()
+  }
+  useLayoutEffect(() => {
+    function hide() {
+      if (document.hidden) stop()
+    }
+    document.addEventListener('visibilitychange', hide)
+    window.addEventListener('pagehide', stop)
+    return () => {
+      document.removeEventListener('visibilitychange', hide)
+      window.removeEventListener('pagehide', stop)
+      stop()
+      setListening(false)
+    }
+  }, [scope, blocked])
+  useLayoutEffect(() => {
+    if (armed.current) stop()
+  }, [provider])
   const [voice, setVoice] = useState(null)
   useEffect(() => {
     const engine = window.speechSynthesis
@@ -76,24 +115,50 @@ function useLocalSpeech() {
     engine.addEventListener('voiceschanged', update)
     return () => engine.removeEventListener('voiceschanged', update)
   }, [])
-  return useMemo(
-    () => (voice ? { speech: { speak: (text) => speakLocally(voice, text) } } : undefined),
-    [voice],
-  )
+  const adapters = useMemo(() => {
+    if (!voice || listening) return undefined
+    function speak(text) {
+      stop()
+      const session = speakLocally(voice, text)
+      playback.current = session
+      session.subscribe(() => {
+        if (playback.current !== session) return
+        playback.current = null
+        setMode('')
+        if (session.status.reason === 'error') setNotice('本机朗读失败，可在回复菜单中重试。')
+      })
+      return session
+    }
+    return { speech: { speak } }
+  }, [voice, listening])
+  return {
+    adapters,
+    mode,
+    stop,
+    listening,
+    setListening,
+    blocked,
+    arm() {
+      armed.current = true
+      setMode('ready')
+    },
+    // Called only after an explicit, successful composer submission.
+    reply(text) {
+      if (!armed.current) return
+      if (!text || blocked || document.hidden || !adapters) return stop()
+      const session = adapters.speech.speak(text)
+      if (session.status.type === 'running') setMode('speaking')
+    },
+  }
 }
 
 function speakLocally(voice, text) {
-  const utterance = new SpeechSynthesisUtterance(text)
-  utterance.voice = voice
-  utterance.lang = voice.lang
   const subscribers = new Set()
   function handleEnd(reason, error) {
     if (res.status.type === 'ended') return
     res.status = { type: 'ended', reason, error }
     for (const callback of subscribers) callback()
   }
-  utterance.addEventListener('end', () => handleEnd('finished'))
-  utterance.addEventListener('error', (e) => handleEnd('error', e.error))
   const res = {
     status: { type: 'running' },
     cancel() {
@@ -107,7 +172,16 @@ function speakLocally(voice, text) {
       return () => subscribers.delete(callback)
     },
   }
-  window.speechSynthesis.speak(utterance)
+  try {
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.voice = voice
+    utterance.lang = voice.lang
+    utterance.addEventListener('end', () => handleEnd('finished'))
+    utterance.addEventListener('error', (e) => handleEnd('error', e.error))
+    window.speechSynthesis.speak(utterance)
+  } catch (error) {
+    handleEnd('error', error)
+  }
   return res
 }
 
@@ -124,6 +198,32 @@ function getThreadShortcut(event) {
 function useThreadShortcuts(chat, locked) {
   useEffect(() => {
     function handle(event) {
+      if (event.key === 'Escape') {
+        if (
+          locked ||
+          !chat.pending ||
+          chat.busy !== 'send' ||
+          chat.drawer ||
+          chat.action ||
+          chat.dockId ||
+          chat.comparing ||
+          event.defaultPrevented ||
+          event.repeat ||
+          event.isComposing ||
+          event.keyCode === 229 ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey ||
+          (event.target !== document.body && !event.target?.closest?.('.prc-chat')) ||
+          document.querySelector(
+            '[role="dialog"],[role="alertdialog"],dialog[open],[role="menu"],[role="listbox"],.pt-edit,[aria-expanded="true"][aria-haspopup]',
+          )
+        )
+          return
+        event.preventDefault()
+        return chat.stop()
+      }
       const command = getThreadShortcut(event)
       if (
         (command === 'next' || command === 'previous') &&
@@ -204,9 +304,22 @@ function RuntimeProvider({ chat, children }) {
 
 function latestPreview(messages) {
   const last = messages?.at(-1)
-  return last?.role === 'assistant' && (last.model || last.modelId || last.sourceModel || last.sourceModelId)
-    ? last.key
-    : null
+  if (last?.role !== 'assistant' || last.missingModel) return null
+  if (last.model || last.modelId) return last.key
+  const sourceId = last.sourceModel?.id ?? last.sourceModelId
+  if (!sourceId || last.missingSourceModel) return null
+  // An ordinary follow-up to a model is not a fresh color or geometry proposal.
+  // Don't replace a colored result with the viewer's neutral default rendering.
+  const repeated =
+    !last.settings &&
+    messages
+      .slice(0, -1)
+      .some(
+        (turn) =>
+          turn.role === 'assistant' &&
+          [turn.model?.id, turn.modelId, turn.sourceModel?.id, turn.sourceModelId].includes(sourceId),
+      )
+  return repeated ? null : last.key
 }
 
 // The editor changes on every keystroke. Keep the message tree separate, while
@@ -249,12 +362,15 @@ function useMessageList(chat) {
         if (!v) return null
         return {
           ...v,
+          apply: (path) => actions.current.versionAt(index)?.apply(path),
           prev: v.prev && (() => actions.current.versionAt(index)?.prev?.()),
           next: v.next && (() => actions.current.versionAt(index)?.next?.()),
         }
       },
       retry: (index) => actions.current.retry(index),
       fork: (index) => actions.current.fork(index),
+      shareReply: (index) => actions.current.setShareIndex(index),
+      stopScroll: () => actions.current.stopScroll(),
     }
     return <Thread chat={thread} />
   }, [
@@ -282,17 +398,73 @@ function PlainFrame({ children }) {
   return children
 }
 
+// Show both bindings at the point of use. The preview and the composer
+// intentionally remain independent when a question is edited or retried.
+function ResultDifference({ chat }) {
+  if (chat.busy || chat.file || chat.uploadBlocking) return null
+  const change = chat.versionMismatch
+  if (!change) return null
+  const choice = resultChoice({ role: 'assistant', model: change.model }, chat.model, chat.unresolved)
+  if (!choice) return null
+  const { result, before, after } = choice
+  const title = change.viewing ? '正在预览' : change.generated ? '本次结果' : '本次输入'
+  const files = [chat.model, result]
+  const rows = [
+    { feature: '文件名', values: files.map((f) => f?.name) },
+    { feature: '编号', values: choice.ids },
+    ...['宽', '深', '高'].map((axis, i) => ({
+      feature: axis + ' (mm)',
+      values: files.map((f) => f?.dimensions?.[i]?.toString()),
+    })),
+    { feature: '面数', values: files.map((f) => f?.triangles) },
+  ]
+  return (
+    <Flexbox
+      direction="horizontal"
+      align="center"
+      className="prc-revision"
+      role="group"
+      aria-label="选择下次使用的模型"
+    >
+      <Popover>
+        <PopoverTrigger
+          className="prc-difference"
+          aria-label={`对比模型，下一问引用 ${before}，${title} ${after}`}
+        >
+          <span>
+            <span>下一问引用</span> {before}
+          </span>
+          <span>
+            <span>{title}</span> {after}
+          </span>
+          <ChevronDown aria-hidden size={14} />
+        </PopoverTrigger>
+        <PopoverPopup className="prc-compare-popup" side="top" align="start">
+          <PopoverTitle>文件原尺寸对比</PopoverTitle>
+          <ComparisonTable featureLabel="模型" options={['下一问引用', title]} rows={rows} />
+          <Button size="sm" variant="ghost" type="button" className="mt-3" onClick={change.keepCurrent}>
+            保持当前附件，不再提示
+          </Button>
+        </PopoverPopup>
+      </Popover>
+      <Button type="button" size="sm" variant="outline" onClick={() => chat.useSource(result)}>
+        {chat.model || chat.unresolved ? '改用' : '使用'}
+        {change.viewing ? '预览版本' : title}
+      </Button>
+    </Flexbox>
+  )
+}
+
 function Conversation(props) {
   const { data, api, user, refresh, navigate, initial, setInitial } = props
-  const adapters = useLocalSpeech()
   const [mobile, setMobile] = useState(
-    () => typeof window !== 'undefined' && window.matchMedia('(max-width:768px)').matches,
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width:799px)').matches,
   )
   const [temporary, setTemporary] = useState(false)
   const [leaving, setLeaving] = useState(null)
   const [scope, setScope] = useState(0)
   useEffect(() => {
-    const query = window.matchMedia('(max-width:768px)')
+    const query = window.matchMedia('(max-width:799px)')
     const change = () => {
       setMobile(query.matches)
       setDrawer(false)
@@ -308,10 +480,11 @@ function Conversation(props) {
     setDock((prev) => (prev?.topicId && !active.some((row) => row.id === prev.topicId) ? null : prev))
   }
   const [action, setAction] = useState(null)
-  const [collapsed, setCollapsed] = useState(false)
+  const [shareIndex, setShareIndex] = useState(null)
+  const { collapsed, setCollapsed } = props
   const [drawer, setDrawer] = useState(false)
   const [boot] = useState(() =>
-    initial?.chatDraft || initial?.model || initial?.message || initial?.draft
+    initial?.chatDraft || initial?.model || initial?.message || initial?.draft || initial?.private
       ? null
       : store.current(data.models),
   )
@@ -349,14 +522,24 @@ function Conversation(props) {
     }
     return null
   })
+  const [codexMode, setCodexMode] = useState(null)
   const [selection, setSelection] = useState(() => {
+    // An auto-generated question attached to a private task does not grant
+    // permission to switch providers. The composer still offers an explicit choice.
+    if (initial?.private || initial?.draft?.private || boot?.private) return 'local'
     if (initial?.chatDraft?.provider === 'default') return null
     if (initial?.chatDraft || initial?.message || initial?.draft || initial?.fromSubmit)
       return initial?.chatDraft?.provider || 'local'
-    if (boot?.messages.length) return preference || boot.messages.at(-1).provider || 'local'
+    if (boot?.messages.length) return preference || restoredChoice(boot.messages.at(-1))
     return null
   })
-  const provider = selection ?? preference ?? defaultProvider
+  const provider = resolvedChoice(selection, codexMode) ?? preference ?? defaultProvider
+  const voice = useLocalSpeech(
+    scope,
+    provider,
+    !!(temporary || context.private || context.draft?.private),
+    setNotice,
+  )
   function setProvider(id) {
     if (request.current || !providers.includes(id)) return
     setSelection(id)
@@ -378,6 +561,9 @@ function Conversation(props) {
   const [providerStatus, setProviderStatus] = useState('')
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
+  useLayoutEffect(() => {
+    if (voice.mode === 'ready' && !busy && !text.trim()) voice.stop()
+  }, [text, busy, voice.mode])
   // Only the active response mounts ModelViewer, including when a thread is restored.
   const [preview, setPreview] = useState(() => latestPreview(boot?.messages))
   const [dock, setDock] = useState(null)
@@ -425,20 +611,18 @@ function Conversation(props) {
     contentRef,
     scrollToBottom,
     stopScroll,
-    isAtBottom,
-    isNearBottom,
     state: scrollState,
   } = useStickToBottom({
     initial: 'instant',
     resize: 'instant',
   })
-  const [codexMode, setCodexMode] = useState(null)
   const labels = useMemo(
     () => (codexMode === 'cli' ? { ...sources, codex: '本机 Codex' } : sources),
     [codexMode],
   )
 
   const focusAfter = useRef(false)
+  const streamed = useRef(false)
   const request = useRef(null)
   const composer = useRef(null)
   const rootRef = useRef(null)
@@ -469,6 +653,28 @@ function Conversation(props) {
     [model, localModels, data.models],
   )
   const empty = !messages.length && !pending
+  // use-stick-to-bottom treats the last 70 px as "near". A complete row
+  // of reply controls can still be out of view at that point.
+  const [canJump, setCanJump] = useState(false)
+  const [scrolled, setScrolled] = useState(false)
+  useLayoutEffect(() => {
+    const pane = scrollRef.current
+    const content = contentRef.current
+    if (!pane || !content) return
+    function measure() {
+      setScrolled(pane.scrollTop > 4)
+      setCanJump(pane.scrollHeight - pane.clientHeight - pane.scrollTop > 4)
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(pane)
+    observer.observe(content)
+    pane.addEventListener('scroll', measure, { passive: true })
+    return () => {
+      observer.disconnect()
+      pane.removeEventListener('scroll', measure)
+    }
+  }, [scope, empty, revising, scrollRef, contentRef])
 
   useEffect(() => {
     let active = true
@@ -481,7 +687,7 @@ function Conversation(props) {
         if (attempt > 0) {
           // Refresh capabilities, not consent. Keep the old route for any draft opened during this request.
           setSelection((current) => {
-            const pinned = current ?? preference ?? defaultProvider
+            const pinned = resolvedChoice(current, codexMode) ?? preference ?? defaultProvider
             if (!list.includes(pinned) || (pinned === 'codex' && result.codexMode !== codexMode)) return ''
             return pinned
           })
@@ -531,11 +737,15 @@ function Conversation(props) {
       return
     const pane = scrollRef.current
     if (!pane) return
+    // A streamed answer has already been read in place. Let use-stick-to-bottom
+    // keep following it unless the reader has scrolled up to an earlier turn.
+    if (streamed.current && latestPreview(messages) == null) return
     stopScroll()
     let frame,
       attempts = 0
     const modelTurn = latestPreview(messages)
     const anchorKey = modelTurn ?? messages.at(-2)?.key
+    const followModel = streamed.current && modelTurn != null
     let observer, timeout
     const cancel = () => {
       cancelAnimationFrame(frame)
@@ -555,8 +765,11 @@ function Conversation(props) {
         // The loaded canvas can be taller than its placeholder. Refit once it settles,
         // never skip the start of a long answer or track later changes to the draft.
         const card = anchor.querySelector('.bcp-draft') || anchor
-        const spare = pane.clientHeight - (card.getBoundingClientRect().bottom - top)
-        pane.scrollTop += distance - Math.max(0, Math.min(16, spare / 2))
+        const box = card.getBoundingClientRect()
+        const spare = pane.clientHeight - (box.bottom - top)
+        const offset =
+          followModel && spare < 0 ? Math.max(spare, top - box.top) : Math.min(16, Math.max(0, spare / 2))
+        pane.scrollTop += distance - offset
         if (!observer) {
           observer = new ResizeObserver(align)
           observer.observe(anchor)
@@ -606,6 +819,7 @@ function Conversation(props) {
   const [unresolved, setUnresolved] = useState(boot?.missingModel ? boot.modelId : null)
   const batch = useUploads({
     api,
+    volume: data.catalog?.active?.volume,
     refresh,
     request,
     model,
@@ -620,18 +834,26 @@ function Conversation(props) {
     notify: props.notify,
   })
   const hasFiles = !!file || batch.items.length > 0
-  const pendingFiles = hasFiles || drafts.hasFiles()
+  const temporaryLoss = temporary && !!(messages.length || text.trim() || hasFiles)
+  const hasUnsaved = !!(
+    temporaryLoss ||
+    hasFiles ||
+    drafts.hasUnsent() ||
+    text.trim() ||
+    pending ||
+    batch.running
+  )
   const [regenerate, setRegenerate] = useState(null)
   const [replace, setReplace] = useState(null)
   useEffect(() => {
-    if (!pendingFiles && !batch.running) return
+    if (!hasUnsaved) return
     function warn(event) {
       event.preventDefault()
       event.returnValue = ''
     }
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
-  }, [pendingFiles, batch.running])
+  }, [hasUnsaved])
 
   // A hash navigation can mount this page before the model list arrives.
   useEffect(() => {
@@ -659,21 +881,50 @@ function Conversation(props) {
   }, [data.models, unresolved])
 
   // Temporary threads stay out of the browser history store, including unsent drafts.
-  function protect(callback, leavingPage = false) {
-    if (
-      (temporary && (messages.length || hasFiles || text.trim())) ||
-      (leavingPage && (pendingFiles || text.trim() || parked.length))
-    ) {
+  function protect(callback, leavingPage = false, cancel) {
+    if (temporaryLoss || (leavingPage && hasUnsaved)) {
       setAction(null)
       setDrawer(false)
-      setLeaving(() => callback)
-    } else callback()
+      setLeaving({ proceed: callback, cancel })
+    } else return callback()
   }
+  function threadDraft(row, saved) {
+    const provider =
+      preference === 'local'
+        ? 'local'
+        : saved
+          ? saved.provider
+          : row.private
+            ? 'local'
+            : row.messages.at(-1)?.provider
+    return {
+      ...(saved || {
+        model: row.model || null,
+        unresolved: row.missingModel ? row.modelId : null,
+      }),
+      provider: provider ?? 'local',
+      codexMode: saved ? saved.codexMode : row.messages.at(-1)?.codexMode,
+      context: { ...saved?.context, private: saved?.context?.private === true || row.private === true },
+    }
+  }
+  useLayoutEffect(() => {
+    if (!props.exitGuard || !hasUnsaved) return
+    const guard = props.exitGuard
+    guard.current = (proceed, cancel) => {
+      // A second history traversal can return to #chat before the first prompt is answered.
+      if (!proceed) return setLeaving((dialog) => (dialog?.cancel ? null : dialog))
+      protect(proceed, true, cancel)
+    }
+    return () => {
+      guard.current = null
+    }
+  }, [props.exitGuard, hasUnsaved, temporaryLoss])
   function choose(id, nextTemporary = false, confirmed = false, recovered) {
     if (request.current) return
     if (!confirmed && temporary) return protect(() => choose(id, nextTemporary, true))
     setDrawer(false)
     setAction(null)
+    setShareIndex(null)
     const hit = typeof nextTemporary === 'number' ? nextTemporary : null
     if (hit != null) nextTemporary = false
     if (id && current === id) {
@@ -690,6 +941,12 @@ function Conversation(props) {
       syncHistory()
       return props.notify('这条对话已不存在。', 'error')
     }
+    // Restore only after leaving a temporary conversation was confirmed.
+    if (next?.archived) {
+      const restored = store.archive(id, false)
+      syncHistory()
+      if (!restored) return props.notify(store.warning || '未能恢复归档，请刷新后重试。', 'error')
+    }
     if (!current || store.get(current)) {
       drafts.park(
         current,
@@ -700,15 +957,16 @@ function Conversation(props) {
           unresolved,
           context,
           provider,
+          codexMode,
           uploads: batch.items,
         },
         temporary,
       )
     }
     // Only an explicit recovery can attach a file to a brand-new conversation.
-    const savedDraft = recovered || (id && !nextTemporary ? drafts.take(id) : undefined)
-    setModel(savedDraft ? savedDraft.model : next?.model || null)
-    setUnresolved(savedDraft ? savedDraft.unresolved : next?.missingModel ? next.modelId : null)
+    const savedDraft = next ? threadDraft(next, drafts.take(id)) : recovered
+    setModel(savedDraft?.model || null)
+    setUnresolved(savedDraft?.unresolved || null)
     setFailedEdit(null)
     setVersions(versionState(next))
     setMessages(next?.messages || [])
@@ -727,9 +985,9 @@ function Conversation(props) {
       preference === 'local'
         ? 'local'
         : savedDraft
-          ? savedDraft.provider || 'local'
+          ? restoredChoice(savedDraft)
           : next
-            ? next.messages.at(-1)?.provider || 'local'
+            ? restoredChoice(next.messages.at(-1))
             : null,
     )
     showInline(latestPreview(next?.messages))
@@ -740,6 +998,7 @@ function Conversation(props) {
       if (next?.messages.length) latest()
       if (!mobile) composer.current?.focus({ preventScroll: true })
     })
+    return true
   }
   function recoverDraft(key) {
     if (request.current || temporary || current) return
@@ -854,14 +1113,20 @@ function Conversation(props) {
       )
       setScope((v) => v + 1)
       setFailedEdit(null)
+      setShareIndex(null)
       showInline(latestPreview(next))
       setError('')
-      setNotice(keepDraft ? '已切换版本，当前草稿及附件不变。' : '')
+      setNotice(keepDraft && (hasFiles || text.trim()) ? '已切换版本，未发送的草稿仍保留。' : '')
       locate(next[index]?.key)
     }
     return {
       index: options.index,
       count: options.count,
+      at: options.at,
+      paths: options.paths,
+      apply(path) {
+        if (!busy && path && options.paths.includes(path)) change(path)()
+      },
       disabled: !!busy,
       prev: options.prev && change(options.prev),
       next: options.next && change(options.next),
@@ -889,7 +1154,11 @@ function Conversation(props) {
   }
   const attached = file || model
   const lastReply = messages.at(-1)
-  const inlineModel = !!model && !file && (lastReply?.model || lastReply?.sourceModel)?.id === model.id
+  const inlineModel =
+    !!model &&
+    !file &&
+    !lastReply?.missingModel &&
+    (lastReply?.model || lastReply?.sourceModel)?.id === model.id
   const choices = examples.map(([Icon, label, prompt], i) =>
     i === 0 && attached ? [Icon, '调整模型', '等比改到宽 48 mm，保留原文件'] : [Icon, label, prompt],
   )
@@ -934,6 +1203,7 @@ function Conversation(props) {
       const files = event.clipboardData?.files
       if (files?.length) {
         event.preventDefault()
+        if (event.target?.closest?.('.bcp-topic')) return side?.stage(files)
         batch.stageFiles(files)
       }
     }
@@ -945,7 +1215,7 @@ function Conversation(props) {
     }
   })
   function pick(prompt) {
-    if (text.trim() && !text.startsWith('/')) return append(prompt)
+    if (text.trim() && !/^\/[^\s/]*$/.test(text)) return append(prompt)
     setText(prompt)
     composer.current?.focus()
   }
@@ -968,6 +1238,7 @@ function Conversation(props) {
   }
   async function send(e, submittedText, retryTurn) {
     e?.preventDefault?.()
+    if (voice.listening) return
     if (batch.items.length) {
       batch.show(true)
       return
@@ -980,6 +1251,7 @@ function Conversation(props) {
     if (content.length > 2000) return setError('请输入不超过 2000 字的消息。')
     const control = new AbortController()
     request.current = control
+    if (retryTurn || voice.mode === 'speaking') voice.stop()
     let source = retryTurn ? retryTurn.original.model : model
     setError('')
     setNotice('')
@@ -993,11 +1265,28 @@ function Conversation(props) {
       key: retryTurn ? retryTurn.index - 1 : messages.length,
     }
     setFailedEdit(null)
-    setPending(turn)
+    streamed.current = false
+    // Only the working message subscribes to deltas. Never put preview text
+    // into assistant-ui's completed messages, share previews or saved drafts.
+    let partial = ''
+    const listeners = new Set()
+    function clearPreview() {
+      partial = ''
+      for (const listener of listeners) listener()
+    }
+    control.signal.addEventListener('abort', clearPreview, { once: true })
+    setPending({
+      ...turn,
+      getText: () => partial,
+      subscribe(listener) {
+        listeners.add(listener)
+        return () => listeners.delete(listener)
+      },
+    })
     try {
       if (file) {
         setBusy('upload')
-        source = await uploadModel(api, file, control.signal)
+        source = await uploadModel(api, file, control.signal, props.notify)
         if (control.signal.aborted) throw Error()
         storeModel(source)
       }
@@ -1024,6 +1313,13 @@ function Conversation(props) {
       const result = await api('/api/chat', {
         method: 'POST',
         signal: control.signal,
+        onDelta(text) {
+          if (!text || request.current !== control || control.signal.aborted) return
+          if (!streamed.current) setProgressLabel('正在生成回复')
+          streamed.current = true
+          partial += text
+          for (const listener of listeners) listener()
+        },
         onStage(stage) {
           if (request.current !== control || control.signal.aborted) return
           setProgressLabel(
@@ -1074,16 +1370,17 @@ function Conversation(props) {
         const branch = branchFrom(versions, messages, model?.id ?? unresolved, at, ...pair)
         savePath(branch.messages, branch.state, active || (unresolved ? { id: unresolved } : null))
         setScope((v) => v + 1)
-        showInline(result.model || source ? at + 1 : null)
+        showInline(latestPreview(branch.messages))
         focusAfter.current = false
         locate(at)
-        if (model?.id !== (result.model || source)?.id)
-          setNotice('新版本已保存，输入框附件未变。要沿用新模型，请在回复中选择。')
       } else {
-        setPreview(result.model || source ? turn.key + 1 : null)
-        savePath([...messages, ...pair], versions, active)
+        const next = [...messages, ...pair]
+        setPreview(latestPreview(next))
+        savePath(next, versions, active)
+        voice.reply(result.reply)
       }
     } catch (err) {
+      if (voice.mode === 'ready') voice.stop()
       if (!retryTurn) setText(content)
       else {
         focusAfter.current = false
@@ -1097,6 +1394,9 @@ function Conversation(props) {
       )
       if (control.signal.aborted && composer.current) Promise.resolve(refresh()).catch(() => {})
     } finally {
+      control.signal.removeEventListener('abort', clearPreview)
+      partial = ''
+      listeners.clear()
       request.current = null
       setPending(null)
       setProgressLabel('')
@@ -1109,19 +1409,32 @@ function Conversation(props) {
   function openDraft(entry) {
     const original =
       entry.key == null ? null : messages.find((m) => m.role === 'assistant' && m.key === entry.key)
-    setInitial(submissionDraft({ context, entry, original, materials: data.materials }))
+    const next = submissionDraft({ context, entry, original, materials: data.materials })
+    setInitial(next)
+    if (context.fromQueue && next.model && next.model.id !== context.model?.id)
+      props.notify('已换用新模型，按本次勾选的参数重新估时。请核对配色与壁数。')
     navigate('submit')
   }
 
-  // Topics and model previews share one dock. Never pass sibling paths, file
-  // objects, or the user's unsent draft to the read-only comparison.
+  // Keep the side panel on the selected path. Its editor only sees display
+  // metadata and its own text. Files and submission context stay here.
   const canCompare = canDock && !temporary && !mobile && !!user.historyId
   const topicId = canCompare && current !== dock?.topicId ? dock?.topicId : null
-  const comparison = useMemo(() => {
+  const compared = useMemo(() => {
     if (!topicId || !rows.some((row) => row.id === topicId)) return null
     const row = store.get(topicId, models)
     if (!row || row.archived) return null
-    const summary = (file) => file && { name: file.name, dimensions: file.dimensions }
+    // Same filename and even equal dimensions are common after revision. Keep
+    // display labels unique, without passing attachment IDs or File objects.
+    const ids = models.map((m) => m.id).sort()
+    const tags = new Map()
+    // Only immediate neighbours can share a longer prefix in sorted order.
+    ids.forEach((id, i) => {
+      let n = 8
+      while (n < id.length && [ids[i - 1], ids[i + 1]].some((other) => other?.startsWith(id.slice(0, n)))) n++
+      tags.set(id, '#' + id.slice(0, n))
+    })
+    const summary = (file) => file && { name: file.name, dimensions: file.dimensions, tag: tags.get(file.id) }
     const messages = row.messages.map(
       ({
         key,
@@ -1145,13 +1458,143 @@ function Conversation(props) {
         missingSourceModel,
       }),
     )
-    return { id: row.id, title: row.title, messages }
+    return { row, summary, view: { id: row.id, title: row.title, messages } }
   }, [topicId, rows, store, models])
+  const comparison = compared?.view
+  const handoff = useRef(null)
+  const [, refreshDraft] = useState(0)
+  function sideEditor() {
+    if (!compared) return null
+    const { row } = compared
+    const draft = threadDraft(row, drafts.peek(row.id))
+    const { provider: route, file, model, uploads, unresolved, text = '' } = draft
+    const attachment = file || model
+    const last = row.messages.at(-1)
+    const latest = last?.model || last?.sourceModel
+    const blocked = voice.listening
+      ? '左侧正在听写，可先写草稿'
+      : busy
+        ? '左侧正在处理，可先写草稿'
+        : uploads?.length || unresolved
+          ? '请打开话题处理附件'
+          : providerError || refreshingProviders || !providers.includes(route)
+            ? '请打开话题检查助手'
+            : route === 'codex' && (!codexMode || draft.codexMode !== codexMode)
+              ? '请打开话题确认 Codex 连接'
+              : ''
+    function update(change) {
+      drafts.park(row.id, { ...draft, ...change })
+      refreshDraft((v) => v + 1)
+    }
+    return {
+      text,
+      route: labels[route] || '助手不可用',
+      online: route !== 'local',
+      blocked,
+      attachment: uploads?.length
+        ? uploads.length + ' 个待处理附件'
+        : unresolved
+          ? '附件不可用'
+          : attachment?.name,
+      selected: !file && !uploads?.length && !unresolved ? compared.summary(model) : null,
+      incomingBytes: file && !uploads?.length ? file.size : undefined,
+      differs: !!(model && latest && model.id !== latest.id && !file),
+      canAttach: !uploads?.length && !attachment && !unresolved,
+      canRemove: !uploads?.length && !!(attachment || unresolved),
+      setText: (text) => update({ text }),
+      remove: () => update({ model: null, file: null, unresolved: null }),
+      stage(files) {
+        if (!files?.length) return
+        const issue =
+          uploads?.length || attachment || unresolved || files.length !== 1
+            ? '对照话题仅支持一个附件，请先移除原附件或打开话题。'
+            : validateFile(files[0])
+        if (issue) return props.notify(issue, 'error')
+        update({ file: files[0] })
+      },
+      send() {
+        if (blocked || request.current || !text.trim() || text.length > 2000 || handoff.current) return
+        const latest = store.get(row.id)
+        if (!latest || latest.archived || latest.updatedAt !== row.updatedAt) {
+          syncHistory()
+          return props.notify('对照话题有变动，请重新检查后发送。', 'error')
+        }
+        if (!choose(row.id)) return
+        if (current) setDock({ topicId: current })
+        handoff.current = { id: row.id, text, route, codexMode, file, model }
+      },
+    }
+  }
+  const side = sideEditor()
+  // One render only. Never retain a send intent while waiting for a request,
+  // a provider change or an attachment to resolve.
+  useLayoutEffect(() => {
+    const target = handoff.current
+    handoff.current = null
+    if (!target) return
+    if (
+      busy ||
+      request.current ||
+      temporary ||
+      current !== target.id ||
+      text !== target.text ||
+      provider !== target.route ||
+      codexMode !== target.codexMode ||
+      !providers.includes(provider) ||
+      refreshingProviders ||
+      providerError ||
+      file !== (target.file || null) ||
+      model?.id !== target.model?.id ||
+      unresolved ||
+      batch.items.length
+    ) {
+      setError('对话状态有变动，请检查内容、助手和附件后重新发送。')
+      return
+    }
+    void send()
+  })
   const showModel = !!dock?.id && canDock && !revising
+  const last = visibleMessages.at(-1)
+  const lastFile =
+    last?.role === 'assistant' && !last.missingModel
+      ? last.model || (!last.modelId && !last.missingSourceModel && last.sourceModel)
+      : null
+  const previewFile = previewTarget(visibleMessages, preview, showModel ? dock : null)
+  const viewed = previewFile || lastFile
+  // The acknowledgement applies to this exact version and attachment only.
+  const [keptVersion, setKeptVersion] = useState(null)
+  const mismatch =
+    viewed?.id && viewed.id !== model?.id && viewed.id !== unresolved && !hasFiles && !pending
+      ? JSON.stringify([scope, last?.key, viewed.id, model?.id || unresolved])
+      : null
+  useEffect(() => {
+    setKeptVersion(null)
+  }, [mismatch])
   const chat = {
     ...props,
     user,
     navigate: (...args) => protect(() => navigate(...args), true),
+    openSettings: (tab) => protect(() => props.openSettings(tab), true),
+    onLogout: () =>
+      protect(async () => {
+        try {
+          await props.onLogout()
+        } catch (error) {
+          props.notify(error.message, 'error')
+        }
+      }, true),
+    versionMismatch:
+      mismatch && mismatch !== keptVersion
+        ? {
+            model: viewed,
+            viewing: viewed.id !== lastFile?.id,
+            generated: !!last?.model,
+            keepCurrent: () => {
+              setKeptVersion(mismatch)
+              composer.current?.focus({ preventScroll: true })
+            },
+          }
+        : null,
     mobile,
     collapsed,
     setCollapsed,
@@ -1163,8 +1606,11 @@ function Conversation(props) {
     title,
     action,
     setAction,
+    shareIndex,
+    setShareIndex,
     choose,
     locate,
+    stopScroll,
     newChat,
     syncHistory,
     discard,
@@ -1210,8 +1656,7 @@ function Conversation(props) {
     contentRef,
     // Lobe UI src/chat/BackBottom/BackBottom.tsx · MIT. Reserve a toolbar slot outside the messages.
     latest,
-    canJump: !isAtBottom && !isNearBottom,
-    isAtBottom,
+    canJump: !empty && canJump,
     empty,
     file,
     model,
@@ -1231,10 +1676,20 @@ function Conversation(props) {
     pick,
     append,
     useSource(value) {
-      if (!value?.id || request.current || hasFiles) return
+      if (!value?.id || request.current || hasFiles || model?.id === value.id) return
+      if (
+        !messages.some((m) => m.role === 'assistant' && [m.model?.id, m.sourceModel?.id].includes(value.id))
+      )
+        return
       attach(value)
-      setNotice('已选用「' + value.name + '」。发送前仍可更换模型。')
-      composer.current?.focus()
+      // This explicit selection belongs to the saved path. Keep any unsubmitted
+      // text in the editor, but don't transfer the former model's print settings.
+      savePath(messages, versions, value)
+      setNotice('')
+      props.notify(
+        '已换用 ' + (value.dimensions?.length === 3 ? value.dimensions.join('×') + ' mm' : value.name),
+      )
+      composer.current?.focus({ preventScroll: true })
     },
     choices,
     commands,
@@ -1244,16 +1699,13 @@ function Conversation(props) {
     setError,
     notice,
     setNotice,
-    adapters,
-    speechReady: !!adapters?.speech,
+    voice,
+    adapters: voice.adapters,
+    speechReady: !!voice.adapters?.speech && !voice.mode,
   }
   useThreadShortcuts(chat, !!leaving || batch.visible || !!regenerate || !!replace || recovering)
   const messageList = useMessageList(chat)
   const Frame = empty ? Welcome : PlainFrame
-  const [scrolled, setScrolled] = useState(false)
-  useLayoutEffect(() => {
-    setScrolled((scrollRef.current?.scrollTop ?? 0) > 4)
-  }, [scope, empty, scrollRef])
   return (
     <section
       className="prc-chat bui-theme"
@@ -1263,9 +1715,10 @@ function Conversation(props) {
       ref={rootRef}
       aria-label="打印对话"
       onDragOver={(e) => {
+        if (e.target.closest?.('.bcp-topic')) return setDragging(false)
         if (e.dataTransfer.types.includes('Files')) {
           e.preventDefault()
-          if (!busy) setDragging(true)
+          if (!busy && !batch.visible) setDragging(true)
         }
       }}
       onDragLeave={(e) => {
@@ -1274,6 +1727,7 @@ function Conversation(props) {
       onDrop={(e) => {
         e.preventDefault()
         setDragging(false)
+        if (e.target.closest?.('.bcp-topic')) return side?.stage(e.dataTransfer.files)
         if (!busy && !batch.visible && e.dataTransfer.types.includes('Files'))
           batch.stageFiles(e.dataTransfer.files)
       }}
@@ -1301,7 +1755,6 @@ function Conversation(props) {
                 <div
                   className="prc-scroll"
                   ref={scrollRef}
-                  onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 4)}
                   onKeyDown={(event) => {
                     if (
                       event.target !== event.currentTarget ||
@@ -1352,6 +1805,7 @@ function Conversation(props) {
                     {store.warning}
                   </div>
                 )}
+                {!temporary && <SyncStatus chat={chat} />}
                 {providerError && (
                   <Button className="prc-retry" size="sm" variant="outline" onClick={retryProvider}>
                     <RotateCcw />
@@ -1365,7 +1819,7 @@ function Conversation(props) {
                 )}
                 {!providerError && providers.length > 0 && !providers.includes(provider) && (
                   <p role="alert" className="prc-warning">
-                    助手连接已变化，请在顶部选择助手后再发送。
+                    助手连接已变化，请在输入框中重新选择助手再发送。
                   </p>
                 )}
                 {temporary && (
@@ -1387,6 +1841,7 @@ function Conversation(props) {
                     取回未发送草稿（{parked.length}）
                   </Button>
                 )}
+                <ResultDifference chat={chat} />
                 <Composer chat={chat} />
               </div>
               <p
@@ -1400,16 +1855,21 @@ function Conversation(props) {
                       : provider === 'codex'
                         ? '通过 OpenAI API'
                         : '通过 Anthropic API') + ' 在线处理文字与打印摘要，不发送模型文件。'
-                  : '请核对模型与参数，确认提交后才会排队。'}
+                  : provider === 'local' && (context.private || context.fromQueue)
+                    ? (context.private ? '为保护私密任务' : '为保护原任务信息') +
+                      '，默认使用本地规则' +
+                      (providers.length > 1 ? '，点「本地规则」可切换助手。' : '，当前账号仅可在站内处理。')
+                    : '请核对模型与参数，确认提交后才会排队。'}
               </p>
             </Frame>
           </Flexbox>
         </ThreadPrimitive.Root>
       </RuntimeProvider>
-      {comparison && (
+      {comparison && side && (
         <TopicPanel
           key={comparison.id}
           row={comparison}
+          editor={side}
           sources={labels}
           busy={!!busy}
           close={closePanel}
@@ -1515,13 +1975,17 @@ function Conversation(props) {
       <Dialog
         open={!!leaving}
         onOpenChange={(open) => {
-          if (!open) setLeaving(null)
+          if (!open) {
+            leaving?.cancel?.()
+            setLeaving(null)
+          }
         }}
       >
         <DialogPopup className="overflow-y-auto overscroll-contain">
           <DialogHeader>
             <DialogTitle>{temporary ? '离开临时对话？' : '离开并放弃草稿？'}</DialogTitle>
             <DialogDescription>
+              {pending || batch.running ? '离开会中断等待，已发出的请求可能仍会完成。' : ''}
               {temporary ? '此处的消息和草稿无法恢复。' : '未发送的文字与待上传文件将从本页移除。'}
               已上传或生成的模型仍保留在模型库。
             </DialogDescription>
@@ -1531,7 +1995,7 @@ function Conversation(props) {
             <Button
               onClick={() => {
                 setLeaving(null)
-                leaving?.()
+                leaving?.proceed()
               }}
             >
               离开
@@ -1544,5 +2008,13 @@ function Conversation(props) {
 }
 
 export default function Chat(props) {
-  return <Conversation key={props.user.historyId ?? props.user.id} {...props} />
+  const [collapsed, setCollapsed] = useRailCollapsed()
+  return (
+    <Conversation
+      key={props.user.historyId ?? props.user.id}
+      {...props}
+      collapsed={collapsed}
+      setCollapsed={setCollapsed}
+    />
+  )
 }

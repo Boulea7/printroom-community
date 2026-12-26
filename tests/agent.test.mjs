@@ -97,6 +97,7 @@ async function setup(t, config = {}) {
   })
   await register(app, ctx)
   t.after(async () => {
+    app.server.closeAllConnections()
     await app.close()
     db.close()
   })
@@ -244,15 +245,11 @@ test('Unconfigured and malformed input fail closed; budget limits calls', async 
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { hasBlender } from './blender-available.mjs'
 import models from '../server/models.mjs'
-import { transform } from '../server/blender.mjs'
+import { transform, ModelingError } from '../server/blender.mjs'
 
-const blender =
-  spawnSync(process.env.PRINTROOM_BLENDER || 'blender', ['-b', '--version'], {
-    timeout: 10000,
-  }).status === 0
-test('Chat → actual Blender draft → model library → second draft', { skip: !blender }, async (t) => {
+test('Chat → actual Blender draft → model library → second draft', { skip: !hasBlender }, async (t) => {
   const app = Fastify(),
     db = new DatabaseSync(':memory:')
   const dataDir = await mkdtemp(join(tmpdir(), 'printroom-agent-test-'))
@@ -628,7 +625,10 @@ test('Local model replies give only the resulting dimensions and leave detailed 
   ctx.model = () => source
   ctx.saveModel = async () => source
   const first = (await post('帮我做一个 80×60×32 mm 的收纳盒，壁厚 2 mm')).json()
-  assert.match(first.reply, /^已生成开口盒的 STL 草稿，未加入队列。\n单件 80 × 60 × 32 mm，1 份/)
+  assert.match(
+    first.reply,
+    /^已生成开口盒的 STL 草稿，壁厚和底厚均为 2 mm，未加入队列。\n单件 80 × 60 × 32 mm，1 份/,
+  )
   ctx.saveModel = async () => ({ ...source, id: 'edit', dimensions: [100, 75, 40] })
   const edit = (
     await post('宽改到 100 mm，打印两份', {
@@ -1047,13 +1047,38 @@ test('Stream errors are terminal and never contain raw diagnostics or invalid mo
   assert.doesNotMatch(geometry.body, /private-/)
 })
 
+test('Modeling guidance survives streaming and raw 504 errors stay private', async (t) => {
+  const { app, ctx } = await setup(t, mockCli())
+  const message = '生成 90x45x30 的收纳盒，壁厚2'
+  for (const [error, status, publicText] of [
+    [new ModelingError(504, '建模超时，请稍后重试。'), 504, '建模超时，请稍后重试。'],
+    [new ModelingError(429, '建模工作台正忙。'), 429, '建模工作台正忙。'],
+    [Object.assign(Error('private-path'), { statusCode: 504 }), 504, '服务暂不可用，请稍后重试'],
+  ]) {
+    ctx.transform = async () => {
+      throw error
+    }
+    const response = await streamAsk(app, { message })
+    assert.deepEqual(frames(response), [
+      { type: 'stage', stage: 'modeling' },
+      { type: 'error', status, error: publicText },
+    ])
+  }
+  ctx.transform = () => transform(null, { kind: 'box', width: 900 })
+  const response = await streamAsk(app, { message })
+  assert.match(frames(response).at(-1).error, /宽度范围/)
+})
+
 async function readFirstStageAndCancel(app, payload, stage) {
   const origin = await app.listen({ port: 0, host: '127.0.0.1' })
+  // Abort the HTTP request itself, just like Chat's stop button. Cancelling
+  // only a piped TextDecoderStream leaves the socket open in some Node 22 builds.
+  const control = new AbortController()
   const response = await fetch(origin + '/api/chat', {
     method: 'POST',
     headers: { ...streamHeaders, 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
-    signal: AbortSignal.timeout(3000),
+    signal: AbortSignal.any([control.signal, AbortSignal.timeout(3000)]),
   })
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
   let text = ''
@@ -1063,7 +1088,8 @@ async function readFirstStageAndCancel(app, payload, stage) {
     text += value
   }
   assert.deepEqual(JSON.parse(text), { type: 'stage', stage })
-  await reader.cancel()
+  control.abort()
+  await reader.cancel().catch((error) => assert.equal(error.name, 'AbortError'))
 }
 
 for (const mode of ['cli', 'api']) {
@@ -1115,4 +1141,17 @@ test('Disconnect during geometry prevents a subsequent draft save', { timeout: 6
   await new Promise((resolve) => setImmediate(resolve))
   assert.equal(saves, 0)
   assert.equal((await post('推荐耗材')).statusCode, 200)
+})
+
+test('model edits distinguish mesh time from box time without burying the action under a catalogue', async (t) => {
+  const { post, ctx } = await setup(t)
+  const model = ctx.model({ id: 5 }, 'm1')
+  model.geometry = { volumeMm3: 1610, surfaceMm2: 922, projectedZMm2: 460 }
+  const opts = { modelId: model.id }
+  const edit = (await post('不要黑色，换成白色 P L A Basic，打两份，填充百分之二十。', opts)).json()
+  assert.match(edit.reply, /2 份按几何粗估/)
+  assert.doesNotMatch(edit.reply, /相关材料参考|优先核对已登记/)
+  assert.match(edit.reply, /PLA Basic 白.*待验收/)
+  assert.deepEqual(edit.settings.materialIds, ['w'])
+  assert.match((await post('介绍一下 PLA Basic 的用途和风险', opts)).json().reply, /相关材料参考/)
 })

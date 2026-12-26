@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { checkFile, syncSnapshot } from '../scripts/export-public.mjs'
@@ -11,12 +11,15 @@ test('only named source files may cross the release boundary', () => {
     '../README.md',
     'public/inventory.json',
     'public/workshop/user.stl',
+    'server/google-credential.mjs',
+    'src/chat/ConversationSync.json',
     'public/workshop/printmark.stl',
     'public/workshop/user.webp',
     'public/workshop/model.gcode',
     'src/workshop/private.json',
     'src/workshop/catalog.local.mjs',
     'public/printers/unreviewed.webp',
+    'public/printers/unreviewed.glb',
     '.env',
     '.git/config',
     'src/unreviewed.jsx',
@@ -98,6 +101,7 @@ test('only named source files may cross the release boundary', () => {
 test('third-party inventories are pinned, complete and cannot admit sibling data', () => {
   for (const key of [
     'src/chat/Thread.Horizon.LICENSE',
+    'src/chat/Composer.Editor.LICENSE',
     'src/ui/LICENSE.flowbite-icons',
     'src/upstream/lobe/LICENSE',
     'src/upstream/lobe/README.md',
@@ -133,6 +137,36 @@ test('third-party inventories are pinned, complete and cannot admit sibling data
   }
 })
 
+test('Lobe UI direct imports in the attribution table follow the current page sources', () => {
+  const src = new URL('../src/', import.meta.url)
+  const attribution = readFileSync(new URL('upstream/lobe/README.md', src), 'utf8')
+  const direct = attribution.split('## 直接导入')[1].split('## 发送按钮与图标')[0]
+  const rows = direct.split('\n').filter((line) => line.startsWith('| ['))
+  const expected = []
+  for (const name of readdirSync(src, { recursive: true })
+    .map((path) => path.replaceAll('\\', '/'))
+    .sort()) {
+    if (name.startsWith('upstream/') || !/\.(?:jsx?|tsx?|css|mjs)$/.test(name)) continue
+    const contents = readFileSync(new URL(name, src), 'utf8')
+    const imports = new Set([...contents.matchAll(/['"]@lobehub\/ui\/([\w./-]+)['"]/g)].map((m) => m[1]))
+    if (imports.size)
+      expected.push(
+        '| [' +
+          name +
+          '](../../' +
+          name +
+          ') | ' +
+          [...imports]
+            .sort()
+            .map((path) => '`' + path + '`')
+            .join('、') +
+          ' |',
+      )
+  }
+  assert.ok(expected.length > 0)
+  assert.deepEqual(rows, expected)
+})
+
 test('Lobe UI maps reviewed files and preserves both upstream notices', () => {
   const base = new URL('../src/upstream/lobe/', import.meta.url)
   const notices = readFileSync(new URL('LICENSE', base), 'utf8')
@@ -140,7 +174,15 @@ test('Lobe UI maps reviewed files and preserves both upstream notices', () => {
   assert.match(notices, /Copyright \(c\) Atai Barkai/)
   const map = readFileSync(new URL('README.md', base), 'utf8')
   assert.match(map, /27afdbfcd35a1537b792718391471e9cd5d545a2/)
-  const rows = map.split('\n').filter((line) => line.startsWith('| `src/'))
+  const [before, adaptations] = map.split('## 适配清单')
+  const rowsFor = (text) => text.split('\n').filter((line) => line.startsWith('| `src/'))
+  const editor = rowsFor(before)
+  assert.equal(editor.length, 3)
+  for (const row of editor)
+    assert.match(row, /^\| `src\/react\/SendButton\/(?:components\/)?\w+\.tsx` \| `[a-f0-9]{64}` \|$/)
+  assert.match(before, /e6f7a0e96e503caa1c6bafb926ccb0a18b82db2e/)
+  assert.match(readFileSync(new URL('../../chat/Composer.Editor.LICENSE', base), 'utf8'), /MIT License/i)
+  const rows = rowsFor(adaptations)
   assert.ok(rows.length)
   const seen = new Set()
   for (const row of rows) {
@@ -149,7 +191,9 @@ test('Lobe UI maps reviewed files and preserves both upstream notices', () => {
     assert.match(hash, /^[a-f0-9]{64}$/)
     assert.ok(!seen.has(target + ':' + source))
     seen.add(target + ':' + source)
-    assert.ok(existsSync(new URL('../' + target, import.meta.url)), target)
+    const file = new URL('../' + target, import.meta.url)
+    assert.ok(existsSync(file), target)
+    assert.ok(readFileSync(file, 'utf8').includes(source), target + ' no longer names ' + source)
   }
 })
 
@@ -175,15 +219,39 @@ test('login attribution only references the reviewed public GitHub revisions', (
   }
 })
 
-test('approved gallery names also require a valid WebP header and length', () => {
-  const example = readFileSync(new URL('../public/h3c-studio.webp', import.meta.url))
-  checkFile('public/printers/a1-mini.webp', example)
-  checkFile('docs/preview/chat.webp', example)
-  checkFile('docs/preview/login.webp', example)
-  checkFile('docs/preview/workshop.webp', example)
-  assert.throws(() => checkFile('docs/preview/login.webp', example.subarray(0, 16)))
+test('approved screenshots and printer previews cannot be swapped with another valid WebP', () => {
+  const read = (path) => readFileSync(new URL('../' + path, import.meta.url))
+  const example = read('public/h3c-studio.webp')
+  checkFile('public/h3c-studio.webp', example)
+  const printers = 'a1-mini a1 p3c p2s p1s p1p x1 x1e x1c h2d h2d-pro h2s h2c generic a2l x2d'.split(' ')
+  for (const path of [
+    ...printers.map((name) => 'public/printers/' + name + '.webp'),
+    ...['chat', 'login', 'workshop'].map((name) => 'docs/preview/' + name + '.webp'),
+  ]) {
+    const image = read(path)
+    checkFile(path, image)
+    assert.equal(image.subarray(0, 4).toString(), 'RIFF')
+    assert.equal(image.subarray(8, 12).toString(), 'WEBP')
+    assert.equal(image.readUInt32LE(4), image.length - 8)
+    assert.throws(() => checkFile(path, image.subarray(0, 16)))
+    if (!image.equals(example)) assert.throws(() => checkFile(path, example), /上游文件/)
+    image[image.length - 1] ^= 1
+    assert.throws(() => checkFile(path, image), /上游文件/)
+  }
+  for (const path of [
+    'public/h3c-studio.glb',
+    'public/mark.svg',
+    'public/spool-white.png',
+    'public/spool-black.png',
+    'public/refill-white.png',
+    'public/refill-black.png',
+  ]) {
+    const file = read(path)
+    checkFile(path, file)
+    file[file.length - 1] ^= 1
+    assert.throws(() => checkFile(path, file), /上游文件/)
+  }
   assert.throws(() => checkFile('docs/preview/unknown.webp', example))
-  assert.throws(() => checkFile('public/printers/a1-mini.webp', example.subarray(0, 16)))
   assert.throws(() => checkFile('public/printers/uncatalogued.webp', example))
 })
 
@@ -241,4 +309,18 @@ test('preview never writes; export is separate and refuses unsafe targets', (t) 
   symlinkSync(dest, join(dir, 'link'), 'dir')
   assert.throws(() => syncSnapshot(join(dir, 'link'), entries, true), /符号链接/)
   assert.throws(() => syncSnapshot('relative', entries, true), /绝对路径/)
+})
+
+test('reviewed CC0 notices are preserved only for the pinned download', () => {
+  for (const key of [
+    'public/workshop/key.stl',
+    'public/workshop/fit.stl',
+    'public/workshop/chandra.webp',
+    'public/printers/p2s.glb',
+  ]) {
+    const original = readFileSync(new URL('../' + key, import.meta.url))
+    checkFile(key, original)
+    original[25] ^= 1
+    assert.throws(() => checkFile(key, original), /上游文件/)
+  }
 })

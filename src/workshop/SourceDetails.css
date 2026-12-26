@@ -1,0 +1,40 @@
+.model-origin {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-block: -4px 18px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.model-origin a {
+  min-width: 0;
+  color: var(--text);
+  text-underline-offset: 3px;
+  text-decoration: underline;
+  text-decoration-color: var(--muted);
+}
+.model-origin a:hover {
+  text-decoration-color: currentColor;
+}
+.model-origin a svg {
+  display: inline-block;
+  vertical-align: -2px;
+  margin-inline-start: 5px;
+}
+.file-origin {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: 13px;
+}
+.file-origin strong {
+  font-weight: 600;
+}
+.ws-info .file-origin dl {
+  padding-block: 6px;
+  gap: 4px;
+  margin: 0;
+  border: none;
+}

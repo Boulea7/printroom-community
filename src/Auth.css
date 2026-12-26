@@ -1,9 +1,12 @@
 .pr-auth {
   --auth-pad: clamp(16px, 1.65vw, 32px);
   --auth-muted: color-mix(in srgb, var(--text) 72%, var(--surface));
-  --auth-outline: #8d8d90;
+  --auth-outline: #c8c8ca;
+  --auth-gutter: clamp(24px, 2.65vw, 40px);
+  --auth-paper: #fafafa;
+  --auth-frame-shadow: 0 1px 2px #19191b09, 0 5px 12px -5px #19191b0d, 0 22px 54px -20px #19191b14;
   --auth-placeholder: #6c6c70;
-  --auth-input: #fdfdfd;
+  --auth-input: var(--surface);
   --auth-ring: color-mix(in srgb, var(--text) 90%, transparent);
   --auth-ease: cubic-bezier(0.22, 1, 0.36, 1);
   min-height: 100vh;
@@ -14,15 +17,17 @@
   grid-template-rows: minmax(0, auto);
   padding: var(--auth-pad);
   color: var(--text);
-  background: var(--surface);
+  background: var(--auth-paper);
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
-[data-theme='dark'] .pr-auth {
-  --auth-outline: #828286;
+:where([data-theme='dark']) .pr-auth {
+  --auth-outline: #515155;
+  --auth-paper: #121213;
+  --auth-frame-shadow: 0 10px 40px -10px #0006;
   --auth-placeholder: #a2a2a6;
-  --auth-input: #303032;
+  --auth-input: #252526;
 }
 .pr-auth :where(h1, p, figure) {
   margin: 0;
@@ -64,25 +69,14 @@
   padding: 0;
 }
 .pr-auth-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 23px;
-  font-weight: 680;
-  letter-spacing: -0.05em;
+  margin: 0 auto 10px;
 }
-.pr-auth-brand img {
-  height: 30px;
-  width: auto;
-}
-[data-theme='dark'] .pr-auth-brand img {
+[data-theme='dark'] .pr-auth-brand {
   filter: invert(1) hue-rotate(180deg);
 }
 .pr-auth .pr-auth-theme {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   color: var(--auth-muted);
 }
@@ -96,34 +90,44 @@
 [data-theme='dark'] .pr-auth-theme svg:first-child {
   display: inline-block;
 }
-
-/* shadcn login-02: one brand rail, one centered form, one device surface. */
 .pr-auth-column {
-  padding: clamp(12px, 1.3vw, 22px) clamp(24px, 2.7vw, 54px);
+  padding: 8px clamp(18px, 2vw, 42px);
   min-width: 0;
 }
 .pr-auth-main {
-  padding-block: 24px clamp(76px, 10vh, 110px);
+  padding-block: 22px clamp(46px, 8vh, 84px);
 }
 .pr-auth-box {
   width: 100%;
   min-width: 0;
-  max-width: 372px;
+  max-width: 432px;
+  border-radius: 24px;
+  border-color: var(--line);
+  box-shadow: var(--auth-frame-shadow);
+  background: var(--surface);
+}
+.pr-auth-box > [data-slot='card'] {
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 24px 24px 18px 18px;
+  border-color: var(--line);
+}
+.pr-auth-box [data-slot='card-panel'] {
+  padding: 0 var(--auth-gutter) 30px;
 }
 .pr-auth-box form {
   animation: pr-auth-in 0.27s cubic-bezier(0.23, 1, 0.32, 1) both;
 }
 .pr-auth-heading {
-  align-items: flex-start;
-  text-align: left;
-  margin-bottom: 30px;
+  padding: 36px var(--auth-gutter) 28px;
+  text-align: center;
   gap: 8px;
 }
 .pr-auth-heading h1 {
-  font-size: clamp(29px, 2.25vw, 34px);
-  line-height: 1.24;
+  font-size: clamp(25px, 2vw, 29px);
+  line-height: 1.25;
   font-weight: 650;
-  letter-spacing: -0.028em;
+  letter-spacing: -0.033em;
   text-wrap: balance;
 }
 .pr-auth-heading h1:focus {
@@ -131,8 +135,9 @@
   scroll-margin-block: 18px;
 }
 .pr-auth-heading p {
-  font-size: 15px;
-  line-height: 1.65;
+  font-size: 14px;
+  text-wrap: balance;
+  line-height: 1.6;
   letter-spacing: 0.005em;
   color: var(--auth-muted);
 }
@@ -141,7 +146,8 @@
   align-items: center;
   flex-direction: column;
   gap: 10px;
-  margin-top: 24px;
+  position: relative;
+  padding: 10px 16px;
 }
 .pr-auth-box fieldset {
   display: grid;
@@ -231,8 +237,8 @@
   width: 100%;
   min-width: 0;
   border: 1px solid var(--auth-outline);
-  border-radius: 12px;
-  box-shadow: none;
+  border-radius: 11px;
+  box-shadow: 0 1px 2px #16161806;
   background: var(--auth-input);
   transition:
     background 150ms var(--auth-ease),
@@ -243,7 +249,7 @@
   > :is([data-slot='input-control'], [data-slot='input-group']):where(
     :hover:not(:focus-within, :has(input:disabled))
   ) {
-  border-color: color-mix(in srgb, var(--text) 72%, var(--surface));
+  border-color: color-mix(in srgb, var(--text) 48%, var(--surface));
 }
 .pr-auth-field > :is([data-slot='input-control'], [data-slot='input-group']):focus-within {
   border-color: var(--text);
@@ -343,6 +349,8 @@
 }
 .pr-auth-remember {
   width: fit-content;
+  min-height: 42px;
+  margin-block: -10px;
   display: inline-flex;
   align-items: center;
   cursor: pointer;
@@ -353,7 +361,7 @@
   color: var(--text);
 }
 .pr-auth-remember [data-slot='checkbox'] {
-  border-color: var(--auth-muted);
+  border-color: color-mix(in srgb, var(--text) 48%, var(--surface));
   border-radius: 5px;
 }
 .pr-auth-remember [data-slot='checkbox-indicator'] {
@@ -407,6 +415,7 @@
   align-items: center;
 }
 .pr-auth-switch button {
+  min-height: 42px;
   font-size: 14px;
   color: var(--text);
   font-weight: 550;
@@ -527,7 +536,7 @@
   box-shadow: none;
 }
 .pr-auth-join .pr-auth-main {
-  padding-block: 16px 28px;
+  padding-block: 0 16px;
 }
 .pr-auth-join fieldset {
   gap: 14px;
@@ -541,10 +550,11 @@
   isolation: isolate;
   overflow: hidden;
   border-radius: clamp(18px, 2vw, 36px);
-  background: radial-gradient(ellipse at 55% 41%, #fdfdfd 8%, #f5f5f4 58%, #eaeae8 100%);
+  background: radial-gradient(ellipse at 62% 35%, #fff 0%, #f1f0ee 48%, #e1dfdb 100%);
+  box-shadow: inset 0 0 0 1px #18181806;
 }
 [data-theme='dark'] .pr-auth-showcase {
-  background: radial-gradient(ellipse at 54% 45%, #4c4d51, #242528 64%, #1d1e20);
+  background: radial-gradient(ellipse at 54% 45%, #515255, #262729 64%, #1b1b1d);
 }
 .pr-auth-mesh,
 .pr-auth-streams {
@@ -627,7 +637,7 @@
 }
 .pr-auth-device {
   position: absolute;
-  inset: 19% 4% 11%;
+  inset: 18% 4% 10%;
 }
 @keyframes pr-auth-in {
   from {
@@ -653,6 +663,7 @@
 }
 @media (max-width: 820px) {
   .pr-auth {
+    --auth-paper: var(--surface);
     margin-inline: auto;
     display: flex;
     flex-direction: column;
@@ -673,11 +684,23 @@
     order: 2;
   }
   .pr-auth-brand {
-    font-size: 21px;
-    gap: 8px;
+    width: 28px;
+    height: 28px;
+    margin: 0;
   }
-  .pr-auth-brand img {
-    height: 26px;
+  .pr-auth-box,
+  .pr-auth-box > [data-slot='card'] {
+    border: 0;
+    margin: 0;
+    clip-path: none;
+    box-shadow: none;
+  }
+  .pr-auth-box::before,
+  .pr-auth-box > [data-slot='card']::before {
+    display: none;
+  }
+  .pr-auth-box [data-slot='card-panel'] {
+    padding: 0;
   }
   .pr-auth-showcase {
     height: clamp(146px, 21svh, 188px);
@@ -709,17 +732,21 @@
     max-width: 100%;
   }
   .pr-auth-heading {
-    margin-bottom: 24px;
-    gap: 7px;
+    padding: 0 0 22px;
+    gap: 8px 10px;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    text-align: left;
   }
   .pr-auth-heading p {
+    grid-column: 1 / -1;
     font-size: 14px;
   }
   .pr-auth-heading h1 {
     font-size: 28px;
   }
   .pr-auth-footer {
-    margin-top: 16px;
+    padding: 12px 0 0;
     gap: 6px;
   }
   .pr-auth-field [data-slot='input-group-addon'] button {
@@ -745,18 +772,15 @@
   .pr-auth-create-password input {
     font-size: 16px;
   }
-  .pr-auth-switch button,
-  .pr-auth-remember {
-    min-height: 30px;
-  }
+
   .pr-auth-header {
-    padding-block: 14px;
+    padding-block: max(8px, env(safe-area-inset-top)) 8px;
   }
   .pr-auth-join .pr-auth-main {
     padding-block: 20px 0;
   }
   .pr-auth-join .pr-auth-heading {
-    margin-bottom: 18px;
+    padding-bottom: 18px;
   }
   .pr-auth-join .pr-auth-showcase {
     height: clamp(108px, 14svh, 132px);
@@ -772,7 +796,7 @@
     padding-block: 16px 24px;
   }
   .pr-auth-heading {
-    margin-bottom: 24px;
+    padding-block: 24px 20px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -836,20 +860,27 @@
   align-items: center;
   justify-content: center;
   gap: 7px;
-  margin-left: auto;
-  margin-right: 6px;
-  padding: 0 13px;
-  height: 36px;
-  border-radius: 20px;
+  padding: 0 10px;
+  height: 42px;
+  border-radius: 10px;
   color: var(--text);
   white-space: nowrap;
   font-size: 13px;
   font-weight: 550;
-  background: var(--soft);
-  border: 1px solid var(--line);
+  background: transparent;
+  border: 1px solid transparent;
+  box-shadow: none;
   transition:
     background 0.2s,
     border-color 0.2s;
+}
+.pr-auth-destination::before {
+  display: none;
+}
+.pr-auth-entry-label {
+  font-weight: 400;
+  color: var(--auth-muted);
+  margin-right: 3px;
 }
 .pr-auth-destination svg {
   width: 16px;
@@ -862,8 +893,8 @@
   min-height: 40px;
 }
 .pr-auth-header .pr-auth-destination:is(:hover, [data-popup-open]) {
-  background: var(--surface);
-  border-color: var(--auth-muted);
+  background: var(--soft);
+  border-color: var(--line);
 }
 .pr-auth-destination:focus-visible {
   outline: 2px solid var(--accent);
@@ -879,9 +910,8 @@
   .pr-auth-destination > svg {
     display: none;
   }
-  .pr-auth-brand {
-    font-size: 18px;
-    gap: 5px;
+  .pr-auth-heading h1 {
+    font-size: 23px;
   }
 }
 .pr-auth-caption {
@@ -1016,7 +1046,7 @@
     padding-block: 17px 12px;
   }
   .pr-auth-heading {
-    margin-bottom: 17px;
+    padding-bottom: 17px;
   }
   .pr-auth-box fieldset {
     gap: 13px;
@@ -1025,7 +1055,7 @@
     height: 132px;
   }
   .pr-auth-footer {
-    margin-top: 10px;
+    padding-top: 10px;
   }
 }
 @media (max-width: 820px) {
@@ -1041,7 +1071,7 @@
     padding-top: 10px;
   }
   .pr-auth[data-keyboard] .pr-auth-heading {
-    margin-bottom: 14px;
+    padding-bottom: 14px;
   }
   .pr-auth-join .pr-auth-box fieldset {
     gap: 12px;
@@ -1051,10 +1081,51 @@
   .pr-auth input {
     font-size: 16px;
   }
-  .pr-auth :is(.pr-auth-remember, .pr-auth-switch button) {
-    min-height: 34px;
-  }
+
   .pr-auth-box:focus-within {
     scroll-margin-bottom: max(28px, env(safe-area-inset-bottom));
+  }
+}
+
+.pr-auth-box .pr-auth-method {
+  width: 100%;
+  border-radius: 12px;
+}
+.pr-auth-method button {
+  border-radius: 10px;
+  min-height: 38px;
+  font-size: 14px;
+}
+.pr-auth-suggestion {
+  min-width: 0;
+  line-height: 1.5;
+}
+.pr-auth-suggestion button {
+  max-width: 100%;
+  min-height: 30px;
+  height: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  padding: 0;
+  text-align: start;
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.pr-auth-box .pr-auth-shared-help {
+  margin-top: 10px;
+  color: var(--auth-muted);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .pr-auth :is(.pr-auth-remember, .pr-auth-switch button, .pr-auth-provider button) {
+    min-height: 44px;
+  }
+  .pr-auth .pr-auth-method button {
+    min-height: 40px;
   }
 }

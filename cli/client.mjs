@@ -187,3 +187,189 @@ export function client(site, { pinSession = false } = {}) {
     },
   }
 }
+
+// These helpers are shared with the stdio server. Only local, fixed messages
+// can be forwarded to an Agent as errors.
+export class Hint extends Error {}
+const pick = (row, keys) => Object.fromEntries(keys.map((key) => [key, row[key]]))
+export const modelFields = ['id', 'name', 'size', 'format', 'triangles', 'dimensions', 'createdAt']
+
+export function supportedFile(name) {
+  return /\.(stl|obj|3mf)$/i.test(name) && !/\.(gcode|bgcode|gco|nc)(\.|$)/i.test(name)
+}
+
+export async function whoami(request, site) {
+  const { user } = await request('me')
+  if (!user) throw new Hint('请重新登录')
+  return { site, username: user.username, role: user.role }
+}
+
+export async function workshop(
+  request,
+  site,
+  { query = '', source = 'all', maxEdge, offset = 0, limit } = {},
+) {
+  const params = new URLSearchParams()
+  if (!['all', 'local', 'makerworld'].includes(source)) throw new Hint('来源请选择 all、local 或 makerworld')
+  if (query.trim().length > 80) throw new Hint('工坊搜索词限 80 字')
+  if (query.trim()) params.set('q', query.trim())
+  if (source !== 'all') params.set('source', source)
+  if (maxEdge !== undefined) {
+    if (!(maxEdge > 0 && maxEdge <= 10000 && Number(maxEdge.toFixed(3)) === maxEdge))
+      throw new Hint('最长边应大于 0 且不超过 10000 mm，最多保留三位小数')
+    params.set('maxEdge', String(maxEdge))
+  }
+  let items
+  try {
+    items = (await request('workshop' + (params.size ? '?' + params : ''))).items
+  } catch (e) {
+    if ([404, 405, 501].includes(e.status)) throw new Hint('此站点暂不支持工坊接口，请先升级或打开网页')
+    throw e
+  }
+  if (!Array.isArray(items)) throw new Hint('未收到工坊目录，请检查站点版本')
+  const rows = items.slice(offset, limit === undefined ? undefined : offset + limit).map((item) => {
+    const local = item.kind === 'local'
+    return {
+      ...pick(item, ['kind', 'id', 'title', 'category', 'description', 'author', 'license']),
+      ...(local
+        ? pick(item, ['dimensions', 'triangles', 'material'])
+        : { ...pick(item, ['region', 'url', 'profileId']), sourceModelId: item.modelId }),
+      preview: site + '/#workshop?id=' + encodeURIComponent(item.id),
+      importable: local,
+    }
+  })
+  return {
+    total: items.length,
+    items: rows,
+    notice: '仅查站内目录。工坊编号不是个人模型 ID。MakerWorld 仅列原作链接，请在原站核实许可并自行下载。',
+  }
+}
+
+export async function importWorkshop(request, site, id, approve) {
+  if (!/^[a-z0-9-]{1,80}$/.test(id) || id.startsWith('mw-'))
+    throw new Hint('只可导入站内模型，请先查 workshop')
+  const { items } = await workshop(request, site, { source: 'local' })
+  const item = items.find((entry) => entry.id === id && entry.importable)
+  if (!item) throw new Hint('此站内模型不可用，请重新查询工坊')
+  const preview = { site, item, submitted: false }
+  if ((await approve(item)) !== true)
+    return { ...preview, imported: false, notice: '核对模型和许可后加 --confirm 入库。不会入队。' }
+  const { model } = await request('workshop/import', { id })
+  if (!model?.id) throw new Hint('入库结果未确认，请先查个人模型库')
+  return { ...preview, imported: true, model: pick(model, modelFields), nextModelId: model.id }
+}
+
+function matchQuery(query, fields) {
+  const normalize = (s) =>
+    s
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[-_\s]/g, '')
+  const values = fields.filter((v) => v != null).map((v) => normalize(String(v)))
+  return query
+    .trim()
+    .split(/\s+/)
+    .map(normalize)
+    .every((term) => !term || values.some((value) => value.includes(term)))
+}
+
+export function ownModels(models, query = '') {
+  // Member-provided page links remain private to the website.
+  return models
+    .map((m) => ({
+      ...pick(m, [...modelFields, 'referenced']),
+      ...(['local', 'makerworld', 'smithsonian'].includes(m.source?.kind) && { origin: m.source.kind }),
+      ...(m.source?.kind === 'local' && { workshopId: m.source.id }),
+    }))
+    .filter((m) =>
+      matchQuery(query, [
+        m.id,
+        m.name,
+        m.format,
+        m.origin,
+        m.workshopId,
+        m.dimensions?.join('×'),
+        m.dimensions?.join('x'),
+      ]),
+    )
+}
+
+const { stockOf } = await import('./material-stock.mjs').catch((err) => {
+  if (err.code !== 'ERR_MODULE_NOT_FOUND') throw err
+  return import('../src/material-stock.mjs')
+})
+
+export function inventory(data, { query = '', grams, offset = 0, limit } = {}) {
+  if (grams !== undefined && !(Number.isFinite(grams) && grams > 0)) throw new Hint('所需克数必须为正数')
+  const rows = data.materials.filter((m) =>
+    matchQuery(query, [m.id, m.brand, m.material, m.color, m.diameter, m.hex, m.pack]),
+  )
+  const materials = rows.slice(offset, limit === undefined ? undefined : offset + limit).map((m) => {
+    const stock = stockOf(m)
+    const largest = stock.maxVerifiedRollG
+    const enough = Number.isFinite(largest) ? largest >= grams : stock.verifiedG < grams ? false : null
+    return {
+      ...pick(m, [
+        'id',
+        'brand',
+        'material',
+        'color',
+        'hex',
+        'diameter',
+        'pack',
+        'grams',
+        'rolls',
+        'available',
+        'verified',
+        'loaded',
+      ]),
+      ...stock,
+      ...(grams === undefined ? {} : { singleRollEnough: enough }),
+    }
+  })
+  return {
+    ...pick(data, ['connected', 'updatedAt', 'manualUpdatedAt', 'inventoryMode']),
+    manualSlots: data.manualSlots?.map((s) => pick(s, ['slot', 'materialId'])),
+    liveSlots: data.liveSlots?.map((s) => pick(s, ['slot', 'materialId', 'reportedG'])),
+    tools: data.tools
+      ?.filter((t) => matchQuery(query, [t.name, t.category]))
+      .map((t) => pick(t, ['name', 'category', 'count', 'verified'])),
+    total: rows.length,
+    materials,
+    ...(grams === undefined ? {} : { requiredG: grams }),
+    notice:
+      'available 仅表示可选，单卷按最大已验收余量核对，null 表示未知。上机看 liveSlots，手工登记和设备估重不能替代验收。',
+  }
+}
+
+export function reviewJob(job, model, selected, printer, advisories = []) {
+  const warnings = [...advisories]
+  const stock = selected.map((m) => {
+    const counts = stockOf(m)
+    const label = [m.material, m.color].filter(Boolean).join(' ') || m.id
+    if (counts.pendingG > 0)
+      warnings.push(label + ' 有 ' + counts.pendingG + ' g 待验收，已验收 ' + counts.verifiedG + ' g。')
+    if (counts.maxVerifiedRollG === null) warnings.push(label + ' 的最大可用单卷余量未知，请机主核对。')
+    if (m.pack === '补充装' || m.pack === '混合包装' || m.pack === '待核盘')
+      warnings.push(label + ' 请核对是否已装盘。')
+    return { id: m.id, ...counts, loaded: m.loaded ?? [] }
+  })
+  if (!printer.connected) warnings.push('设备未连接，开打时间待机主确认。')
+  return {
+    visibility: job.private ? '私密，机主仍可查看' : '公开，其他成员可见',
+    dimensionsMm: model.dimensions?.map((x) => Number(((x * job.settings.scale) / 100).toFixed(3))),
+    stock,
+    warnings,
+  }
+}
+
+export async function pinCodex(request, provider, expected) {
+  if (provider !== 'codex' && expected !== undefined) throw new Hint('只有 codex 支持指定连接方式')
+  if (provider === 'local') return {}
+  const { providers, codexMode } = await request('chat')
+  if (!providers.includes(provider)) throw new Hint('该助手尚不可用，请查 providers 后再选择')
+  if (provider !== 'codex') return {}
+  if (!['api', 'cli'].includes(codexMode) || (expected !== undefined && codexMode !== expected))
+    throw new Hint('Codex 连接方式有变，请查 providers 后再选择。未发送问题。')
+  return { codexMode }
+}

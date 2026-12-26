@@ -1,13 +1,63 @@
 // Keep this module standalone. CLI and MCP bundles import it directly.
 
+const positive = (n) => Number.isFinite(n) && n > 0
+const limit = 43200
+
+export function usesGeometry(model) {
+  const dims = model?.dimensions
+  const g = model?.geometry
+  if (!Array.isArray(dims) || dims.length !== 3 || !dims.every(positive) || !g) return false
+  const { volumeMm3: volume, surfaceMm2: area, projectedZMm2: projection } = g
+  if (!positive(volume) || !positive(area)) return false
+  if (projection != null && (!positive(projection) || projection > area)) return false
+  // Dimensions are rounded to 0.001 mm. Allow rounding, not a solid larger
+  // than the box or less surface area than a sphere of the same volume.
+  const box = dims.reduce((n, x) => n * (x + 0.001), 1)
+  return positive(box) && volume <= box && area ** 3 >= 36 * Math.PI * volume ** 2
+}
+
+// Single plate, PLA-like timing. Coefficients and held-out tests: docs/estimates.md.
+// These effective work rates are NOT extrusion settings or machine limits.
+function meshSeconds({ geometry, dimensions }, settings) {
+  const scale = settings.scale / 100
+  const [width, depth, height] = dimensions.map((v) => v * scale)
+  const { nozzle, layerHeight, infill, supports, copies, walls = 2 } = settings
+  const volume = geometry.volumeMm3 * scale ** 3
+  const area = geometry.surfaceMm2 * scale ** 2
+  // Sum of absolute triangle projections, top and bottom included. With
+  // volume and area alone, use a neutral split and no stacked-face bonus.
+  const projected = geometry.projectedZMm2
+  const horizontal = projected == null ? 0.5 : projected / geometry.surfaceMm2
+  const sides = 1 - horizontal
+  const skin = Math.min(1.15, Math.max(0.55, 2 * nozzle))
+  const shell = Math.min(volume, area * (sides * walls * nozzle + horizontal * skin))
+  const core = (volume - shell) * (infill / 100)
+
+  // Perimeters and small nozzles need more time than long infill runs.
+  const rate = 14 * (nozzle / 0.4) ** 0.9 * (layerHeight / 0.2) ** 0.75 * (nozzle <= 0.2 ? 0.4 : 1)
+  const extrusion = (shell * (1 + 0.9 * sides) + core * 0.5) / Math.min(28, rate)
+  const layers = height / layerHeight
+  const open = Math.max(0, 1 - volume / (width * depth * height))
+  const overlap = projected == null ? 1 : Math.min(2, (area * horizontal) / (2 * width * depth))
+  const travel = 4.5 * layers * (open * overlap) ** 2
+  const work = Math.max(extrusion, (shell + core) / 22) + 0.008 * area * horizontal + travel
+  // Pay warm-up once. Copies share the minimum layer cooling time.
+  return 480 + Math.max(4.5 * layers, work * copies * (supports ? 1.05 : 1))
+}
+
 export function estimate(model, settings) {
-  // Approximate by bounding box only. The slicer result, when provided, supersedes this.
-  const volume = model.dimensions?.reduce((n, x) => n * x, 1)
-  if (!volume || !Number.isFinite(volume)) return 60 * settings.copies
+  const changes = Math.max(0, (settings.materialIds?.length ?? 0) - 1) * 5
+  if (usesGeometry(model)) return Math.min(limit, Math.ceil(meshSeconds(model, settings) / 60 + changes))
+  // Older models and meshes without a reliable solid retain the box estimate.
+  const dims = model?.dimensions
+  if (!Array.isArray(dims) || dims.length !== 3 || !dims.every(positive))
+    return Math.min(limit, 60 * settings.copies)
+  const volume = dims.reduce((n, x) => n * x, 1)
+  if (!positive(volume)) return Math.min(limit, 60 * settings.copies)
   const fraction = 0.12 + (0.35 * settings.infill) / 100 + (settings.supports ? 0.06 : 0)
   const throughput = 6 * Math.sqrt(settings.layerHeight / 0.2) * (settings.nozzle / 0.4)
   const min = (volume * (settings.scale / 100) ** 3 * settings.copies * fraction) / (60 * throughput)
-  return Math.min(43200, Math.ceil(10 + min + (settings.materialIds.length - 1) * 5))
+  return Math.min(limit, Math.ceil(10 + min + changes))
 }
 
 export function formatTime(n) {
@@ -46,6 +96,59 @@ export function settingsFrom(input = {}, active) {
   }
   return value
 }
+// H3C only. Match the specific series marked incompatible with a 0.2 mm
+// nozzle. "Not recommended" combinations belong in materialAdvisories.
+// https://wiki.bambulab.com/zh/h3c/manual/filament-compatibility-guide
+const h3cOnly = (device) => device?.id === 'h3c' && device.support === 'h3c'
+const tpu = /\bTPU(?=\b|\d)/i
+const noFineNozzle =
+  /^(?:PLA (?:MARBLE|SPARKLE|GLOW|WOOD)|(?:PLA|PETG|ASA|PA6|PAHT|PET|PPA|PPS)[- ]CF|(?:ABS|PA6)[- ]GF|(?:PLA|ASA) AERO|SUPPORT FOR (?:ABS|PA\/PET)|PVA|TPU ?(?:95A(?: HF)?|90A|85A|75A|FOR AMS))$/
+const series = (m) =>
+  String(m.material ?? '')
+    .normalize('NFKC')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase()
+
+// Keep nozzle compatibility, feed paths and inter-material adhesion separate.
+// https://wiki.bambulab.com/zh/h3c/manual/tpu-printing-guide
+// https://us.store.bambulab.com/products/tpu-75a-2-85mm
+// https://wiki.bambulab.com/zh/knowledge-sharing/tpu-printing-guide
+export function materialAdvisories(selected, settings, active) {
+  const items = selected.filter(Boolean)
+  const notices = []
+  const soft75 = items.some((m) => m.diameter === 2.85 && /\bTPU[ -]?75A\b/.test(series(m)))
+  if (soft75 && items.some((m) => /^(?:PLA|PETG)\b/.test(series(m)))) {
+    notices.push(
+      'TPU 75A 与 PLA、PETG 不宜直接粘成一体。永久连接建议分件装配，若用 PLA 作可拆支撑，请在切片时单独指定并试打。',
+    )
+  }
+  if (!h3cOnly(active)) return notices
+  if (items.some((m) => m.diameter === 2.85 && tpu.test(m.material))) {
+    notices.push('2.85 mm 是线径。先烘干，用专用热端和 8 号直通口，从盘下方出线。勿插入普通自动进料口。')
+  }
+  const soft = items.filter((m) => m.diameter === 1.75 && /\bTPU[ -]?(?:95|90|85|75)A\b/.test(series(m)))
+  if (soft.length) {
+    notices.push('软质 TPU 先烘干，走直通口。2、4 号槽没有直通口，6 号直通口只建议单色打印。')
+    if (soft.some((m) => m.loaded?.some((n) => n === 2 || n === 4 || (n === 6 && items.length > 1))))
+      notices.push('设备上报的 TPU 槽位与所选打印方式不符，请机主先核对走线。')
+  }
+  if (items.some((m) => /(?:[- ](?:CF|GF)$|^PLA GLOW$)/.test(series(m))))
+    notices.push('增强或夜光耗材请核对耐磨喷嘴和进料阻力，优先考虑外挂料盘。')
+  if (items.some((m) => /^(?:PC|PC FR)$/.test(series(m))))
+    notices.push('PC 在 AMS 3H 进退料时容易断裂，请核对外挂进料方案。')
+  if (
+    settings.nozzle === 0.2 &&
+    items.some((m) => /^(?:PLA GALAXY|PLA TRANSLUCENT|PETG TRANSLUCENT)$/.test(series(m)))
+  )
+    notices.push('该系列不推荐 0.2 mm 喷嘴，建议改用 0.4 mm 并重新切片。')
+  if (settings.nozzle >= 0.6 && items.some((m) => /^(?:PLA SILK|(?:PLA|ASA) AERO)/.test(series(m))))
+    notices.push('丝绸或发泡系列不推荐当前大口径喷嘴，建议核对 0.4 mm 方案。')
+  if (items.length > 1 && items.some((m) => series(m) === 'PLA SILK DUAL COLOR'))
+    notices.push('双拼丝绸料在换色时可能翻转串色，建议单色试打。')
+  return notices
+}
+
 export function materialWarning(selected, settings, active) {
   if (selected.some((m) => !m?.available || !(m.grams > 0))) return '有材料已不可用，请重新选择。'
   const slots = active?.slotDiameters
@@ -55,10 +158,13 @@ export function materialWarning(selected, settings, active) {
     if (!limit) return active.model + ' 没有匹配 ' + m.diameter + ' mm 线材的料位。'
     if (selected.filter((item) => item.diameter === m.diameter).length > limit)
       return active.model + ' 最多可同时使用 ' + limit + ' 种 ' + m.diameter + ' mm 线材。'
-    if (active.id === 'h3c' && active.support === 'h3c' && m.diameter === 2.85) {
+    if (!h3cOnly(active)) continue
+    if (m.diameter === 2.85) {
       if (settings.nozzle === 0.2) return '软料专用路径不支持 0.2 mm 喷嘴。'
-      if (!/\bTPU\b/i.test(m.material)) return 'H3C 的 2.85 mm 直入口仅用于适配的 TPU 软料。'
+      if (!tpu.test(m.material)) return 'H3C 的 2.85 mm 直入口仅用于适配的 TPU 软料。'
     }
+    if (settings.nozzle === 0.2 && noFineNozzle.test(series(m)))
+      return m.material + ' 不支持 H3C 的 0.2 mm 喷嘴，请调整喷嘴或选材。'
   }
   if (settings.layerHeight > settings.nozzle * 0.8 + 1e-6) return '层高不得超过喷嘴直径的 80%。'
   return ''

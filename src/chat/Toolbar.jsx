@@ -14,9 +14,6 @@ import {
   ArrowDownToLine,
   ArrowLeft,
   ArrowUpRight,
-  Blocks,
-  Cloud,
-  Terminal,
   Pencil,
   Pin,
   PinOff,
@@ -27,8 +24,10 @@ import {
   Download,
   Ellipsis,
   GitBranch,
+  Link2,
+  Unlink,
   Info,
-  Menu as MenuIcon,
+  PanelLeft,
   RefreshCw,
   Share,
   ShieldCheck,
@@ -47,7 +46,7 @@ import ChatHeader from '@lobehub/ui/es/chat/ChatHeader/ChatHeader'
 import ChatHeaderTitle from '@lobehub/ui/es/chat/ChatHeader/ChatHeaderTitle'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import Segmented from '@lobehub/ui/es/Segmented/Segmented'
-import PrintMark from '../ui/PrintMark'
+import AssistantAvatar from './AssistantAvatar'
 import GlideMenu from '../upstream/beautiful/raw/components/primitives/GlideMenu'
 import { useMediaQuery } from '../upstream/coss/hooks/use-media-query'
 import { Toolbar as ToolbarRoot, ToolbarButton } from '../upstream/coss/ui/toolbar'
@@ -62,44 +61,20 @@ import {
 import { Dialog, DialogHeader, DialogPanel, DialogPopup, DialogTitle } from '../upstream/coss/ui/dialog'
 import { Tooltip, TooltipTrigger, TooltipContent } from '../upstream/coss/ui/tooltip'
 import { Button } from '../upstream/coss/ui/button'
+import { Checkbox } from '../upstream/coss/ui/checkbox'
+import { Input } from '../upstream/coss/ui/input'
+import {
+  durations,
+  previewText,
+  memberShareText,
+  shareLimit,
+  shareOptions,
+  sharingBlocked,
+} from './share-text.mjs'
 import { Textarea } from '../upstream/coss/ui/textarea'
 import { Context } from '../ui/ChatParts'
 import './Toolbar.css'
 
-// Pick only message text, then mask common sensitive patterns before manual review.
-function previewTurns(messages) {
-  return messages.flatMap(({ role, content }) => {
-    if (!['assistant', 'user'].includes(role) || typeof content !== 'string' || !content.trim()) return []
-    const text = content
-      .replace(
-        /-----BEGIN [^-\n]*PRIVATE KEY-----[\s\S]*?(?:-----END [^-\n]*PRIVATE KEY-----|$)/gi,
-        '[已隐藏密钥]',
-      )
-      .replace(/[\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, '')
-      .split(/\r?\n/)
-      .map((line) => {
-        if (
-          /(?:Bearer\s+|\b(?:gho|github_pat|AIza)[\w-]{20,}|\b(?:sk-|gh[pousr]_)[\w-]{12,}|otpauth:|PRIVATE KEY|(?:password|api[_ -]?key|token|secret|cookie|authorization|邮箱地址|收件地址|身份证|密码|验证码|邀请码|密钥)\s*["']?\s*[:：=是为\s])/i.test(
-            line,
-          )
-        )
-          return '[已隐藏可能敏感的内容]'
-        return line
-          .replace(
-            /(?:[a-z][\w+.-]{0,24}:\/\/|\/api\/|\/Users\/|\/home\/|[a-z]:\\|data:[a-z]+\/)[^\s]+/gi,
-            '[已隐藏地址]',
-          )
-          .replace(/[\w.+%-]{1,128}@[\w.-]{1,253}\.[a-z]{2,}/gi, '[已隐藏邮箱]')
-          .replace(/(?<!\d)(?:\+?86[ -]?)?1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)/g, '[已隐藏手机]')
-          .replace(/(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?::\d{1,5})?(?!\d)/g, '[已隐藏地址]')
-      })
-      .join('\n')
-    return [{ role, content: text.trim() }]
-  })
-}
-function previewText(turns) {
-  return turns.map(({ role, content }) => (role === 'user' ? '我' : '助手') + '\n' + content).join('\n\n')
-}
 // Keep headings readable without letting captured Markdown images, HTML or
 // reference links trigger requests when the downloaded file is opened.
 function markdownText(value) {
@@ -168,20 +143,260 @@ function ExportCard({ value, turns, node }) {
   )
 }
 
-function SharePreview({ messages, temporary }) {
-  const [sources] = useState(() => {
-    const reply = messages.findLast(
-      (m) => m.role === 'assistant' && typeof m.content === 'string' && m.content.trim(),
-    )
-    return {
-      完整对话: previewTurns(messages),
-      ...(reply ? { 最近回复: previewTurns([reply]) } : {}),
-    }
+const shareApi = '/api/shared-conversations'
+function requestShare({ api, user }, route, body, signal) {
+  return api(shareApi + route, {
+    signal,
+    headers: { 'X-Printroom-History': user.historyId },
+    ...(body && { method: 'POST', body }),
   })
+}
+const timeLabel = (ms) =>
+  new Date(ms).toLocaleString('zh-CN', { hour12: false, dateStyle: 'short', timeStyle: 'short' })
+
+function Revoke({ chat, id, onRemove }) {
+  const [step, setStep] = useState('idle')
+  const [error, setError] = useState('')
+  const lock = useRef(false)
+  async function revoke() {
+    if (lock.current) return
+    lock.current = true
+    setStep('busy')
+    setError('')
+    try {
+      await requestShare(chat, '/revoke', { id })
+      onRemove(id)
+    } catch (e) {
+      if (e.status === 404) onRemove(id)
+      else {
+        setError(e.message)
+        setStep('confirm')
+      }
+    } finally {
+      lock.current = false
+    }
+  }
+  if (step === 'idle')
+    return (
+      <Button variant="outline" onClick={() => setStep('confirm')}>
+        <Unlink />
+        撤销
+      </Button>
+    )
+  return (
+    <Flex gap={6}>
+      <p>撤销后，原链接将无法打开。</p>
+      <Flex horizontal gap={8}>
+        <Button variant="outline" disabled={step === 'busy'} onClick={() => setStep('idle')}>
+          取消
+        </Button>
+        <Button variant="destructive" loading={step === 'busy'} onClick={revoke}>
+          确认撤销
+        </Button>
+      </Flex>
+      {error && <span role="alert">{error}</span>}
+    </Flex>
+  )
+}
+
+function ManageShares({ chat }) {
+  const [items, setItems] = useState(null)
+  const [message, setMessage] = useState('')
+  const [round, setRound] = useState(0)
+  const { api, user } = chat
+  useEffect(() => {
+    const ctrl = new AbortController()
+    setMessage('')
+    setItems(null)
+    requestShare({ api, user }, '', null, ctrl.signal)
+      .then(({ items }) => {
+        if (!ctrl.signal.aborted) setItems(items)
+      })
+      .catch((e) => {
+        if (!ctrl.signal.aborted) setMessage(e.message)
+      })
+    return () => ctrl.abort()
+  }, [api, user.historyId, round])
+  function remove(id) {
+    setMessage('链接已失效。')
+    setItems((prev) => prev?.filter((row) => row.id !== id) ?? null)
+  }
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>管理分享链接</DialogTitle>
+      </DialogHeader>
+      <DialogPanel className="ctb-sheet">
+        <p>只列出你创建的有效链接。撤销后无法再次打开，已复制的文字仍可能保留。</p>
+        <div role="status">{message || (items ? (items.length ? '' : '暂无有效链接。') : '正在加载…')}</div>
+        {items?.map((row) => (
+          <div className="ctb-managed" key={row.id}>
+            <Flex gap={4} style={{ minWidth: 0 }}>
+              <bdi>{row.preview}</bdi>
+              <p className="ctb-times">
+                <span>{timeLabel(row.createdAt)} 创建</span>
+                <span>{timeLabel(row.expiresAt)} 到期</span>
+              </p>
+            </Flex>
+            <Revoke chat={chat} id={row.id} onRemove={remove} />
+          </div>
+        ))}
+        <Button variant="outline" disabled={!items && !message} onClick={() => setRound((n) => n + 1)}>
+          <RefreshCw />
+          刷新列表
+        </Button>
+      </DialogPanel>
+    </>
+  )
+}
+
+function CreatedLink({ created, chat, done }) {
+  const { copy, state } = useCopyFeedback()
+  const field = useRef(null)
+  const url = location.origin + '/#shared?key=' + created.key
+  return (
+    <Flex gap={10} className="ctb-created">
+      <strong role="status">成员链接已创建 · {timeLabel(created.expiresAt)} 到期</strong>
+      <p>请在关闭前复制。可在「更多对话操作 → 管理分享链接」撤销。删除原对话不会撤销链接。</p>
+      <Input
+        readOnly
+        autoComplete="off"
+        spellCheck={false}
+        aria-label="成员链接"
+        value={url}
+        ref={field}
+        onFocus={(event) => event.target.select()}
+      />
+      {state === 'error' && <span role="alert">请手动复制选中的链接。</span>}
+      <Flex horizontal gap={8} justify="space-between" wrap="wrap">
+        <Button
+          onClick={async () => {
+            if (!(await copy(url))) {
+              field.current?.focus()
+              field.current?.select()
+            }
+          }}
+        >
+          {state === 'copied' ? (
+            <>
+              <Check />
+              已复制链接
+            </>
+          ) : (
+            <>
+              <Copy />
+              复制链接
+            </>
+          )}
+        </Button>
+        <Revoke chat={chat} id={created.id} onRemove={done} />
+      </Flex>
+    </Flex>
+  )
+}
+
+const duration = Object.fromEntries(
+  durations.map((hours) => [hours <= 24 ? hours + ' 小时' : hours / 24 + ' 天', hours]),
+)
+
+function CreateLink({ chat, value, edit, back, busy, setBusy, onCreate, period, setPeriod }) {
+  const [reviewed, setReviewed] = useState(false)
+  const [error, setError] = useState('')
+  const lock = useRef(false)
+  const text = value.trim()
+  const overLimit = text.length > shareLimit
+  const redacted = overLimit ? text : memberShareText(text, chat.user.username)
+  const eligible = !sharingBlocked(chat) && !overLimit && !!text && redacted === text && reviewed
+  async function create() {
+    if (!eligible || lock.current) return
+    lock.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const result = await requestShare(chat, '', { text, hours: duration[period], confirmed: true })
+      onCreate(result)
+    } catch (e) {
+      setReviewed(false)
+      setError(e.message + ' 如未收到结果，请先查看「管理分享链接」。')
+    } finally {
+      setBusy(false)
+      lock.current = false
+    }
+  }
+  return (
+    <Flex gap={10} className="ctb-create">
+      <p>仅保存上方文字，拿到链接的本站成员登录后均可查看。收件人可复制或转发。</p>
+      <div className="ctb-range bui-theme" role="group" aria-label="分享链接有效期">
+        <Segmented
+          block
+          options={Object.keys(duration)}
+          value={period}
+          disabled={busy}
+          onChange={(v) => {
+            setPeriod(v)
+            setReviewed(false)
+          }}
+        />
+      </div>
+      {overLimit ? (
+        <span role="alert">请将文字缩短至 {shareLimit.toLocaleString('zh-CN')} 字以内。</span>
+      ) : redacted !== text ? (
+        <Button variant="outline" onClick={() => edit(redacted)}>
+          <ShieldCheck />
+          隐藏可能敏感的内容并重新核对
+        </Button>
+      ) : (
+        <label className="ctb-consent">
+          <Checkbox checked={reviewed} disabled={busy || !text} onCheckedChange={setReviewed} />
+          我已检查文字，确认不含个人信息或私密内容
+        </label>
+      )}
+      {error && <span role="alert">{error}</span>}
+      <Flex horizontal gap={8} justify="space-between" wrap="wrap">
+        <Button variant="outline" disabled={busy} onClick={back}>
+          返回导出
+        </Button>
+        <Button disabled={!eligible} loading={busy} onClick={create}>
+          <Link2 />
+          确认创建链接
+        </Button>
+      </Flex>
+    </Flex>
+  )
+}
+
+function SharePreview({ chat }) {
+  const { messages, temporary, shareIndex } = chat
+  const [sources] = useState(() => shareOptions(messages, shareIndex))
+  const [linkMode, setLinkMode] = useState(false)
+  const [period, setPeriod] = useState('24 小时')
+  const [sending, setSending] = useState(false)
+  const [created, setCreated] = useState(null)
+  const [editVersion, setEditVersion] = useState(0)
+  const blocked = sharingBlocked(chat)
+  useEffect(() => {
+    if (!created) return
+    const timer = setTimeout(
+      () => {
+        setCreated(null)
+        setLinkMode(false)
+        setImageStatus('链接已过期。')
+      },
+      Math.max(0, created.expiresAt - Date.now()),
+    )
+    return () => clearTimeout(timer)
+  }, [created])
+
+  function edit(text) {
+    reset()
+    setImageStatus('')
+    setDrafts((prev) => ({ ...prev, [scope]: text }))
+    setEditVersion((n) => n + 1)
+  }
   const [drafts, setDrafts] = useState(() =>
     Object.fromEntries(Object.entries(sources).map(([scope, turns]) => [scope, previewText(turns)])),
   )
-  const [scope, setScope] = useState('完整对话')
+  const [scope, setScope] = useState(() => Object.keys(sources)[0])
   const value = drafts[scope]
   const area = useRef(null)
   const poster = useRef(null)
@@ -257,19 +472,20 @@ function SharePreview({ messages, temporary }) {
   return (
     <>
       <DialogHeader>
-        <DialogTitle>分享对话文字</DialogTitle>
+        <DialogTitle>{shareIndex != null ? '分享这条回复' : '分享对话文字'}</DialogTitle>
       </DialogHeader>
       <DialogPanel className="ctb-sheet">
         <p>
-          已尝试隐藏敏感信息，请再检查。只导出当前版本，不附模型或其他分支。编辑后 JSON
-          将保存为文本字段。打印时可关闭浏览器页眉页脚。
+          {shareIndex != null ? '只包含选中的回复。' : '只包含当前版本的文字。'}
+          不附模型和其他分支。已尝试脱敏，请再核对。
         </p>
-        {temporary && <p>临时对话的副本仍可留在剪贴板、下载目录或打印记录中。</p>}
-        {Object.keys(drafts).length > 1 && (
+        {temporary && <p>临时对话不能创建链接，导出的副本仍可能保留。</p>}
+        {blocked && !temporary && <p>私密任务的对话不能创建分享链接。</p>}
+        {!created && Object.keys(drafts).length > 1 && (
           <div className="ctb-range bui-theme" role="group" aria-label="分享范围">
             <Segmented
               block
-              disabled={capturing}
+              disabled={capturing || sending}
               options={Object.keys(drafts)}
               value={scope}
               onChange={(next) => {
@@ -284,91 +500,131 @@ function SharePreview({ messages, temporary }) {
           aria-label="分享前编辑对话"
           ref={area}
           value={value}
+          autoComplete="off"
           className="ctb-preview"
           spellCheck={false}
-          readOnly={capturing}
-          onChange={(e) => {
-            reset()
-            setImageStatus('')
-            setDrafts({ ...drafts, [scope]: e.target.value })
-          }}
+          readOnly={capturing || sending || !!created}
+          onChange={(e) => edit(e.target.value)}
         />
         {capturing && value.length <= imageLimit && (
           <ExportCard value={value} turns={sources[scope]} node={poster} />
         )}
-        <div className="ctb-actions">
-          <Button
-            variant="outline"
-            aria-label="下载文本文件"
-            disabled={!value.trim() || capturing}
-            onClick={() => save('txt')}
-          >
-            <FileText />
-            TXT
-          </Button>
-          <Button
-            variant="outline"
-            aria-label="下载 Markdown 文件"
-            disabled={!value.trim() || capturing}
-            onClick={() => save('md')}
-          >
-            <Download />
-            Markdown
-          </Button>
-          <Button
-            variant="outline"
-            aria-label="下载 JSON 文件"
-            disabled={!value.trim() || capturing}
-            onClick={() => save('json')}
-          >
-            <FileJson />
-            JSON
-          </Button>
-          <Button
-            variant="outline"
-            aria-label="下载 PNG 长图"
-            disabled={!value.trim() || capturing}
-            onClick={() => {
-              reset()
-              setImageStatus('')
-              setCapturing(true)
+        {created ? (
+          <CreatedLink
+            chat={chat}
+            created={created}
+            done={() => {
+              setCreated(null)
+              setLinkMode(false)
+              setImageStatus('链接已失效。')
             }}
-          >
-            <ImageDown />
-            {capturing ? '生成中…' : 'PNG 长图'}
-          </Button>
-          <Button
-            variant="outline"
-            aria-label="打印预览或另存为 PDF"
-            disabled={!value.trim() || capturing}
-            onClick={() => window.print()}
-          >
-            <Printer />
-            打印 / PDF
-          </Button>
-          <Button
-            disabled={!value.trim() || capturing}
-            onClick={async () => {
-              setImageStatus('')
-              if (!(await copy(value))) {
-                area.current?.focus()
-                area.current?.select()
-              }
-            }}
-          >
-            {state === 'copied' ? (
-              <>
-                <Check />
-                已复制
-              </>
-            ) : (
-              <>
-                <Copy />
-                复制文字
-              </>
+          />
+        ) : linkMode && !blocked ? (
+          <CreateLink
+            chat={chat}
+            key={scope + editVersion}
+            period={period}
+            setPeriod={setPeriod}
+            value={value}
+            edit={edit}
+            busy={sending}
+            setBusy={setSending}
+            onCreate={setCreated}
+            back={() => setLinkMode(false)}
+          />
+        ) : (
+          <>
+            {!blocked && (
+              <Button
+                size="lg"
+                disabled={!value.trim() || capturing}
+                onClick={() => {
+                  reset()
+                  setImageStatus('')
+                  setLinkMode(true)
+                }}
+              >
+                <Link2 />
+                创建成员链接
+              </Button>
             )}
-          </Button>
-        </div>
+            <div className="ctb-actions">
+              <Button
+                variant="outline"
+                aria-label="下载文本文件"
+                disabled={!value.trim() || capturing}
+                onClick={() => save('txt')}
+              >
+                <FileText />
+                TXT
+              </Button>
+              <Button
+                variant="outline"
+                aria-label="下载 Markdown 文件"
+                disabled={!value.trim() || capturing}
+                onClick={() => save('md')}
+              >
+                <Download />
+                Markdown
+              </Button>
+              <Button
+                variant="outline"
+                aria-label="下载 JSON 文件"
+                disabled={!value.trim() || capturing}
+                onClick={() => save('json')}
+              >
+                <FileJson />
+                JSON
+              </Button>
+              <Button
+                variant="outline"
+                aria-label="下载 PNG 长图"
+                disabled={!value.trim() || capturing}
+                onClick={() => {
+                  reset()
+                  setImageStatus('')
+                  setCapturing(true)
+                }}
+              >
+                <ImageDown />
+                {capturing ? '生成中…' : 'PNG 长图'}
+              </Button>
+              <Button
+                variant="outline"
+                aria-label="打印预览或另存为 PDF"
+                disabled={!value.trim() || capturing}
+                onClick={() => window.print()}
+              >
+                <Printer />
+                打印 / PDF
+              </Button>
+              <Button
+                variant={blocked ? 'default' : 'outline'}
+                disabled={!value.trim() || capturing}
+                onClick={async () => {
+                  setImageStatus('')
+                  if (!(await copy(value))) {
+                    area.current?.focus()
+                    area.current?.select()
+                  }
+                }}
+              >
+                {state === 'copied' ? (
+                  <>
+                    <Check />
+                    已复制
+                  </>
+                ) : (
+                  <>
+                    <Copy />
+                    复制文字
+                  </>
+                )}
+              </Button>
+            </div>
+            <p>编辑后，JSON 只保存文字。打印时可关闭页眉页脚。</p>
+          </>
+        )}
         {createPortal(
           <article className="ctb-print">
             <h1>Printroom · 打印对话</h1>
@@ -403,9 +659,12 @@ function assistantDetail(id, codexMode) {
   if (id === 'claude') return '通过 Anthropic API 处理'
   return '使用站点已配置的助手'
 }
-function ProviderSymbol({ id, codexMode }) {
-  const Icon = id === 'local' ? Blocks : id === 'codex' && codexMode === 'cli' ? Terminal : Cloud
-  return <Icon size={18} aria-hidden />
+function ProviderSymbol({ id }) {
+  return (
+    <span className="ctb-symbol" aria-hidden>
+      <AssistantAvatar provider={id} size={20} />
+    </span>
+  )
 }
 function Information({ chat }) {
   const { provider, sources, codexMode } = chat
@@ -419,7 +678,7 @@ function Information({ chat }) {
         {providers.map((id) => (
           <div className="ctb-fact" key={id}>
             <strong className="ctb-source">
-              <ProviderSymbol id={id} codexMode={codexMode} />
+              <ProviderSymbol id={id} />
               {sources[id]}
               {id === provider && ' · 使用中'}
             </strong>
@@ -466,7 +725,13 @@ function Sheet({ dialog, dismiss, chat }) {
       }}
     >
       <DialogPopup className="ctb-popup" closeProps={{ 'aria-label': '关闭' }}>
-        {dialog === 'share' ? <SharePreview {...chat} /> : <Information chat={chat} />}
+        {dialog === 'share' ? (
+          <SharePreview chat={chat} />
+        ) : dialog === 'links' ? (
+          <ManageShares chat={chat} />
+        ) : (
+          <Information chat={chat} />
+        )}
       </DialogPopup>
     </Dialog>
   )
@@ -528,7 +793,7 @@ export function AssistantMenu({ chat }) {
             />
           }
         >
-          {selected && <ProviderSymbol id={selected} codexMode={codexMode} />}
+          {selected && <ProviderSymbol id={selected} />}
           <span>{label}</span>
           <ChevronDown size={16} />
         </MenuTrigger>
@@ -558,7 +823,7 @@ export function AssistantMenu({ chat }) {
               {active.map((id) => (
                 <MenuRadioItem key={id} value={id} disabled={!!busy} label={sources[id]}>
                   <span className="ctb-option">
-                    <ProviderSymbol id={id} codexMode={codexMode} />
+                    <ProviderSymbol id={id} />
                     <span className="ctb-description">
                       <strong>{sources[id]}</strong>
                       <small>{assistantDetail(id, codexMode)}</small>
@@ -715,7 +980,6 @@ export default function Toolbar({ chat }) {
         mobile={mobile}
         logo={
           <>
-            {!empty && !compact && <PrintMark size={28} />}
             <Topic chat={chat} />
             {temporary && !compact && <Badge className="ctb-indicator">不保存</Badge>}
           </>
@@ -728,7 +992,8 @@ export default function Toolbar({ chat }) {
                 title="展开对话侧栏"
                 aria-label="展开对话侧栏"
                 onClick={() => setDrawer(true)}
-                icon={MenuIcon}
+                aria-expanded={drawer}
+                icon={PanelLeft}
               />
             )}
             {context?.fromSubmit && !mobile && (
@@ -839,6 +1104,10 @@ export default function Toolbar({ chat }) {
                     </>
                   )}
                   <hr />
+                  <MenuItem onClick={() => openSheet('links')}>
+                    <Link2 />
+                    管理分享链接
+                  </MenuItem>
                   <MenuItem onClick={() => openSheet('info')}>
                     <Info />
                     关于打印助手
@@ -878,7 +1147,20 @@ export default function Toolbar({ chat }) {
           </>
         }
       />
-      {dialog && <Sheet key={dialog} dialog={dialog} dismiss={() => show('')} chat={chat} />}
+      {dialog && (
+        <Sheet key={dialog + (current ?? '')} dialog={dialog} dismiss={() => show('')} chat={chat} />
+      )}
+      {!dialog &&
+        canShare &&
+        Number.isInteger(chat.shareIndex) &&
+        messages[chat.shareIndex]?.role === 'assistant' && (
+          <Sheet
+            key={'reply-' + current + '-' + chat.shareIndex}
+            dialog="share"
+            dismiss={() => chat.setShareIndex(null)}
+            chat={chat}
+          />
+        )}
     </>
   )
 }

@@ -1,4 +1,6 @@
 import { h3c } from '../src/catalog.mjs'
+import { stockOf } from '../src/material-stock.mjs'
+import { receiptError } from '../src/material-receipt.mjs'
 import { z } from 'zod'
 import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
@@ -39,7 +41,7 @@ const slotNumber = (n, device) => Number.isInteger(n) && n >= 1 && n <= device.s
 const fits = (n, item, device) =>
   device.support !== 'display' &&
   item?.diameter === device.slotDiameters[n - 1] &&
-  (!isH3C(device) || item.diameter !== 2.85 || /\bTPU\b/i.test(item.material))
+  (!isH3C(device) || item.diameter !== 2.85 || /\bTPU(?=\b|\d)/i.test(item.material))
 const fail = (statusCode, message) => {
   throw Object.assign(new Error(message), { statusCode })
 }
@@ -69,7 +71,7 @@ function project(data) {
   const groups = new Map()
   for (const r of data.rolls) {
     const grams = balance.get(r.id)
-    valid(grams >= 0 && grams <= r.netG)
+    valid(grams >= 0 && grams <= r.netG && (r.shared === undefined || typeof r.shared === 'boolean'))
     if (!grams || r.shared === false) continue
     valid(
       [r.brand, r.material, r.color].every(label) &&
@@ -96,18 +98,29 @@ function project(data) {
         grams: 0,
         rolls: 0,
         verified: true,
+        verifiedG: 0,
+        pendingG: 0,
+        verifiedRolls: 0,
+        maxVerifiedRollG: 0,
         loaded: [],
-
         pack: r.pack,
       })
     const g = groups.get(id)
     g.grams = round(g.grams + grams)
     g.rolls++
-    g.verified &&= r.verified
+    if (r.verified) {
+      g.verifiedG = round(g.verifiedG + grams)
+      g.verifiedRolls++
+      g.maxVerifiedRollG = Math.max(g.maxVerifiedRollG, grams)
+    } else {
+      g.pendingG = round(g.pendingG + grams)
+      g.verified = false
+    }
     if (g.pack !== r.pack) g.pack = '混合包装'
   }
   const equipment = new Map()
   for (const a of data.assets) {
+    valid(a.shared === undefined || typeof a.shared === 'boolean')
     if (a.shared === false || !tools.has(a.name)) continue
     valid(Number.isSafeInteger(a.count) && a.count > 0 && typeof a.verified === 'boolean')
     const item = equipment.get(a.name) || {
@@ -138,15 +151,17 @@ function liveMapping(printer, materials, device) {
     )
     // A repeated slot or ambiguous SKU must not appear as a confirmed match.
     const id = !slots.has(s.slot) && matches.length === 1 ? matches[0].id : null
-    slots.set(s.slot, id)
+    const slot = { slot: s.slot, materialId: id }
+    // Only expose an estimate for a unique match, never merge it into the ledger.
+    if (id && Number.isFinite(s.grams) && s.grams >= 0 && s.grams <= 5000) slot.reportedG = s.grams
+    slots.set(s.slot, slot)
   }
-  return [...slots]
-    .sort(([a], [b]) => a - b)
-    .map(([slot, materialId]) => {
-      const item = materials.find((m) => m.id === materialId)
-      if (item) item.loaded.push(slot)
-      return { slot, materialId }
-    })
+  const result = [...slots.values()].sort((a, b) => a.slot - b.slot)
+  for (const { slot, materialId } of result) {
+    const item = materials.find((m) => m.id === materialId)
+    if (item) item.loaded.push(slot)
+  }
+  return result
 }
 
 const textField = z
@@ -177,6 +192,9 @@ const changeSchema = z.discriminatedUnion('kind', [
       pack: z.enum([...labels, '混合包装']),
       rolls: z.number().int().min(0).max(100000),
       grams: z.number().nonnegative().refine(mass),
+      verifiedRolls: z.number().int().positive().max(100000).optional(),
+      verifiedG: z.number().positive().refine(mass).optional(),
+      maxVerifiedRollG: z.number().positive().refine(mass).nullable().optional(),
     }),
   }),
   z.strictObject({
@@ -211,7 +229,7 @@ function localInventory(db, readManual, writeManual) {
       const list = material ? result.materials : result.tools
       if (admin) list.push({ ...spec, active, id: row.id, version: row.version })
       else if (active && (material ? spec.grams : spec.count) > 0) {
-        if (material) list.push({ ...spec, id: row.id, loaded: [] })
+        if (material) list.push({ ...spec, ...stockOf(spec), id: row.id, loaded: [] })
         else list.push(spec)
       }
     }
@@ -224,7 +242,8 @@ function localInventory(db, readManual, writeManual) {
     const { kind, item } = parsed.data
     const { id, version, ...spec } = item
     const material = kind === 'material'
-    if (material && (spec.grams === 0) !== (spec.rolls === 0)) fail(400, '用尽时卷数和余量请同时填零')
+    const issue = material && receiptError(spec)
+    if (issue) fail(400, issue)
     const key = material ? [spec.brand, spec.material, spec.color, spec.hex, spec.diameter] : [spec.name]
     const sku = JSON.stringify(key).toLowerCase()
     const ref = id ?? (material ? 'm_' : 't_') + randomUUID()

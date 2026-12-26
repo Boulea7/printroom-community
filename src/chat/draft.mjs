@@ -1,3 +1,5 @@
+import { transferPreferences } from '../task-preferences.mjs'
+
 // Page memory only. Never write unsent text, File objects or draft context to browser storage.
 export function createDraftBuffer() {
   const threads = new Map()
@@ -17,6 +19,12 @@ export function createDraftBuffer() {
       ) {
         loose.unshift({ key: ++sequence, value })
       }
+    },
+    peek(id) {
+      return threads.get(id)
+    },
+    hasText() {
+      return [...threads.values()].some((draft) => draft.text?.trim())
     },
     take(id) {
       if (!id) return
@@ -38,6 +46,9 @@ export function createDraftBuffer() {
     },
     hasFiles() {
       return loose.some((row) => hasFiles(row.value)) || [...threads.values()].some(hasFiles)
+    },
+    hasUnsent() {
+      return loose.length > 0 || [...threads.values()].some((d) => hasFiles(d) || d.text?.trim())
     },
     discard(id) {
       if (id) threads.delete(id)
@@ -104,7 +115,9 @@ export function submissionDraft({ context, entry, original, materials = [] }) {
   }
   const checked = safeMaterials(settings, materials)
   const draft = same && context.draft ? { ...context.draft } : {}
-  if (context.draft?.private || context.private) draft.private = true
+  const preferences = transferPreferences(context)
+  if (preferences.private) draft.private = true
+  if (preferences.delivery === 'shipping') draft.delivery = 'shipping'
   if (same && (Object.keys(entry.settings || {}).length || checked !== settings || original?.settings))
     draft.durationMin = ''
   return { model, settings: checked, draft }
@@ -113,4 +126,73 @@ export function submissionDraft({ context, entry, original, materials = [] }) {
 // Regenerating a previous turn should not replace the user's active attachment or unsent draft.
 export function resultingModel({ retryTurn, current, generated, source }) {
   return retryTurn ? current : generated || source
+}
+
+// Submission fields outlive a route. Only an explicit question may carry them into chat.
+// Consume that request even if the user leaves before the lazy chat module has mounted.
+export function workspaceTransition(state, page) {
+  if (state.page === page) return state
+  const { chatDraft, message, fromSubmit, ...initial } = state.initial
+  if (page !== 'chat') return { page, initial }
+  if (!chatDraft && !message) return { page, initial, chatEntry: {} }
+
+  const entry = {}
+  // Keep background order details out of a new design or an unrelated attachment.
+  if (
+    !chatDraft?.fresh &&
+    !chatDraft?.file &&
+    ['submit', 'models', 'queue', 'workshop'].includes(state.page)
+  ) {
+    const { model, settings, draft, delivery } = initial
+    Object.assign(entry, { model, settings, draft, delivery, private: initial.private, fromSubmit })
+    if (state.page === 'queue') entry.fromQueue = true
+    if (model?.source) {
+      const { source, ...geometry } = model
+      entry.model = geometry
+    }
+  }
+  if (state.page === 'materials' && chatDraft?.materialIds?.length)
+    entry.settings = { materialIds: [...chatDraft.materialIds] }
+  const hasAttachment = entry.model || chatDraft?.file
+  return {
+    page,
+    initial,
+    chatEntry: {
+      ...entry,
+      private: entry.private === true || entry.draft?.private === true,
+      chatDraft: {
+        ...chatDraft,
+        text: chatDraft?.text || message || '',
+        provider: hasAttachment || entry.fromSubmit ? 'local' : chatDraft?.provider || 'local',
+      },
+    },
+  }
+}
+
+// A docked panel can display an earlier version or the input file of an edited result.
+// Do not substitute that input when the expected generated model has gone missing.
+export function previewTarget(messages, preview, dock) {
+  if (dock) {
+    if (!dock.id) return null
+    for (const turn of messages) {
+      if (turn.model?.id === dock.id) return turn.model
+      if (turn.sourceModel?.id === dock.id) return turn.sourceModel
+    }
+    return null
+  }
+  if (preview == null) return null
+  const turn = messages.find((item) => item.key === preview)
+  if (!turn || turn.missingModel) return null
+  return turn.model || (!turn.modelId && turn.sourceModel) || null
+}
+
+// Reopening a stored CLI conversation does not authorize forwarding it to an API (or vice versa).
+export function restoredChoice(turn) {
+  if (turn?.provider !== 'codex') return turn?.provider || 'local'
+  return { provider: 'codex', codexMode: turn.codexMode }
+}
+
+export function resolvedChoice(choice, codexMode) {
+  if (choice?.provider !== 'codex') return choice
+  return codexMode && choice.codexMode === codexMode ? 'codex' : ''
 }

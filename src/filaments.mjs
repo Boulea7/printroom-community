@@ -230,9 +230,10 @@ export const filaments = [
     '专项',
     '夜光标识',
     '仅按项目补货',
-    '核对耐磨喷嘴、口径和供料设备',
-    '颗粒会磨损喷嘴及料路',
+    '用 0.4、0.6 或 0.8 mm 耐磨喷嘴，勿用 0.2 mm',
+    '夜光颗粒易堵细喷嘴、磨损料路，不适用 AMS Lite',
     '夜光 荧光 特殊',
+    'https://bambulab.cn/zh-cn/filament-guide',
   ),
   preset(
     'pla-wood',

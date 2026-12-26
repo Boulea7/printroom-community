@@ -1,7 +1,9 @@
+import { usageFor } from './usage-export.mjs'
 import LobeStatistic from '@lobehub/ui/es/Statistic/Statistic'
 import Empty from '@lobehub/ui/es/Empty/Empty'
 import { useState, useMemo, useEffect, useRef } from 'react'
 import {
+  Calculator,
   Weight,
   ArrowRight,
   ListChecks,
@@ -202,7 +204,15 @@ function ExportDialog({ usage, rows, filtered, admin, period }) {
                 grams(usage.actual.grams) +
                 '。文件包含实际用料、工时、电量、运杂费和赔付。导出不会扣减库存。'}
           </AlertDialogDescription>
-          {!csv && <JobNumber id={usage.id} />}
+          {!csv && (
+            <>
+              <p className="mt-meta">
+                净打印 {time(usage.actual.printMin)} · 计费机时 {time(usage.actual.machineMin)}
+                。账本按计费机时计入设备成本。
+              </p>
+              <JobNumber id={usage.id} />
+            </>
+          )}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogClose render={<Button variant="ghost" />}>取消</AlertDialogClose>
@@ -298,32 +308,6 @@ function download(rows, admin, period) {
 }
 
 // Use a whitelist. Never send a model name, note, private cost rate or owner profile to another ledger.
-function usageFor(job, admin) {
-  const { id, status, actual } = job
-  if (
-    !admin ||
-    !['completed', 'failed'].includes(status) ||
-    !Number.isFinite(actual?.grams) ||
-    Math.round(actual.grams * 100) <= 0
-  )
-    return null
-  const fields = [
-    'grams',
-    'wasteG',
-    'machineMin',
-    'laborMin',
-    'energyKwh',
-    'shipping',
-    'other',
-    'compensation',
-  ]
-  return {
-    schema: 'printroom.usage.v1',
-    id,
-    status,
-    actual: Object.fromEntries(fields.map((k) => [k, Number.isFinite(actual[k]) ? actual[k] : null])),
-  }
-}
 function downloadUsage(record) {
   const a = document.createElement('a')
   a.href = URL.createObjectURL(new Blob([JSON.stringify(record, null, 2)], { type: 'application/json' }))
@@ -1107,7 +1091,15 @@ function HeaderCell({ label, sortKey, sort, onSort, className = '' }) {
         onClick={() => onSort(sortKey)}
         aria-label={label + '排序'}
       >
-        <span className="truncate">{label}</span>
+        <span className="truncate">
+          {sortKey === 'time' ? (
+            <>
+              <span className="mt-label-extra">打印</span>时长
+            </>
+          ) : (
+            label
+          )}
+        </span>
         {sortKey && (
           <span
             className={`records-sort ${sort.key === sortKey ? 'is-visible' : ''}`}
@@ -1472,6 +1464,84 @@ function Editor({ job, kind, rates, api, close, saved, studio }) {
 
 // Lobe UI src/Empty/Empty.tsx
 // Page variant uses the existing coss actions. First-use and empty-month paths are kept separate.
+// A local what-if calculation. No placeholder rates, no persistent ledger edits.
+function CostPreview({ rates }) {
+  const [draft, setDraft] = useState({})
+  const fields = [
+    ['grams', '总耗材 · g'],
+    ['materialPerKg', '耗材 · 元/kg'],
+    ['machineMin', '计费机时 · 分钟'],
+    ['machinePerHour', '设备 · 元/h'],
+  ]
+  const numbers = Object.fromEntries(
+    fields.map(([key]) => {
+      const raw = draft[key] ?? rates[key]
+      return [key, raw == null || raw === '' ? null : Number(raw)]
+    }),
+  )
+  const invalid = Object.values(numbers).some(
+    (value) => value != null && (!Number.isFinite(value) || value < 0 || value > 1000000),
+  )
+  const cost = invalid ? {} : estimateCost(numbers, numbers)
+  const partial = cost.total != null && (cost.machine == null || cost.material == null)
+  return (
+    <Card className="mt-preview">
+      <CardPanel>
+        <div className="mt-flex">
+          <h2>打印成本试算</h2>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setDraft({})}
+            disabled={!Object.keys(draft).length}
+          >
+            重置
+          </Button>
+        </div>
+        <p className="mt-meta">可临时调整单价。试算不会修改费率或写入账本。</p>
+        <div className="mt-preview-grid">
+          <div className="mt-fields">
+            {fields.map(([key, label]) => (
+              <Field key={key} className="min-w-0">
+                <FieldLabel>{label}</FieldLabel>
+                <Input
+                  type="number"
+                  min="0"
+                  max="1000000"
+                  step="any"
+                  inputMode="decimal"
+                  placeholder="未填"
+                  value={draft[key] ?? rates[key] ?? ''}
+                  onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
+                />
+              </Field>
+            ))}
+          </div>
+          <div className="mt-trial" role="status" aria-atomic="true">
+            <Statistic
+              icon={ReceiptText}
+              title={partial ? '已填部分小计' : '耗材与设备小计'}
+              value={cost.total ?? null}
+              formatter={money}
+            />
+            <div className="mt-flex">
+              <span>耗材</span>
+              {money(cost.material)}
+            </div>
+            <div className="mt-flex">
+              <span>设备</span>
+              {money(cost.machine)}
+            </div>
+            <p className="mt-meta">
+              {invalid ? '请填写 0 到 1,000,000 之间的数值。' : '未含电费、人工和运杂费。'}
+            </p>
+          </div>
+        </div>
+      </CardPanel>
+    </Card>
+  )
+}
+
 function EmptyReport({ history, period, onShowAll, navigate, allowUpload }) {
   const Icon = history ? CalendarDays : ChartNoAxesColumn
   const title = history
@@ -1639,22 +1709,38 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
   }
   return (
     <div className="mt-page bui-theme">
-      <div className="page-heading">
-        <div>
-          <h1>{admin ? '打印统计' : '我的打印统计'}</h1>
-        </div>
-        <div className="row">
-          <Button variant="ghost" size="icon" aria-label="刷新统计" title="刷新统计" onClick={reload}>
-            <RefreshCw />
-          </Button>
-          {admin && (
-            <Button variant="outline" onClick={() => setEditing({ kind: 'rates' })}>
-              <SlidersHorizontal />
-              费率
+      <Collapsible>
+        <div className="page-heading">
+          <div>
+            <h1>{admin ? '打印统计' : '我的打印统计'}</h1>
+          </div>
+          <div className="row">
+            <Button variant="ghost" size="icon" aria-label="刷新统计" title="刷新统计" onClick={reload}>
+              <RefreshCw />
             </Button>
-          )}
+            {admin && jobs.length > 0 && rates && (
+              <CollapsibleTrigger render={<Button variant="outline" />}>
+                <Calculator aria-hidden />
+                试算
+                <ChevronDown aria-hidden className="[[aria-expanded=true]_&]:rotate-180" />
+              </CollapsibleTrigger>
+            )}
+            {admin && (
+              <Button variant="outline" onClick={() => setEditing({ kind: 'rates' })}>
+                <SlidersHorizontal />
+                费率
+              </Button>
+            )}
+          </div>
         </div>
-      </div>
+        {admin && jobs.length > 0 && rates && (
+          <CollapsiblePanel className="motion-reduce:transition-none">
+            <div className="pb-4">
+              <CostPreview rates={rates} />
+            </div>
+          </CollapsiblePanel>
+        )}
+      </Collapsible>
       <div className="stack">
         {jobs.length > 0 && (
           <div className="mt-flex mt-period">
@@ -1795,17 +1881,20 @@ function Report({ api, user, notify, initial, setInitial, navigate, data }) {
             )}
           </>
         ) : (
-          <EmptyReport
-            history={jobs.length > 0}
-            period={period}
-            navigate={navigate}
-            allowUpload={data?.catalog?.active?.support !== 'display'}
-            onShowAll={() => {
-              setPeriod('all')
-              reset()
-              setExpanded(null)
-            }}
-          />
+          <>
+            <EmptyReport
+              history={jobs.length > 0}
+              period={period}
+              navigate={navigate}
+              allowUpload={data?.catalog?.active?.support !== 'display'}
+              onShowAll={() => {
+                setPeriod('all')
+                reset()
+                setExpanded(null)
+              }}
+            />
+            {admin && !jobs.length && rates && <CostPreview rates={rates} />}
+          </>
         )}
       </div>
       {editing && admin && (

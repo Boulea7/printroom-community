@@ -282,3 +282,8 @@ html[data-theme='dark'] .upl-panel,
     transition: none;
   }
 }
+
+.upl-panel[data-dropping] {
+  outline: 2px dashed var(--accent);
+  outline-offset: -5px;
+}

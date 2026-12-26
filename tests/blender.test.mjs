@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, writeFile, readFile, unlink, rmdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { spawnSync } from 'node:child_process'
+import { hasBlender } from './blender-available.mjs'
 import { transform } from '../server/blender.mjs'
 
 function inspect(buffer) {
@@ -67,9 +67,7 @@ test('外尺寸和缩放互斥，目标需为正且在范围内', async () => {
     await assert.rejects(transform('model.stl', { kind: 'edit', ...args }), { statusCode: 400 })
 })
 
-const installed =
-  spawnSync(process.env.PRINTROOM_BLENDER || 'blender', ['-b', '--version'], { timeout: 10000 }).status === 0
-test('无头 Blender 生成封闭几何，缩放、旋转、减面和尺寸检查', { skip: !installed }, async (t) => {
+test('无头 Blender 生成封闭几何，缩放、旋转、减面和尺寸检查', { skip: !hasBlender }, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'printroom-mesh-test-'))
   const src = join(dir, 'model.stl')
   t.after(async () => {
