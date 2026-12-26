@@ -20,10 +20,24 @@ import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { checkFile, readBlobs, syncSnapshot } from '../scripts/export-public.mjs'
 
+test('the public guides link to every other edition and the contribution guide', () => {
+  const guides = ['README.md', 'README.en.md', 'README.zh-TW.md', 'README.ja.md', 'README.ru.md']
+  for (const name of [...guides, 'CONTRIBUTING.md']) {
+    const bytes = readFileSync(new URL('../' + name, import.meta.url))
+    checkFile(name, bytes)
+    if (name === 'CONTRIBUTING.md') continue
+    const text = bytes.toString('utf8')
+    for (const target of [...guides, 'CONTRIBUTING.md']) {
+      if (target !== name) assert.ok(text.includes(`](${target})`), `${name} should link to ${target}`)
+    }
+  }
+})
+
 test('only named source files may cross the release boundary', () => {
   for (const name of [
     'private/config.mjs',
     '../README.md',
+    'README.local.md',
     'public/inventory.json',
     'public/workshop/user.stl',
     'server/google-credential.mjs',

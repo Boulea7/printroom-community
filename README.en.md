@@ -1,6 +1,8 @@
 # Printroom
 
-**v0.7.1** · [中文](README.md) · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
+[简体中文](README.md) · [繁體中文](README.zh-TW.md) · **English** · [日本語](README.ja.md) · [Русский](README.ru.md)
+
+**v0.7.1** · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Illustration of the H3C with AMS 3H" width="32%">
 
@@ -133,6 +135,6 @@ MCP exposes 13 tools in read-only mode, 18 with writes enabled and 19 when an up
 - [Google sign-in](docs/google.md) is optional. New users still need an invitation. Existing users link their accounts in Settings. Set a local Printroom password before using the CLI.
 - [Back up and restore](docs/operations.md#备份升级与回滚) the entire data directory. Keep external inventory and configuration separately. Reconcile the queue with the physical printer after upgrades.
 
-[Architecture and tests](docs/architecture.md) · [Interaction design](docs/design.md) · [Lobe UI components and adaptations](src/upstream/lobe/README.md)
+[Architecture and tests](docs/architecture.md) · [Interaction design](docs/design.md) · [Lobe UI components and adaptations](src/upstream/lobe/README.md) · [Contributing](CONTRIBUTING.md)
 
 Printroom uses the [MIT license](LICENSE). Chat uses Lobe UI, a send button and icons adapted from Lobe Editor, and the assistant-ui runtime. Check [third-party licenses](docs/components.md) and [model sources](docs/workshop-catalog.md) separately. Check each external design’s terms with its creator. Printroom is an independent community project. Printer illustrations are for reference only.

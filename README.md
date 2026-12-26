@@ -1,6 +1,8 @@
 # Printroom
 
-**v0.7.1** · [English](README.en.md) · [自托管](docs/operations.md) · [机型目录](docs/catalog.md) · [CLI 与 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [开发](docs/architecture.md)
+**简体中文** · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
+
+**v0.7.1** · [自托管](docs/operations.md) · [机型目录](docs/catalog.md) · [CLI 与 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [开发](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C 与 AMS 3H 的三维示意图" width="32%">
 
@@ -131,6 +133,6 @@ MCP 只读模式提供 13 个工具。允许写入后有 18 个，再指定上�
 - [Google 登录](docs/google.md)可选。新用户仍须凭邀请码注册，已有账号在设置中绑定。使用 CLI 前需设置本站密码。
 - [备份与恢复](docs/operations.md#备份升级与回滚)需覆盖完整数据目录，外部库存和运行配置另存。升级后请核对队列与现场状态。
 
-[架构与测试](docs/architecture.md) · [交互设计](docs/design.md) · [Lobe UI 组件与适配](src/upstream/lobe/README.md)
+[架构与测试](docs/architecture.md) · [交互设计](docs/design.md) · [Lobe UI 组件与适配](src/upstream/lobe/README.md) · [贡献指南](CONTRIBUTING.md)
 
 本项目采用 [MIT](LICENSE)。对话使用 Lobe UI 和 assistant-ui 运行时，发送按钮和图标改编自 Lobe Editor。请分别核对[第三方组件许可](docs/components.md)和[模型来源](docs/workshop-catalog.md)。外站作品以原作者许可为准。Printroom 是独立社区项目，机型图只作示意。

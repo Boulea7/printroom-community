@@ -22,9 +22,17 @@ const git = (cwd, args, input) =>
     env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' },
   })
 const digest = (data) => createHash('sha256').update(data).digest('hex')
+const projectDocs = [
+  'README.md',
+  'README.en.md',
+  'README.zh-TW.md',
+  'README.ja.md',
+  'README.ru.md',
+  'CONTRIBUTING.md',
+]
 const allow = new Set(
   (
-    '.gitignore LICENSE README.md README.en.md .env.example package.json package-lock.json index.html vite.config.mjs ' +
+    '.gitignore LICENSE .env.example package.json package-lock.json index.html vite.config.mjs ' +
     'cli/.gitignore cli/README.md cli/package.json cli/pack-skill.mjs cli/printroom.mjs cli/client.mjs cli/LICENSE ' +
     'mcp/.gitignore mcp/main.mjs mcp/package.json mcp/package-lock.json mcp/pack.mjs mcp/LICENSE skills/printroom/SKILL.md ' +
     'scripts/compress-assets.mjs scripts/printer-gallery.py scripts/reel.py scripts/agent-codex.mjs scripts/blender-worker.py scripts/bundle.mjs scripts/export-public.mjs scripts/h3c-studio.py scripts/printer-snapshot.mjs scripts/printer-studio.mjs ' +
@@ -40,6 +48,7 @@ const allow = new Set(
     'src/ui/coss.jsx src/ui/LICENSE.coss src/catalog.mjs src/filaments.mjs src/estimate-cost.mjs src/usage-export.mjs src/api.mjs src/base.css src/main.jsx src/preview-canvas.mjs src/preview-model.css src/preview-scene.mjs src/preview-settings.mjs src/guides/QuickPick.jsx src/guides/topics.mjs'
   ).split(' '),
 )
+for (const file of projectDocs) allow.add(file)
 const names = 'agent app assets auth blender catalog google jobs mail metrics models printer start'.split(' ')
 for (const module of names) allow.add('server/' + module + '.mjs')
 for (const component of 'App Auth Chat Guide Home Materials Metrics ModelViewer Printer3D Queue Reel Settings Submit Workshop'.split(
@@ -411,7 +420,7 @@ function snapshot(blocked) {
   }
   for (const key of [
     'LICENSE',
-    'README.md',
+    ...projectDocs,
     'package.json',
     'src/App.jsx',
     'server/app.mjs',
