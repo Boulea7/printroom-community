@@ -3,6 +3,7 @@ import { test } from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
 import register from '../server/agent.mjs'
+import { conversationInput } from '../src/chat/draft.mjs'
 import { readSpoken } from '../server/spoken.mjs'
 import { workshopRoute } from '../src/workshop/search.mjs'
 import { makerModels } from '../src/workshop/makerworld.mjs'
@@ -53,6 +54,11 @@ async function session(t, extraStock = [], proposed = {}) {
       },
     },
     assets: () => ({ connected: true, materials, tools: [] }),
+    model(owner, id) {
+      assert.deepEqual(owner, { id: 3, role: 'member' })
+      assert.equal(id, 'draft')
+      return { id, format: 'stl', dimensions: [80, 60, 40] }
+    },
     jobs: () => ({ jobs: [], waitMin: 0 }),
     printer: () => ({ connected: false }),
     async transform(_, spec) {
@@ -716,4 +722,115 @@ test('Correcting the series and its color drops the entire earlier material', as
   assert.equal((await blocked.ask(request)).settings?.materialIds, undefined)
   assert.equal((await blocked.ask(request, { provider: 'codex' })).settings, undefined)
   assert.equal(blocked.models.length, 1)
+})
+
+test('Online parameter-only cards must account for explicit fields, even false or zero', async (t) => {
+  const proposal = { kind: 'none', copies: 3, materialIds: [], reply: '建议打印三份。' }
+  const { ask, models } = await session(t, [], proposal)
+  for (const message of [
+    '三份，别加支撑，层高零点一六',
+    '改成三份，喷嘴用零点六',
+    '改成三份，四道墙',
+    '改成三份，填充百分之零',
+    '改成三份，换成白色 PLA',
+  ]) {
+    const reply = await ask(message, { provider: 'codex' })
+    assert.equal(reply.settings, undefined, message)
+    assert.match(reply.reply, /未生成草稿/, message)
+  }
+  Object.assign(proposal, { supports: false, layerHeight: 0.16 })
+  const valid = await ask('三份，别加支撑，层高零点一六', { provider: 'codex' })
+  assert.deepEqual(valid.settings, { copies: 3, supports: false, layerHeight: 0.16 })
+  proposal.copies = proposal.layerHeight = proposal.supports = null
+  const advice = await ask('层高零点一六有什么特点？', { provider: 'codex' })
+  assert.equal(advice.settings, undefined)
+  assert.equal(advice.reply.startsWith(proposal.reply), true)
+  assert.deepEqual(models, [])
+})
+
+test('Only current model and assistant settings reach the follow-up; presets stay out of online prompts', async (t) => {
+  const proposal = { kind: 'none', copies: 3, materialIds: [], reply: '建议打印三份。' }
+  const { ask, prompts } = await session(t, [], proposal)
+  const source = { id: 'draft' }
+  const settings = { materialIds: ['灰色', '白色'], copies: 2, layerHeight: 0.16, notes: 'not-for-remote' }
+  const messages = [
+    { role: 'assistant', provider: 'codex', model: source, settings, content: '已生成。' },
+    {
+      role: 'assistant',
+      provider: 'codex',
+      model: { id: 'other' },
+      settings: { materialIds: ['红色'] },
+      content: '另一个模型。',
+    },
+    {
+      role: 'assistant',
+      provider: 'local',
+      model: source,
+      settings: { materialIds: ['黑色'] },
+      content: '仅在本地。',
+    },
+  ]
+  const input = (turns) =>
+    conversationInput({
+      channel: 'codex',
+      messages: turns,
+      context: {},
+      source,
+      materials: ['灰色', '白色', '红色', '黑色'].map((id) => ({ id, available: true, grams: 200 })),
+    })
+  const extra = { provider: 'codex', modelId: source.id }
+  const same = await ask('改成三份，其他不变', { ...extra, ...input(messages) })
+  assert.deepEqual(same.settings, { materialIds: ['灰色', '白色'], copies: 3, layerHeight: 0.16 })
+  assert.deepEqual(prompts[0].history, [{ role: 'assistant', content: '已生成。' }])
+  assert.doesNotMatch(JSON.stringify(prompts[0]), /not-for-remote|materialIds|另一个模型|仅在本地/)
+  for (const turns of [[], messages.slice(1)]) {
+    const other = await ask('改成三份', { ...extra, ...input(turns) })
+    assert.deepEqual(other.settings, { copies: 3 })
+  }
+  const kept = await ask('改成三份配色不变', { ...extra, ...input(messages) })
+  assert.deepEqual(kept.settings.materialIds, ['灰色', '白色'])
+  proposal.materialIds = ['黑色']
+  const changed = await ask('三份，其他不变', { ...extra, ...input(messages) })
+  assert.equal(changed.settings, undefined)
+  assert.match(changed.reply, /配色/)
+  const swapped = await ask('三份，换成黑色', { ...extra, ...input(messages) })
+  assert.deepEqual(swapped.settings.materialIds, ['黑色'])
+})
+
+test('Online follow-ups drop the whole old palette on material changes, stale stock and resets', async (t) => {
+  const proposal = { kind: 'none', copies: 3, materialIds: [], reply: '三份。' }
+  const { ask, prompts } = await session(t, soft, proposal)
+  const extra = { provider: 'codex', settings: { materialIds: ['白色'], layerHeight: 0.16 } }
+  for (const message of [
+    '改成三份，不要白色',
+    '改成三份，换成 TPU 75A',
+    '三份，换个配色',
+    '三份，线径 2.85 毫米',
+  ]) {
+    const reply = await ask(message, extra)
+    assert.deepEqual(reply.settings?.materialIds, [], message)
+    assert.match(reply.warning, /重新选料/, message)
+  }
+  const stale = await ask('改成三份', {
+    provider: 'codex',
+    settings: { materialIds: ['白色', 'stale-id'] },
+  })
+  assert.deepEqual(stale.settings, { copies: 3, materialIds: [] })
+  assert.match(stale.warning, /重新选料/)
+  assert.doesNotMatch(JSON.stringify(prompts.at(-1)), /stale-id/)
+  proposal.nozzle = '0.2'
+  const incompatible = await ask('改成三份，喷嘴用零点二', {
+    provider: 'codex',
+    settings: { materialIds: ['tpu75'] },
+  })
+  assert.deepEqual(incompatible.settings, { copies: 3, nozzle: 0.2, materialIds: [] })
+  assert.match(incompatible.warning, /重新选料/)
+  proposal.nozzle = null
+  const reset = await ask('重置参数，改成三份', extra)
+  assert.equal(reset.settings.layerHeight, undefined)
+  assert.ok(!reset.settings.materialIds?.length)
+  proposal.kind = 'box'
+  const fresh = await ask('做一个新盒子，三份', extra)
+  assert.equal(fresh.modelOperation, 'box')
+  assert.ok(!fresh.settings.materialIds?.length)
 })

@@ -1,5 +1,16 @@
 /*! Printroom data adapters. See src/upstream/{beautiful,coss,affect}/ for MIT component sources. */
-import { forwardRef, lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  forwardRef,
+  lazy,
+  memo,
+  Suspense,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import {
   ArrowUpRight,
   ArrowRight,
@@ -410,6 +421,7 @@ function modelComparison(entry, inputLabel) {
 }
 
 export function DraftCard({
+  onInspectEarlier,
   entry,
   materials = [],
   apply,
@@ -425,6 +437,25 @@ export function DraftCard({
   const model = entry.model || (!missingModel && entry.sourceModel)
   const [edits, setEdits] = useState({})
   const [details, setDetails] = useState(false)
+  const tableId = useId()
+  const table = useRef(null)
+  const actions = useRef(null)
+  const wasOpen = useRef(false)
+  // Only reveal a card the reader toggled. Never jump to a newer reply or
+  // scroll the whole page when revisiting earlier parameters.
+  useLayoutEffect(() => {
+    if (details === wasOpen.current) return
+    wasOpen.current = details
+    const footer = actions.current
+    const pane = footer?.closest('.prc-scroll')
+    if (!pane) return
+    const { top, bottom } = pane.getBoundingClientRect()
+    const first = (table.current || footer).getBoundingClientRect().top - top - 8
+    const last = footer.getBoundingClientRect().bottom - bottom + 8
+    // The heading wins if a tall table cannot fit in a single viewport.
+    if (first < 0) pane.scrollTop += first
+    else if (last > 0) pane.scrollTop += Math.min(first, last)
+  }, [details])
   const toggleEdit = (key) => setEdits((current) => ({ ...current, [key]: !current[key] }))
   const rows = []
   const selected = (settings?.materialIds || []).map((id) => materials.find((m) => m.id === id))
@@ -505,7 +536,10 @@ export function DraftCard({
             onDock={dockModel ? (event) => dockModel(model.id, entry.key, event.currentTarget) : undefined}
             download
             opened={opened}
-            previewToggle={() => setPreview(opened ? null : entry.key)}
+            previewToggle={() => {
+              onInspectEarlier?.()
+              setPreview(opened ? null : entry.key)
+            }}
           />
         </div>
       )}
@@ -522,7 +556,12 @@ export function DraftCard({
         </div>
       )}
       {details && !!rows.length && (
-        <Table aria-label="建议打印参数" className="w-full table-fixed border-collapse text-left">
+        <Table
+          ref={table}
+          id={tableId}
+          aria-label="建议打印参数"
+          className="w-full table-fixed border-collapse text-left"
+        >
           <colgroup>
             <col className="w-[23%]" />
             <col className="w-[57%]" />
@@ -563,11 +602,12 @@ export function DraftCard({
       {(missing || warning) && (
         <p className="bcp-note">{missing ? '原附件已不可用，请重新选择模型。' : note}</p>
       )}
-      <div className="bcp-footer">
+      <div className="bcp-footer" ref={actions}>
         {!!rows.length && (
           <ToolChip
             icon={Settings2}
             className="bcp-summary"
+            aria-controls={details ? tableId : undefined}
             label={details ? '收起参数' : '查看参数'}
             chip={
               <>
@@ -577,7 +617,10 @@ export function DraftCard({
             }
             title={summary}
             open={details}
-            onClick={() => setDetails(!details)}
+            onClick={() => {
+              onInspectEarlier?.()
+              setDetails(!details)
+            }}
           />
         )}
         <LobeButton

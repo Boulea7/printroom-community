@@ -1224,7 +1224,7 @@ function inputLabel(entry, messages, index) {
 }
 
 function AssistantMessage({ entry, index }) {
-  const { apply, preview, setPreview, busy, data, sources, messages, dockId, dockModel } =
+  const { apply, preview, setPreview, busy, data, sources, messages, dockId, dockModel, stopScroll } =
     useContext(ChatContext)
   const estimate = useMemo(() => modelEstimate(entry), [entry])
   return (
@@ -1252,6 +1252,7 @@ function AssistantMessage({ entry, index }) {
               {entry.localReason && <div className="pt-route">{entry.localReason}</div>}
               <MessageBoxChat output={entry.content} estimate={estimate} />
               <DraftCard
+                onInspectEarlier={entry.key !== messages.at(-1)?.key ? stopScroll : undefined}
                 inputLabel={inputLabel(entry, messages, index)}
                 dockId={dockId}
                 dockModel={dockModel}

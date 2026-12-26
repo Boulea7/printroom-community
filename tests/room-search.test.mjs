@@ -241,3 +241,25 @@ test('H3C first-run checklist distinguishes the bottom foam from shipping restra
   const other = operator({ ...h3c, id: 'local', model: 'Local', support: 'generic' })
   assert.doesNotMatch([...other.checks, ...other.links.flat()].join(' '), /H3C|热床底部|bilibili/)
 })
+
+test('排除系列时支持具体硬度和子系列，参考描述不覆盖真实材料', () => {
+  const stock = ['PLA Basic', 'TPU 75A', 'PLA Palette', 'TPU 95A HF'].map((material, i) => ({
+    material,
+    color: i === 2 ? '青' : '黑',
+    diameter: i === 1 ? 2.85 : 1.75,
+  }))
+  const matches = (q) => stock.filter((row) => matchesStock(row, q)).map((r) => r.material)
+  for (const q of ['不含 TPU', '非 T P U', '除了 TPU 以外', 'non-tpu']) {
+    assert.deepEqual(matches(q), ['PLA Basic', 'PLA Palette'], q)
+  }
+  assert.deepEqual(matches('不含 PETG 的黑色'), ['PLA Basic', 'TPU 75A', 'TPU 95A HF'])
+  assert.deepEqual(matches('不要 PLA Basic'), ['TPU 75A', 'PLA Palette', 'TPU 95A HF'])
+  assert.deepEqual(matches('不要 TPU 七十五 A，黑色'), ['PLA Basic', 'TPU 95A HF'])
+  assert.deepEqual(matches('黑色 非 T P U 九 五 A'), ['PLA Basic', 'TPU 75A'])
+  assert.deepEqual(matches('排除 PLA，非 T P U 95A HF'), ['TPU 75A'])
+  assert.deepEqual(matches('非 PLA 不要 TPU'), [])
+  assert.deepEqual(matches('TPU 不要 TPU'), [])
+  assert.deepEqual(matches('黑色TPU七十五A'), ['TPU 75A'])
+  assert.equal(materialMatch(stock[0], '请勿混装tpu75a', materialTerms('TPU 75A')), false)
+  assert.equal(materialMatch(stock[1], '与tpu95a不同', materialTerms('TPU 95A')), false)
+})

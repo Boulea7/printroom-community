@@ -65,18 +65,37 @@ export function searchText(query) {
     .replace(/(\d)\s*号(?:位|槽|头)/g, '$1号')
 }
 
+// Parse exclusion as one term before tokenizing. “不要 TPU 75A” should
+// still include TPU 95A, and “不要 PLA Basic” may include PLA Palette.
+function stockExclusions(text) {
+  return text.replace(
+    /(?:非|不含|排除|不要|除了|non[- ]?)\s*(pla(?:\s*(?:-?cf|basic|palette|matte|glow|silk\+?|tough\+?|wood|translucent))?|petg(?:\s*(?:-?cf|hf|translucent))?|tpu(?:\s*(?:\d{2,3}[ad](?:\s*hf)?|for\s*ams))?|abs|asa)(?![a-z])(?:\s*(?:以外|之外))?(?:\s*的)?/g,
+    (_, value) => ' -' + value.replace(/\s/g, '') + ' ',
+  )
+}
+
 // Diameter in a warning is not evidence that a spool matches that diameter.
 export function materialTerms(query) {
-  return searchText(query)
-    .replace(/(?:非|不含|排除|不要|除了|non[- ]?)\s*(pla|petg|tpu|abs|asa)/g, ' -$1 ')
+  return stockExclusions(searchText(query))
     .replace(/(?<![.\d])(?:线径\s*)?((?:1\.75|2\.85)0*)(?!\d)\s*(?:mm)?/g, ' $1 ')
+    .replace(/([a-z\d])(?=[\u4e00-\u9fff])|([\u4e00-\u9fff])(?=[a-z\d])/g, '$& ')
     .split(/[，,、\s]+/)
     .filter(Boolean)
 }
 export function materialMatch(item, haystack, terms) {
+  const material = item.material.normalize('NFKC').toLowerCase().replace(/\s/g, '')
   return terms.every((term) => {
-    if (/^-(pla|petg|tpu|abs|asa)$/.test(term))
-      return !(item.family || item.material).toLowerCase().includes(term.slice(1))
+    if (/^-(?:pla|tpu|petg|abs|asa)/.test(term)) {
+      const name = term.slice(1)
+      if (item.family && /^(?:pla|tpu|petg|abs|asa)$/.test(name)) return item.family.toLowerCase() !== name
+      return !material.includes(name)
+    }
+    if (/^(?:pla|tpu|petg|abs|asa)$/.test(term))
+      return item.family ? item.family.toLowerCase() === term : material.includes(term)
+    if (/^(?:tpu)?\d{2,3}[ad]$/.test(term)) {
+      const grade = material.match(/(?:^|[^0-9])([0-9]{2,3}[ad])(?:hf|$|[^a-z])/)
+      return grade?.[1] === term.replace(/^tpu/, '') && (!term.startsWith('tpu') || material.includes('tpu'))
+    }
     if (/^(?:1\.75|2\.85)0*$/.test(term)) return Number(term) === item.diameter
     return haystack.includes(term)
   })

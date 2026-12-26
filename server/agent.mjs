@@ -934,13 +934,52 @@ function providerDraft(raw, message) {
   return { reply, settings, spec }
 }
 
+// The browser limits settings to one conversation, assistant route and source model.
+// Merge after the remote call so the user's presets are not forwarded to the provider.
+function resumeSuggestion(plan, previous, spoken, scope, c) {
+  if (!previous || (!plan.spec && !Object.keys(plan.settings).length)) return
+  if (plan.spec && plan.spec.kind !== 'edit') return
+  const { materialIds, ...prior } = previous
+  const settings = { ...prior, ...plan.settings }
+  plan.settings = settings
+  if (!materialIds?.length) return
+  const { requested, isSoft, isPalette } = materialChoices(spoken.text, scope)
+  const changing =
+    requested.length ||
+    spoken.exclude.length ||
+    isSoft ||
+    isPalette ||
+    scope.excluded.size ||
+    scope.families.length ||
+    scope.outdoor ||
+    scope.filament.diameter != null ||
+    scope.filament.grade ||
+    scope.filament.compare ||
+    /(?:换|改|选|推荐|重置|取消|清空|去掉|不用|不要)(?:一下|个|一种|成|为|用|其他|新的?|别的)?(?:配色|颜色|耗材|材料|色|料|材质|线材)|(?:配色|颜色|耗材|材料|线材)(?:重选|换|改|取消|清空)/.test(
+      spoken.text,
+    )
+  if (settings.materialIds) {
+    if (!changing && !isDeepStrictEqual(settings.materialIds, materialIds))
+      return '建议改变了先前的配色，请明确要用的材料'
+    return
+  }
+  const selected = materialIds.map((id) => c.materials.find((m) => m.id === id))
+  const nozzle = settings.nozzle ?? preferredNozzle(c.printer)
+  if (changing || materialWarning(selected, { nozzle }, c.printer)) {
+    // Never keep only part of a positional palette or restore it on the next turn.
+    settings.materialIds = []
+    plan.materialNotice = '未沿用先前的配色，请重新选料。'
+  } else settings.materialIds = materialIds
+}
+
 // Compare the structured proposal with the user's last explicit constraints
 // before creating any geometry. The provider still sees the original utterance.
 function suggestionIssue(spoken, scope, { settings, spec }, materials) {
+  if (!spec && !Object.keys(settings).length) return
   const { text } = spoken
   const explicit = tweaks(text, spoken.supports, true)
   for (const name of ['copies', 'layerHeight', 'nozzle', 'infill', 'walls', 'supports']) {
-    if (explicit[name] == null || (settings[name] == null && !spec)) continue
+    if (explicit[name] == null) continue
     if (settings[name] !== explicit[name]) return '建议的打印参数与本次要求不符'
   }
   if (spec) {
@@ -964,11 +1003,7 @@ function suggestionIssue(spoken, scope, { settings, spec }, materials) {
     )
       return '建议的材料与指定系列、线径或硬度不符'
   }
-  if (
-    colors.size &&
-    requested.length &&
-    (requested.length !== colors.size || requested.some((name) => !colors.has(name)))
-  )
+  if (requested.length && (requested.length !== colors.size || requested.some((name) => !colors.has(name))))
     return '建议的颜色与本次要求不符'
 }
 
@@ -1245,10 +1280,9 @@ export default async function register(app, ctx) {
           message,
         ) ||
         (timing.test(message) && !/(?:生成|新建|修改|做个|做一个|缩放|旋转|减面)/.test(message))
+      const reset = /重新开始|重置参数|恢复默认|从头来/.test(message)
       if (provider === 'local' || queueOnly) {
-        const base = /重新开始|重置参数|恢复默认|从头来/.test(message)
-          ? {}
-          : (parsed.data.settings ?? carry(history))
+        const base = reset ? {} : (parsed.data.settings ?? carry(history))
         plan = local(spoken.text, c, base, spoken.exclude, spoken.supports, scope)
         if (queueOnly && !timing.test(message)) plan.reply = local('排队', c).reply + '\n\n' + plan.reply
       } else {
@@ -1279,11 +1313,6 @@ export default async function register(app, ctx) {
           )
           output.stage('validating')
           plan = providerDraft(value, message)
-          // Keep local-only preset values out of the remote prompt. Carry non-material settings locally.
-          if (parsed.data.settings && (plan.spec || Object.keys(plan.settings).length)) {
-            const { materialIds, ...prior } = parsed.data.settings
-            plan.settings = { ...prior, ...plan.settings }
-          }
         } catch (error) {
           const reasons = new Map([
             ['NETWORK', '网络连接失败，请检查服务网络'],
@@ -1303,6 +1332,8 @@ export default async function register(app, ctx) {
           return output.unavailable(label + reason + '。未自动切换模型，请稍后重试。')
         }
       }
+      const online = !queueOnly && provider !== 'local'
+      const paletteIssue = online && !reset && resumeSuggestion(plan, parsed.data.settings, spoken, scope, c)
       const { settings, spec } = plan
       if (
         settings.materialIds?.some((id) =>
@@ -1314,8 +1345,8 @@ export default async function register(app, ctx) {
           ...(!queueOnly && provider === 'codex' && { codexMode: channel.codexMode }),
           reply: '建议颜色与您排除的颜色冲突，未生成草稿。请只说这次要用的颜色。',
         })
-      if (!queueOnly && provider !== 'local') {
-        const issue = suggestionIssue(spoken, scope, plan, c.materials)
+      if (online) {
+        const issue = paletteIssue || suggestionIssue(spoken, scope, plan, c.materials)
         if (issue)
           return output.complete({
             provider,
@@ -1391,6 +1422,7 @@ export default async function register(app, ctx) {
         const selected = c.materials.filter((m) => result.settings.materialIds?.includes(m.id))
         result.warning = [
           warning || '参数仅供切片预览，确认尺寸、材料和支撑后再提交。',
+          ...(plan.materialNotice ? [plan.materialNotice] : []),
           ...materialAdvisories(selected, settingsFrom(result.settings, c.printer), c.printer),
         ].join('\n')
       }

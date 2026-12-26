@@ -1025,7 +1025,11 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination =
                           </>
                         ) : (
                           <>
-                            {registering ? '创建账号' : '登录'}
+                            {registering
+                              ? '创建账号'
+                              : entry.value === 'home'
+                                ? '登录'
+                                : '登录并进入' + entry.label}
                             <ArrowRight />
                           </>
                         )}
