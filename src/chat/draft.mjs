@@ -86,13 +86,16 @@ function modelKey(turn) {
 }
 
 export function conversationInput({ messages, context, source, channel, materials = [], until }) {
-  const prefix = (until == null ? messages : messages.slice(0, until)).filter(
-    (turn) =>
-      turn.provider === channel &&
-      !turn.missingModel &&
-      !turn.missingSourceModel &&
-      modelKey(turn) === source?.id,
-  )
+  const prefix = (until == null ? messages : messages.slice(0, until)).filter((turn, i, path) => {
+    if (turn.provider !== channel || turn.missingModel || turn.missingSourceModel) return false
+    if (modelKey(turn) !== source?.id) return false
+    // An edit that produced B is not a pending instruction when A is selected again.
+    // Pair before filtering so a deleted output still identifies the completed edit.
+    const reply = path[i + 1]
+    if (turn.role !== 'user' || reply?.role !== 'assistant') return true
+    const output = reply.model?.id ?? reply.modelId
+    return !output || output === source?.id
+  })
   const previous = prefix.findLast((turn) => turn.role === 'assistant' && turn.settings)
   const initial = sameChannel(context, channel) && source?.id === context.model?.id
   const merged = safeMaterials({ ...(initial && context.settings), ...previous?.settings }, materials)

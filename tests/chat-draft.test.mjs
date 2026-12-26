@@ -135,6 +135,79 @@ test('model and assistant scope are independent and unavailable materials are re
   assert.deepEqual(adopted.settings, { scale: 90 })
 })
 
+test('a completed first draft does not leave a creation request in a chat without an attachment', () => {
+  const messages = [
+    { role: 'user', provider: 'codex', content: 'PLA 适合做什么？' },
+    { role: 'assistant', provider: 'codex', content: '收纳盒' },
+    { role: 'user', provider: 'codex', content: '做一个白盒' },
+    { role: 'assistant', provider: 'codex', model: a, content: '已生成白盒', settings: { copies: 2 } },
+  ]
+  const input = (source) => conversationInput({ messages, context: {}, channel: 'codex', source })
+  assert.deepEqual(input(null), {
+    history: [
+      { role: 'user', content: 'PLA 适合做什么？' },
+      { role: 'assistant', content: '收纳盒' },
+    ],
+    settings: {},
+  })
+  assert.deepEqual(input(a), {
+    history: [{ role: 'assistant', content: '已生成白盒' }],
+    settings: { copies: 2 },
+  })
+})
+
+test('reselecting A after A → B keeps advice about A without replaying the change to B', () => {
+  const messages = [
+    { role: 'assistant', model: a, content: '白盒 96 mm', settings: { copies: 2 } },
+    { role: 'user', model: a, content: '只查尺寸' },
+    { role: 'assistant', sourceModel: a, content: '宽 96 mm' },
+    { role: 'user', model: a, content: '放大到 120 mm，换成蓝色' },
+    { role: 'assistant', sourceModel: a, model: b, content: '蓝盒 120 mm', settings: { copies: 3 } },
+  ].map((turn) => ({ ...turn, provider: 'codex' }))
+  const input = (source) => conversationInput({ messages, source, channel: 'codex', context: {} })
+  assert.deepEqual(input(a), {
+    history: [
+      { role: 'assistant', content: '白盒 96 mm' },
+      { role: 'user', content: '只查尺寸' },
+      { role: 'assistant', content: '宽 96 mm' },
+    ],
+    settings: { copies: 2 },
+  })
+  assert.deepEqual(input(b), {
+    history: [{ role: 'assistant', content: '蓝盒 120 mm' }],
+    settings: { copies: 3 },
+  })
+})
+
+test('restored IDs respect the edit boundary and assistant scope even after deleting the output', () => {
+  const messages = [
+    { role: 'user', modelId: a.id, provider: 'local', content: '本地核对' },
+    { role: 'assistant', modelId: a.id, provider: 'local', content: '原件不变' },
+    { role: 'user', modelId: a.id, provider: 'codex', content: '另存一份' },
+    {
+      role: 'assistant',
+      modelId: b.id,
+      sourceModelId: a.id,
+      missingModel: true,
+      provider: 'codex',
+      content: '已另存',
+    },
+    { role: 'user', modelId: a.id, provider: 'codex', content: '之后的问题' },
+    { role: 'assistant', sourceModelId: a.id, provider: 'codex', content: '之后的回答' },
+  ]
+  const input = (channel, until) =>
+    conversationInput({ messages, source: a, channel, context: {}, until }).history
+  assert.deepEqual(input('local'), [
+    { role: 'user', content: '本地核对' },
+    { role: 'assistant', content: '原件不变' },
+  ])
+  assert.deepEqual(input('codex', 4), [])
+  assert.deepEqual(input('codex'), [
+    { role: 'user', content: '之后的问题' },
+    { role: 'assistant', content: '之后的回答' },
+  ])
+})
+
 test('regeneration of A never switches the active model or the saved thread away from B', () => {
   for (const generated of [null, { id: 'a-new' }]) {
     assert.equal(resultingModel({ retryTurn: { index: 1 }, current: b, source: a, generated }), b)
