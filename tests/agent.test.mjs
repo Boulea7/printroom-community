@@ -1411,3 +1411,26 @@ test('model edits distinguish mesh time from box time without burying the action
   assert.deepEqual(edit.settings.materialIds, ['w'])
   assert.match((await post('介绍一下 PLA Basic 的用途和风险', opts)).json().reply, /相关材料参考/)
 })
+
+test('Deferring a print while checking filament, nozzles or cost is not a queue inquiry', async (t) => {
+  const cli = mockCli()
+  const { post, rendered } = await setup(t, cli)
+  for (const [question, answer] of [
+    ['先查一下库存，白色 PLA Basic 单卷够三百五十克吗？', /350 g/],
+    ['TPU75A 黑色，喷口是 2.85 毫米。', /2\.85/],
+    ['这单成本多少？', /打印统计/],
+    ['列出库存颜色。', /PLA Basic/],
+  ]) {
+    for (const queue of [false, true]) {
+      const message = question + '先别排队。' + (queue ? '现在队列里要等多久？' : '')
+      const result = (await post(message, { provider: 'codex' })).json()
+      assert.equal(result.provider, 'local', message)
+      assert.equal(result.model, undefined, message)
+      assert.match(result.reply, answer, message + '\n' + result.reply)
+      if (queue) assert.equal(result.reply.match(/前方工作量/g)?.length, 1, message + '\n' + result.reply)
+      else assert.doesNotMatch(result.reply, /前方工作量|队列有|你的队列位置/, message + '\n' + result.reply)
+    }
+  }
+  assert.equal(rendered.length, 0)
+  assert.equal(cli.calls.length, 0)
+})

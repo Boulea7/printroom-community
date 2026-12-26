@@ -1,6 +1,6 @@
 # 前端组件与来源
 
-本文对应 Printroom 0.8.3 的源码。先查页面的导入和 JSX，再看[锁文件](../package-lock.json)、本地副本和许可。快照记录了拿到的文件，构建清单记录了打包的模块，实际交互还要在对应页面和状态下验证。[设计说明](design.md)列出各入口的操作与限制。
+本文对应 Printroom 0.8.4 的源码。先查页面的导入和 JSX，再看[锁文件](../package-lock.json)、本地副本和许可。快照记录了拿到的文件，构建清单记录了打包的模块，实际交互还要在对应页面和状态下验证。[设计说明](design.md)列出各入口的操作与限制。
 
 ## Lobe UI 页面适配
 
@@ -48,6 +48,8 @@
 [对话的工坊入口](../src/chat/AttachmentPromptBar.jsx)沿用 coss Command 与已有的分段选择器，在同一处切换作品来源。[喷嘴与进料](../src/guides/HotendGuide.jsx)复用 coss Combobox 与 Beautiful UI Button。口径、热端和判定使用带行列标题的表格。文字和图标同时标出限制，窄屏保留每一列。
 
 ## 如何核对控件和数据
+
+[输入区](../src/chat/Composer.jsx)沿用 assistant-ui 的键盘与提交逻辑。等待答复时关闭提交，保留文字输入。草稿只有一条时用 coss Button 直接取回，多条时沿用附件菜单的 Base UI Menu，选定后把焦点交还给输入框。[对话](../src/Chat.jsx)保留文字及通道信息，不把未发送的草稿写进历史。
 
 [逐文件导入表](../src/upstream/lobe/README.md#直接导入)中的每一行都可沿链接回到调用文件。导入表和适配清单采用不同的核对方式。前者逐文件比对包路径，后者核对上游源码、用途和许可。运行 `node --test tests/export.test.mjs` 可发现路径改名、漏记新增调用或指向已删除的本地文件。页面是否正常工作，仍要在浏览器里操作。
 

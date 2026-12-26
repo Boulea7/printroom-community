@@ -235,6 +235,21 @@
   flex: 1;
   min-width: 0;
 }
+.ph-file {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.ph-file bdi:first-child {
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ph-file bdi:last-child,
 .ph-match > * {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -248,12 +263,12 @@
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .ph-result [data-thread-id]:has(mark) {
+  .ph-result [data-thread-id]:has(mark, .ph-file) {
     display: grid;
     grid-template-columns: 18px minmax(0, 1fr);
     gap: 2px 8px;
   }
-  .ph-result [data-thread-id]:has(mark) > small {
+  .ph-result [data-thread-id]:has(mark, .ph-file) > small {
     grid-column: 2;
   }
   .ph-search .ph-field input,

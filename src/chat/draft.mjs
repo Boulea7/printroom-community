@@ -5,13 +5,14 @@ export function createDraftBuffer() {
   const threads = new Map()
   let loose = []
   let sequence = 0
+  const hasText = (d) => !!(d.text?.trim() || d.heldText?.length)
   const hasFiles = (d) => !!d.file || !!d.uploads?.length
   return {
     park(id, value, temporary = false) {
       if (temporary) return
       if (id) threads.set(id, value)
       else if (
-        value.text?.trim() ||
+        hasText(value) ||
         value.model ||
         value.unresolved ||
         hasFiles(value) ||
@@ -24,7 +25,7 @@ export function createDraftBuffer() {
       return threads.get(id)
     },
     hasText() {
-      return [...threads.values()].some((draft) => draft.text?.trim())
+      return [...threads.values()].some(hasText)
     },
     take(id) {
       if (!id) return
@@ -48,7 +49,7 @@ export function createDraftBuffer() {
       return loose.some((row) => hasFiles(row.value)) || [...threads.values()].some(hasFiles)
     },
     hasUnsent() {
-      return loose.length > 0 || [...threads.values()].some((d) => hasFiles(d) || d.text?.trim())
+      return loose.length > 0 || [...threads.values()].some((d) => hasFiles(d) || hasText(d))
     },
     discard(id) {
       if (id) threads.delete(id)

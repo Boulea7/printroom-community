@@ -1,3 +1,5 @@
+import { pickLibrary } from './chat/model-search.mjs'
+
 // The default store is browser-local. Never persist file contents, URLs, unsubmitted drafts,
 // credentials, or arbitrary fields returned by providers. Resolve model IDs only
 // against the signed-in user's current library.
@@ -153,6 +155,51 @@ function autoTitle(messages) {
   )
 }
 
+function measuredDimensions(size) {
+  if (!Array.isArray(size) || size.length !== 3 || !size.every((n) => Number.isFinite(n) && n > 0)) return
+  const rounded = size.map((n) => Number(n.toFixed(2)))
+  if (!rounded.includes(0)) return rounded
+}
+
+function shortId(id) {
+  return reference(id) && id.length >= 8 ? '#' + id.slice(0, 8) : ''
+}
+
+// Build a transient index from the signed-in user's live list only. History
+// keeps IDs, never filenames, measured sizes, or model data. Prefer a real
+// attachment to an earlier question merely proposing the same dimensions.
+function matchingFiles(models, query) {
+  const safe = []
+  for (const model of models || []) {
+    if (!reference(model?.id) || typeof model.name !== 'string' || !model.name) continue
+    const name = safeText(model.name, 255)
+    const format = typeof model.format === 'string' ? model.format : ''
+    const rounded = measuredDimensions(model.dimensions)
+    const dimensions = rounded && model.dimensions
+    const size = dimensions && dimensions.join(' × ') + ' mm'
+    const modelLabel = [shortId(model.id), size].filter(Boolean).join(' · ')
+    const file = { id: model.id, name, format, dimensions, modelLabel }
+    safe.push(file)
+    // The outline rounds to 0.01 mm, but the library can hold 0.001 mm.
+    // Accept either representation as a whole, always show the actual value.
+    if (rounded?.some((axis, i) => axis !== dimensions[i])) safe.push({ ...file, dimensions: rounded })
+  }
+  const hits = new Map()
+  for (const { id, name, modelLabel } of pickLibrary(safe, query)) {
+    hits.set(id, { snippet: name, ...(modelLabel && { modelLabel }) })
+  }
+  return hits
+}
+
+function fileMatch(files, messages, modelId) {
+  if (!files?.size) return
+  for (const turn of messages) {
+    const match = files.get(turn.modelId) || files.get(turn.sourceModelId)
+    if (match) return { ...match, hitKey: turn.key }
+  }
+  return files.get(modelId)
+}
+
 // The saved topic is a stable search key. The header and outline describe
 // only the active branch, from resolved library objects, never user text.
 export function topicOutline(messages, title, generatedTitle = false) {
@@ -168,10 +215,10 @@ export function topicOutline(messages, title, generatedTitle = false) {
     if (reply?.role !== 'assistant' || !reply.modelOperation || !(reply.model?.id || reply.modelId)) continue
     const size = reply.model?.dimensions
     const missing = reply.missingModel || !reply.model || (reply.modelId && reply.modelId !== reply.model.id)
-    const measured =
-      !missing && Array.isArray(size) && size.length === 3 && size.every((n) => Number.isFinite(n) && n > 0)
-    const rounded = measured ? size.map((n) => Number(n.toFixed(2))) : []
-    const dimension = measured && !rounded.includes(0) ? rounded.join(' × ') + ' mm' : ''
+    const rounded = !missing && measuredDimensions(size)
+    const dimension = rounded ? rounded.join(' × ') + ' mm' : ''
+    const label = !missing && shortId(reply.model.id)
+    if (label) question.modelLabel = label
     const status = missing ? '模型不可用' : dimension || '尺寸待核'
     question.draft = status
     draftCount += 1
@@ -454,11 +501,11 @@ export function createChatHistory(userId, options = {}) {
       if (!valid()) return []
       const fold = (text) => text.normalize('NFKC').toLowerCase()
       const q = fold(query.trim())
-      const names = new Map()
-      if (q) for (const m of models) if (reference(m?.id) && m.name) names.set(m.id, safeText(m.name, 255))
+      const files = q && matchingFiles(models, q)
       const results = []
       const days = { day: 1, week: 7, month: 30 }[period]
-      const from = Number.isInteger(days) ? now() - days * 86400000 : 0
+      const time = now()
+      const from = Number.isInteger(days) ? time - days * 86400000 : 0
       for (const {
         id,
         title,
@@ -472,26 +519,22 @@ export function createChatHistory(userId, options = {}) {
         private: restricted,
       } of rows) {
         if (project !== undefined && (label || '') !== project) continue
+        if (updatedAt <= time - lifetime) continue
         if (updatedAt < from || (kind === 'pinned' && !pinned)) continue
         const hasModel = !!modelId || messages.some((m) => m.modelId || m.sourceModelId)
         if (kind === 'model' && !hasModel) continue
-        let hitKey,
-          snippet = ''
-        if (q) {
+        let hit = !restricted && fileMatch(files, messages, modelId)
+        if (q && !hit) {
           for (const message of messages) {
-            const text = [message.content, names.get(message.modelId), names.get(message.sourceModelId)].find(
-              (value) => value && fold(value).includes(q),
-            )
-            if (!text) continue
-            hitKey = message.key
-            const normalized = text.normalize('NFKC')
-            const start = Math.max(0, normalized.toLowerCase().indexOf(q) - 16)
-            snippet = (start ? '…' : '') + normalized.slice(start, start + Math.max(90, q.length + 16))
+            const normalized = message.content.normalize('NFKC')
+            const offset = normalized.toLowerCase().indexOf(q)
+            if (offset < 0) continue
+            const start = Math.max(0, offset - 16)
+            const snippet = (start ? '…' : '') + normalized.slice(start, start + Math.max(90, q.length + 16))
+            hit = { hitKey: message.key, snippet }
             break
           }
-          if (!snippet && names.has(modelId) && fold(names.get(modelId)).includes(q))
-            snippet = names.get(modelId)
-          if (!snippet && !fold(title).includes(q) && !fold(label || '').includes(q)) continue
+          if (!hit && !fold(title).includes(q) && !fold(label || '').includes(q)) continue
         }
         results.push({
           id,
@@ -501,7 +544,7 @@ export function createChatHistory(userId, options = {}) {
           pinned,
           archived,
           count: messages.length,
-          snippet,
+          ...(hit || { snippet: '' }),
           hasModel,
           // Return only a short text excerpt for the requested card view.
           // Do not attach the private context, model object, or any alternate branch.
@@ -516,7 +559,6 @@ export function createChatHistory(userId, options = {}) {
                 .trim(),
             }),
           ...(label && { project: label }),
-          ...(hitKey !== undefined && { hitKey }),
         })
       }
       return results.sort((a, b) =>

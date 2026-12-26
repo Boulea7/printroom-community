@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm'
 import test from 'node:test'
 import { parse } from '@babel/parser'
 import { validateFile as checkFile } from '../src/workshop/import.mjs'
-import { uploadAttachment as uploadModel } from '../src/chat/picker.mjs'
+import { pickLibrary, uploadAttachment as uploadModel } from '../src/chat/picker.mjs'
 import register from '../server/agent.mjs'
 import { submissionMemory, transferPreferences } from '../src/task-preferences.mjs'
 import { settingsFrom } from '../src/preview-settings.mjs'
@@ -46,7 +46,7 @@ const component = body(conversation).find((s) => s.id?.name === 'Conversation')
 const end = component.body.body.find((s) => s.expression?.callee?.name === 'useThreadShortcuts')
 if (!end) throw Error('Chat has changed. Recheck harness extraction.')
 const code = [
-  clean(history),
+  clean(history.replace(/^import .*$/gm, '')),
   clean(source('chat/versions.mjs')),
   clean(source('task-preferences.mjs')),
   clean(source('chat/draft.mjs').replace(/^import .*$/gm, '')),
@@ -155,6 +155,7 @@ function fixture(initial = {}, service = {}) {
   }
   const { Conversation: render, clearChatSession } = runInNewContext(code, {
     checkFile,
+    pickLibrary,
     uploadModel,
     document,
     window,
@@ -1353,7 +1354,8 @@ test('stop waiting during server planning rejects any late reply', async (t) => 
   const ui = finished(f, posts)
   assert.equal(seen[0][0], 'planning')
   assert.equal(ui.messages.length, 0)
-  assert.match(ui.error, /已停止等待/)
+  assert.match(ui.notice, /已停止等待/)
+  assert.equal(ui.error, '')
   assert.equal(ui.text, editPrompt)
 })
 test('stale owner capabilities cannot run owner CLI for member, JSON denial restores draft', async (t) => {
@@ -1993,4 +1995,144 @@ test('pending files with a model stay in the batch until the replacement is acce
   assert.equal(f.render().batch.items.length, 0)
   assert.equal(f.render().text, 'edited')
   assert.equal(f.apiLog.length, 1)
+})
+
+function storedText(storage) {
+  return Array.from({ length: storage.length }, (_, i) => storage.getItem(storage.key(i))).join(' ')
+}
+
+function deferAnswer(f) {
+  const gate = Promise.withResolvers()
+  f.reply = () => gate.promise
+  return gate
+}
+
+test('write ahead keeps the next question unsent and calls out a new attachment', async () => {
+  const f = await boot({ model: A })
+  const gate = deferAnswer(f)
+  const pending = f.send('切换颜色')
+  f.render().setText('再缩到宽 48 mm')
+  await f.send('请勿重复提交')
+  f.render().setProvider('claude')
+  f.render().stageFiles([file()])
+  assert.equal(f.render().busy, 'send')
+  gate.resolve({ reply: '新的模型', model: B })
+  await pending
+  const chat = f.render()
+  assert.equal(chat.model.id, B.id)
+  assert.equal(chat.provider, 'local')
+  assert.equal(chat.text, '再缩到宽 48 mm')
+  assert.match(chat.notice, /核对.*附件/)
+  assert.equal(chat.uploadCount, 0)
+  assert.equal(f.apiLog.length, 1)
+  assert.equal(chat.messages.length, 2)
+  assert.doesNotMatch(storedText(f.sessionStorage), /再缩到/)
+})
+
+test('write ahead can swap back a failed question and a second draft, neither is auto-sent', async () => {
+  const f = await boot({ model: A })
+  const gate = deferAnswer(f)
+  const pending = f.send('原问题')
+  f.render().setText('下一问')
+  gate.reject(Error('断网'))
+  await pending
+  assert.equal(f.render().text, '下一问')
+  assert.equal(f.render().heldText.length, 1)
+  f.render().setProvider('claude')
+  f.render().swapText()
+  assert.equal(f.render().text, '原问题')
+  assert.equal(f.render().provider, 'local')
+  assert.equal(f.render().model.id, A.id)
+  f.render().setText('改过的原问题')
+  f.render().swapText()
+  assert.equal(f.render().text, '下一问')
+  f.render().setText('')
+  f.render().swapText()
+  assert.equal(f.render().text, '改过的原问题')
+  assert.equal(f.render().heldText.length, 0)
+  assert.equal(f.apiLog.length, 1)
+  assert.equal(f.render().messages.length, 0)
+})
+
+test('write ahead survives stop and conversation changes but never leaves a temporary or deleted session', async () => {
+  const f = await boot()
+  await f.send('已答问题')
+  const id = f.render().current
+  const gate = deferAnswer(f)
+  const sending = f.send('中途停止的问题')
+  f.render().setText('保留下一问')
+  f.render().stop()
+  gate.resolve({ reply: 'too late' })
+  await sending
+  assert.equal(f.render().text, '保留下一问')
+  f.render().choose(null)
+  assert.equal(f.render().text, '')
+  assert.equal(f.render().heldText.length, 0)
+  f.render().choose(id)
+  f.render().swapText()
+  assert.equal(f.render().text, '中途停止的问题')
+  f.render().newChat(true)
+  const temp = deferAnswer(f)
+  const asyncReply = f.send('临时原文')
+  f.render().setText('临时下一问')
+  temp.reject(Error('offline'))
+  await asyncReply
+  assert.equal(f.render().text, '临时下一问')
+  assert.equal(f.render().heldText.length, 1)
+  f.render().choose(id, false, true)
+  assert.equal(f.render().text, '中途停止的问题')
+  f.render().swapText()
+  assert.equal(f.render().text, '保留下一问')
+  assert.equal(f.render().parked.length, 0)
+  assert.doesNotMatch(storedText(f.sessionStorage), /中途停止的问题|保留下一问|临时原文|临时下一问/)
+  assert.equal(f.changeUser('b'.repeat(32)).heldText.length, 0)
+})
+
+test('write ahead restores the original if the draft was cleared, and keeps retry drafts separate', async () => {
+  const f = await boot()
+  await f.send('已答问题')
+  const gate = deferAnswer(f)
+  const stopped = f.send('再试一次')
+  f.render().setText('放弃')
+  f.render().setText('')
+  f.render().stop()
+  gate.resolve({ reply: 'too late' })
+  await stopped
+  assert.equal(f.render().text, '再试一次')
+  assert.equal(f.render().heldText.length, 0)
+  const retry = deferAnswer(f)
+  const sending = confirmRevision(f, 0)
+  f.render().setText('重试中输入的新问题')
+  retry.reject(Error('offline'))
+  await sending
+  assert.equal(f.render().text, '重试中输入的新问题')
+  assert.equal(f.render().heldText.length, 0)
+  assert.equal(f.render().messages[0].content, '已答问题')
+})
+
+test('recovery picks a specific unsent draft without rotating through or sending the rest', async () => {
+  const f = await boot({ model: A })
+  for (const [question, newText] of [
+    ['对比第一件', '第二件怎么上色？'],
+    ['第二件怎么上色？', '下一问，留着\n  '],
+  ]) {
+    const gate = deferAnswer(f)
+    const sending = f.send(question)
+    f.render().setText(newText)
+    gate.reject(Error('暂时不可用'))
+    await sending
+  }
+  const held = () => Array.from(f.render().heldText, (d) => d.text)
+  assert.deepEqual(held(), ['第二件怎么上色？', '对比第一件'])
+  f.render().swapText(1)
+  assert.equal(f.render().text, '对比第一件')
+  assert.deepEqual(held(), ['第二件怎么上色？', '下一问，留着\n  '])
+  f.render().swapText(3)
+  assert.equal(f.render().text, '对比第一件')
+  f.render().swapText(1)
+  assert.equal(f.render().text, '下一问，留着\n  ')
+  assert.equal(f.render().model.id, A.id)
+  assert.equal(f.apiLog.length, 2)
+  assert.equal(f.render().messages.length, 0)
+  assert.doesNotMatch(storedText(f.sessionStorage), /下一问|第一件|第二件/)
 })

@@ -481,6 +481,10 @@
   line-height: 1.4;
 }
 .ctb-question small {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  white-space: normal;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
   font-size: 12px;

@@ -849,7 +849,7 @@ function local(
     !refs.length
   )
     parts.push('待验收数量仅供预排，需机主确认收货与上盘后才能开打。')
-  if (timing.test(text)) {
+  if (timing.test(text.replace(deferPrint, ' '))) {
     const state = {
       idle: '空闲',
       printing: '打印中',
@@ -1404,9 +1404,10 @@ export default async function register(app, ctx) {
       (provider !== 'codex' || parsed.data.codexMode !== channel.codexMode)
     )
       fail(409, 'Codex 渠道已变化，未发送请求。请刷新页面并重新选择助手。')
+    const draft = message.replace(deferPrint, ' ')
     if (privateStats.test(message)) {
       consume('user:' + user.id, 12)
-      const queueAnswer = /排队|排期|队列|等多久|等几|等待|开打|何时能打|多久能打|前方工作量/.test(message)
+      const queueAnswer = /排队|排期|队列|等多久|等几|等待|开打|何时能打|多久能打|前方工作量/.test(draft)
         ? local('排队', context(ctx, user, null)).reply + '\n\n'
         : ''
       return {
@@ -1428,7 +1429,6 @@ export default async function register(app, ctx) {
       // Admin access for physical handoff is not permission to submit someone else's model to an AI provider.
       const owner = { id: user.id, role: 'member' }
       const model = modelId ? ctx.model(owner, modelId) : null
-      const draft = message.replace(deferPrint, ' ')
       if (draft !== message && /^[\s，,。;；!！、.]*$/.test(draft))
         return output.complete({
           provider: 'local',
@@ -1445,8 +1445,13 @@ export default async function register(app, ctx) {
       const c = context(ctx, user, model)
       const selected = parsed.data.settings?.materialIds?.map((id) => c.materials.find((m) => m.id === id))
       const { instruction, spoken } = readDraftRequest(message, draft, c.printer, selected, model)
+      const withQueue = (answer, requested) => (requested ? local('排队', c).reply + '\n\n' : '') + answer
       const clarify = (reply) =>
-        output.complete({ provider: 'local', localReason: '参数需要核对，未生成草稿。', reply })
+        output.complete({
+          provider: 'local',
+          localReason: '参数需要核对，未生成草稿。',
+          reply: withQueue(reply, queueStatus.test(draft)),
+        })
       if (spoken.clarify) return clarify(spoken.clarify)
       const scope = queryScope(spoken.text, spoken.filament)
       const { grade, diameter } = scope.filament
@@ -1473,6 +1478,9 @@ export default async function register(app, ctx) {
       const queueOnly =
         queueStatus.test(instruction) ||
         (timing.test(instruction) && !/(?:生成|新建|修改|做个|做一个|缩放|旋转|减面)/.test(instruction))
+      // Keep ambiguous requests local, but don't read back the queue just because
+      // the speaker asked us not to submit anything.
+      const showQueue = queueOnly && (queueStatus.test(draft) || timing.test(draft))
       const roll = rollQuestion(spoken.text)
       if (roll?.clarify) return clarify(roll.clarify)
       if (roll) {
@@ -1483,17 +1491,17 @@ export default async function register(app, ctx) {
         return output.complete({
           provider: 'local',
           localReason: '已从本站核对单卷余量，不更改打印参数。',
-          reply: (queueOnly ? local('排队', c).reply + '\n\n' : '') + answer,
+          reply: withQueue(answer, showQueue),
         })
       }
       if (spoken.nozzleReply)
         return output.complete({
           provider: 'local',
           localReason: '仅核对喷嘴与料路，未修改模型或参数。',
-          reply:
-            (queueOnly && /排队|队列|排期|开打|排到|等待|进度|在线|工作量|状态|多久|时间|queue/i.test(message)
-              ? local('排队', c).reply + '\n\n'
-              : '') + spoken.nozzleReply,
+          reply: withQueue(
+            spoken.nozzleReply,
+            showQueue && /排队|队列|排期|开打|排到|等待|进度|在线|工作量|状态|多久|时间|queue/i.test(draft),
+          ),
         })
       const reset = /重新开始|重置参数|恢复默认|从头来/.test(message)
       if (provider === 'local' || queueOnly) {
@@ -1501,7 +1509,7 @@ export default async function register(app, ctx) {
         plan = local(spoken.text, c, base, spoken.exclude, spoken.supports, scope, {
           settingsOnly: spoken.settingsOnly,
         })
-        if (queueOnly && !timing.test(message)) plan.reply = local('排队', c).reply + '\n\n' + plan.reply
+        plan.reply = withQueue(plan.reply, showQueue && !timing.test(draft))
       } else {
         consume('online:' + user.id, 30, 86400000)
         consume('online:all', 150, 86400000)
@@ -1601,11 +1609,13 @@ export default async function register(app, ctx) {
         provider: queueOnly ? 'local' : provider,
         ...(localRequested
           ? { localReason: '本条使用本地规则，未调用在线助手。下一条仍按输入框的选择处理。' }
-          : queueOnly
-            ? { localReason: '设备状态与排期由本机直接读取，未调用外部模型。' }
-            : provider === 'codex'
-              ? { codexMode: channel.codexMode }
-              : {}),
+          : queueOnly && !showQueue
+            ? { localReason: '本条由本地规则处理，未提交打印任务。' }
+            : queueOnly
+              ? { localReason: '设备状态与排期由本机直接读取，未调用外部模型。' }
+              : provider === 'codex'
+                ? { codexMode: channel.codexMode }
+                : {}),
         reply: plan.reply,
       }
       if (!c.printer.connected && result.provider !== 'local') {

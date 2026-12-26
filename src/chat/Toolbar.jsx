@@ -860,6 +860,11 @@ function Topic({ chat, compact }) {
   const name = temporary ? '临时对话' : title || '新对话'
   const automatic = !temporary && chat.rows.find((row) => row.id === chat.current)?.autoModelTitle
   const { heading: label, questions } = topicOutline(messages, name, automatic)
+  const showId =
+    !temporary &&
+    !chat.context.private &&
+    !chat.context.draft?.private &&
+    chat.data.modelLibraryReady !== false
   const sized = compact && label.match(/^(.+) · (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) × (\d+(?:\.\d+)?) mm$/)
   const heading = (
     <ChatHeaderTitle
@@ -887,7 +892,12 @@ function Topic({ chat, compact }) {
             <span className="ctb-index">{i + 1}</span>
             <span className="ctb-question">
               <bdi>{q.text}</bdi>
-              {q.draft && <small>{q.draft}</small>}
+              {q.draft && (
+                <small>
+                  {q.draft}
+                  {showId && q.modelLabel && <span dir="ltr">{q.modelLabel}</span>}
+                </small>
+              )}
             </span>
           </MenuItem>
         ))}

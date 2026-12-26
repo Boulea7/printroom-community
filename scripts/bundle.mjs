@@ -64,13 +64,18 @@ try {
     const cwd = join(temp, name)
     stage(join(root, 'LICENSE'), join(cwd, 'LICENSE'))
     const args = ['pack', '--json', '--ignore-scripts=false', '--offline', '--workspaces=false']
-    const [result] = JSON.parse(
+    const packed = JSON.parse(
       execFileSync(
         process.env.npm_execpath ? process.execPath : 'npm',
         process.env.npm_execpath ? [process.env.npm_execpath, ...args] : args,
         { cwd, encoding: 'utf8' },
       ),
     )
+    // npm 10/11 return an array. npm 12 keys pack --json by package name.
+    const expected = '@printroom/' + name
+    const result = Array.isArray(packed) ? packed[0] : packed?.[expected]
+    if (result?.name !== expected || !Array.isArray(result.files) || !result.filename)
+      throw Error('npm pack 未返回 ' + expected + ' 的文件清单')
     if (!required.every((path) => result.files.some((f) => f.path === path && f.size > 0))) {
       throw Error(name + ' 包缺少必需文件，请检查 prepack 与 files')
     }

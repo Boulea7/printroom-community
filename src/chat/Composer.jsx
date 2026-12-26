@@ -503,6 +503,13 @@ function RuntimeInput({
         onCompositionEnd?.(event)
       }}
       onKeyDownCapture={(event) => {
+        // A held Enter key can outlive the previous run. Never turn its
+        // auto-repeat into a second submission when the reply finishes.
+        if (event.key === 'Enter' && event.repeat && !event.shiftKey) {
+          event.preventDefault()
+          event.stopPropagation()
+          return
+        }
         if (
           event.key === 'Enter' &&
           (isChineseInput.current || event.nativeEvent.isComposing || event.keyCode === 229)
@@ -578,11 +585,55 @@ function RuntimeSend({ fileOnly, running, cancelUpload, disabled }) {
   return running ? <C.Cancel render={control} /> : <C.Send disabled={disabled} render={control} />
 }
 
+// Only page-local text can be restored. The existing file and this thread stay active.
+function HeldQuestions({ chat }) {
+  const { heldText: entries, swapText, composer, model, file } = chat
+  const first = entries[0]
+  const label = first.failed ? '取回原问题' : '换回草稿'
+  const attachment = model || file
+  return (
+    <div className="pc2-held">
+      <span role="status">{attachment ? '仅切换文字，附件不变' : '草稿仅留在本页'}</span>
+      {entries.length === 1 ? (
+        <Button type="button" variant="outline" size="sm" onClick={() => swapText()}>
+          {label}
+        </Button>
+      ) : (
+        <Menu.Root>
+          <Menu.Trigger render={<Button type="button" variant="outline" size="sm" />}>
+            取回草稿（{entries.length}）<ChevronDown size={14} />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner
+              className="pc2-layer"
+              side="top"
+              align="end"
+              sideOffset={8}
+              collisionPadding={12}
+            >
+              <Menu.Popup className="pc2-menu pc2-held-menu" finalFocus={composer}>
+                <p>选一条放回输入框，当前文字也会保留。</p>
+                {entries.map((entry, index) => (
+                  <Menu.Item key={index} className="pc2-item" onClick={() => swapText(index)}>
+                    <span>{entry.text}</span>
+                    <small>{entry.failed ? '原问题' : '草稿'}</small>
+                  </Menu.Item>
+                ))}
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      )}
+    </div>
+  )
+}
+
 export default function Composer({ chat }) {
   const aui = useAui()
   const { file, model, providers, provider, busy, unresolved, composer, text, setText } = chat
   const [picker, setPicker] = useState(null)
   const makerLink = readMakerPaste(text)
+  const writingAhead = busy === 'send'
   const { listening, setListening, mode } = chat.voice
   const [interim, setInterim] = useState('')
   const transcript = useRef(null)
@@ -612,13 +663,14 @@ export default function Composer({ chat }) {
     if (aui.composer.getState().text !== text) aui.composer.setText(text)
   }, [aui, text])
   const inputProps = {
-    disabled: !!busy || listening,
+    disabled: (!!busy && !writingAhead) || listening,
+    submitMode: writingAhead ? 'none' : 'enter',
     'aria-label': '输入打印需求',
     onPaste(e) {
       const files = e.clipboardData.files
       if (!files?.length) return
       e.preventDefault()
-      chat.stageFiles(Array.from(files))
+      if (!busy) chat.stageFiles(Array.from(files))
     },
     onChange(e) {
       setText(e.target.value)
@@ -655,6 +707,13 @@ export default function Composer({ chat }) {
           </Button>
         </div>
       )}
+      {writingAhead ? (
+        <p role="status" className="pc2-next">
+          可先写下一问，回复后再手动发送
+        </p>
+      ) : chat.heldText.length && !busy && !listening ? (
+        <HeldQuestions chat={chat} />
+      ) : null}
       <C.Root
         className="pc2-form"
         onSubmit={(e) => {
@@ -663,8 +722,8 @@ export default function Composer({ chat }) {
         }}
       >
         <C.TriggerPopoverRoot>
-          <QuickCommands chat={chat} open={setPicker} />
-          <ModelMentions chat={chat} chooseModel={chooseModel} />
+          {!busy && <QuickCommands chat={chat} open={setPicker} />}
+          {!busy && <ModelMentions chat={chat} chooseModel={chooseModel} />}
           <ChatComposer
             className="pc2-composer"
             value={text}
@@ -676,13 +735,15 @@ export default function Composer({ chat }) {
             placeholder={
               listening
                 ? ''
-                : fileOnly
-                  ? '点附件预览尺寸，或描述调整需求'
-                  : model || file
-                    ? '想怎样调整这个模型？'
-                    : chat.mobile
-                      ? '描述想法，或添加模型文件…'
-                      : '描述想法，或用 @ 引用模型、/ 选择快捷提示'
+                : writingAhead
+                  ? '写下一问…'
+                  : fileOnly
+                    ? '点附件预览尺寸，或描述调整需求'
+                    : model || file
+                      ? '想怎样调整这个模型？'
+                      : chat.mobile
+                        ? '描述想法，或添加模型文件…'
+                        : '描述想法，或用 @ 引用模型、/ 选择快捷提示'
             }
             attachment={
               <>

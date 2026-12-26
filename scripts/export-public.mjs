@@ -258,6 +258,7 @@ allow.add('src/chat/AttachmentPromptBar.jsx')
 allow.add('src/chat/AttachmentPromptBar.css')
 allow.add('src/chat/AssistantAvatar.stills.js')
 allow.add('src/chat/draft.mjs')
+allow.add('src/chat/model-search.mjs')
 
 function registry(name, expected, count, rule) {
   const base = 'src/upstream/' + name + '/'

@@ -132,6 +132,19 @@ const topicPeriods = [
   { label: '最近 30 天', value: 'month' },
 ]
 
+function FileHit({ item, query }) {
+  return (
+    <span className="ph-file">
+      <bdi dir="ltr">
+        <Match text={item.modelLabel} query={query} />
+      </bdi>
+      <bdi title={item.snippet}>
+        <Match text={item.snippet} query={query} />
+      </bdi>
+    </span>
+  )
+}
+
 // Lobe UI EntityCard (MIT). The real button is its sibling so keyboard search,
 // range selection and the separate menu still use the standard result actions.
 function TopicCard({ item, query, batch, checked, current, busy, open, manage, toggle }) {
@@ -160,7 +173,11 @@ function TopicCard({ item, query, batch, checked, current, busy, open, manage, t
         }
         title={<Match text={item.title} query={query} />}
         description={
-          description && description !== item.title ? <Match text={description} query={query} /> : undefined
+          item.modelLabel ? (
+            <FileHit item={item} query={query} />
+          ) : description && description !== item.title ? (
+            <Match text={description} query={query} />
+          ) : undefined
         }
         meta={
           <span className="ph-entity-meta">
@@ -173,7 +190,14 @@ function TopicCard({ item, query, batch, checked, current, busy, open, manage, t
         type="button"
         data-thread-id={item.id}
         disabled={!!busy}
-        aria-label={[action + ' ' + item.title, item.project, date, item.count + ' 条消息', ...flags]
+        aria-label={[
+          action + ' ' + item.title,
+          item.modelLabel,
+          item.project,
+          date,
+          item.count + ' 条消息',
+          ...flags,
+        ]
           .filter(Boolean)
           .join('，')}
         aria-pressed={batch ? checked : undefined}
@@ -368,12 +392,13 @@ function SearchList({ chat, archive, close, update }) {
     ],
     [store, rows, project],
   )
+  const models = chat.data.modelLibraryReady === false ? undefined : chat.models
   const results = useMemo(
     () =>
       store
-        .list(query, { project, sort, models: chat.models, period, kind, previews: cards })
+        .list(query, { project, sort, models, period, kind, previews: cards })
         .filter((item) => (archive ? item.archived : query.trim() || !item.archived)),
-    [query, project, sort, store, rows, archive, chat.models, period, kind, cards],
+    [query, project, sort, store, rows, archive, models, period, kind, cards],
   )
   const selected = results.filter((row) => selection.includes(row.id))
   const allSelected = selected.length === results.length && selected.length > 0
@@ -487,7 +512,11 @@ function SearchList({ chat, archive, close, update }) {
   }, [archive, focusId])
   const empty = results.length === 0
   const labels = {
-    placeholder: archive ? '搜索归档…' : chat.mobile ? '搜索对话、项目或模型' : '搜索标题、内容、项目或模型…',
+    placeholder: archive
+      ? '搜索归档、尺寸或 #编号'
+      : chat.mobile
+        ? '搜对话、尺寸或 #编号'
+        : '搜标题、内容、项目、文件名、尺寸或 #编号',
     ariaLabel: archive ? '搜索归档' : '搜索对话',
     emptyTitle:
       query.trim() || project !== undefined || filtered
@@ -500,7 +529,7 @@ function SearchList({ chat, archive, close, update }) {
       : project !== undefined
         ? '试试全部项目'
         : query.trim()
-          ? '换个关键词试试'
+          ? '试试模型编号或外尺寸，如 48×32×16。仅匹配当前模型库的文件。'
           : archive
             ? '归档的对话可以在这里恢复。'
             : '开始对话后，可以在这里找到记录。',
@@ -868,11 +897,13 @@ function SearchList({ chat, archive, close, update }) {
                             <Folder size={12} aria-hidden /> <Match text={item.project} query={query} />
                           </small>
                         )}
-                        {item.snippet && (
+                        {item.modelLabel ? (
+                          <FileHit item={item} query={query} />
+                        ) : item.snippet ? (
                           <small>
                             <Match text={item.snippet} query={query} />
                           </small>
-                        )}
+                        ) : null}
                       </span>
                       <small>
                         {item.archived

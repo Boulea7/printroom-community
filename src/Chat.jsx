@@ -501,7 +501,15 @@ function Conversation(props) {
   const [messages, setMessages] = useState(boot?.messages || [])
   const [model, setModel] = useState(initial?.model || boot?.model || null)
   const [file, setFile] = useState(initial?.chatDraft?.file || null)
-  const [text, setText] = useState(initial?.chatDraft?.text || initial?.message || '')
+  const [text, writeText] = useState(initial?.chatDraft?.text || initial?.message || '')
+  // A reply may settle in the same event as an edit, before React renders it.
+  // Read the live draft instead of the submitting render's text in send().
+  const liveText = useRef(text)
+  function setText(value) {
+    liveText.current = value
+    writeText(value)
+  }
+  const [heldText, setHeldText] = useState([])
   const [notice, setNotice] = useState('')
   const [drafts] = useState(createDraftBuffer)
   const [recovering, setRecovering] = useState(false)
@@ -861,10 +869,11 @@ function Conversation(props) {
     notify: props.notify,
   })
   const hasFiles = !!file || batch.items.length > 0
-  const temporaryLoss = temporary && !!(messages.length || text.trim() || hasFiles)
+  const temporaryLoss = temporary && !!(messages.length || text.trim() || heldText.length || hasFiles)
   const hasUnsaved = !!(
     temporaryLoss ||
     hasFiles ||
+    heldText.length ||
     drafts.hasUnsent() ||
     text.trim() ||
     pending ||
@@ -985,6 +994,7 @@ function Conversation(props) {
         {
           file,
           text,
+          heldText,
           model,
           unresolved,
           context,
@@ -1007,6 +1017,7 @@ function Conversation(props) {
     setScope((v) => v + 1)
     setCurrent(id)
     setText(savedDraft?.text || '')
+    setHeldText(savedDraft?.heldText || [])
     setFile(savedDraft?.file || null)
     batch.restore(savedDraft?.uploads)
     setContext({
@@ -1031,6 +1042,23 @@ function Conversation(props) {
       if (!mobile) composer.current?.focus({ preventScroll: true })
     })
     return true
+  }
+  // Only text is exchanged. Never restore an old attachment or reconnect an online assistant.
+  function swapText(index = 0) {
+    const saved = heldText[index]
+    if (request.current || voice.listening || !saved) return
+    const rest = heldText.filter((_, position) => position !== index)
+    const draft = liveText.current
+    if (draft.trim()) rest.push({ text: draft, provider, codexMode })
+    setHeldText(rest)
+    setText(saved.text)
+    const changed = saved.provider !== provider || (provider === 'codex' && saved.codexMode !== codexMode)
+    if (changed) setSelection('local')
+    setError('')
+    setNotice(
+      changed ? '已切到本地规则。发送前请核对助手和附件。' : rest.length ? '' : '已取回文字，请核对后发送。',
+    )
+    composer.current?.focus({ preventScroll: true })
   }
   function recoverDraft(key) {
     if (request.current || temporary || current) return
@@ -1281,7 +1309,7 @@ function Conversation(props) {
   }
   async function send(e, submittedText, retryTurn) {
     e?.preventDefault?.()
-    if (voice.listening) return
+    if (request.current || busy || voice.listening) return
     if (batch.items.length) {
       batch.show(true)
       return
@@ -1290,7 +1318,7 @@ function Conversation(props) {
       (submittedText ?? text).trim() ||
       (file || (model && !inlineModel) ? '请检查模型尺寸，给出打印建议。' : '')
     const channel = retryTurn?.channel || provider
-    if (!content || request.current || !providers.includes(channel) || (unresolved && !retryTurn)) return
+    if (!content || !providers.includes(channel) || (unresolved && !retryTurn)) return
     if (content.length > 2000) return setError('请输入不超过 2000 字的消息。')
     const control = new AbortController()
     request.current = control
@@ -1420,22 +1448,26 @@ function Conversation(props) {
         const next = [...messages, ...pair]
         setPreview(latestPreview(next))
         savePath(next, versions, active)
+        if (liveText.current.trim() && active?.id && active.id !== source?.id)
+          setNotice('已选中新模型。下一问尚未发送，请核对附件。')
         voice.reply(result.reply)
       }
     } catch (err) {
       if (voice.mode === 'ready') voice.stop()
-      if (!retryTurn) setText(content)
-      else {
+      if (!retryTurn) {
+        const draft = liveText.current.trim()
+        if (!draft) setText(content)
+        else if (draft !== content)
+          setHeldText((prior) => [{ text: content, provider: channel, codexMode, failed: true }, ...prior])
+      } else {
         focusAfter.current = false
         if (retryTurn.revision) setFailedEdit({ ...retryTurn.original, content })
         locate(retryTurn.index - 1)
       }
-      setError(
-        control.signal.aborted
-          ? '已停止等待。已生成的模型可在「我的模型」查找。'
-          : labels[channel] + ' · ' + (err.message || '请求未完成，请重试。'),
-      )
-      if (control.signal.aborted && composer.current) Promise.resolve(refresh()).catch(() => {})
+      if (control.signal.aborted) {
+        setNotice('已停止等待。如已生成模型，可在「我的模型」查看。')
+        if (composer.current) Promise.resolve(refresh()).catch(() => {})
+      } else setError(labels[channel] + ' · ' + (err.message || '请求未完成，请重试。'))
     } finally {
       control.signal.removeEventListener('abort', clearPreview)
       partial = ''
@@ -1715,6 +1747,8 @@ function Conversation(props) {
     uploadBlocking: batch.items.length > 0,
     text,
     setText,
+    heldText,
+    swapText,
     composer,
     pick,
     append,

@@ -852,3 +852,122 @@ test('one outline can show related revisions and independent models without inve
   assert.equal(topicOutline(turns, boxTopic, true).heading, '最新草稿 · 60 × 40 × 20 mm')
   assert.equal(topicOutline(turns, '临时对话').heading, '临时对话')
 })
+
+const boxFiles = [
+  { id: '1a8a7d54-abcd', name: 'box.stl', dimensions: [96, 64, 32], format: 'stl' },
+  { id: '8ea8afac-0123', name: 'box.stl', dimensions: [48, 32, 16], format: 'stl' },
+]
+
+function sameNameTurns() {
+  return [
+    { role: 'user', content: '做个开口盒，考虑过 48×32×16，改用大号' },
+    { role: 'assistant', content: '已生成。', modelOperation: 'box', model: boxFiles[0] },
+    { role: 'user', content: '等比缩小一半', model: boxFiles[0] },
+    {
+      role: 'assistant',
+      content: '已修改。',
+      sourceModel: boxFiles[0],
+      model: boxFiles[1],
+      modelOperation: 'edit',
+    },
+  ]
+}
+
+test('history finds a later model by displayed ID or dimensions, without switching attachments', () => {
+  const f = fixture()
+  const store = f.open()
+  const id = store.save({ messages: sameNameTurns(), model: boxFiles[0] })
+  const before = [...f.session]
+  const search = (query) => store.list(query, { models: boxFiles })
+  for (const q of [
+    '＃８ＥＡ８',
+    '8EA8AFAC',
+    '#8ea8afac',
+    '48×32×16',
+    '４８毫米乘３２乘１６毫米',
+    'box 48 * 32 type:stl',
+    '四十八乘三十二乘十六毫米',
+  ]) {
+    const [row] = search(q)
+    assert.equal(row?.hitKey, 3, q)
+    assert.equal(row.id, id)
+    assert.equal(row.snippet, 'box.stl')
+    assert.equal(row.modelLabel, '#8ea8afac · 48 × 32 × 16 mm')
+    assert.doesNotMatch(JSON.stringify(row), /8ea8afac-0123|sourceModel|modelId/)
+  }
+  assert.equal(search('#1A8A')[0].hitKey, 1)
+  assert.equal(search('box.stl')[0].modelLabel, '#1a8a7d54 · 96 × 64 × 32 mm')
+  assert.equal(search('开口盒')[0].hitKey, 0)
+  for (const q of ['#', '16×32×48', '48×32×160', 'box 48×32 type:obj']) assert.deepEqual(search(q), [])
+  assert.equal(store.current(boxFiles).model.id, boxFiles[0].id)
+  assert.deepEqual([...f.session], before)
+  assert.doesNotMatch(JSON.stringify(before), /box\.stl|dimensions|modelLabel/)
+})
+
+test('search uses only active live model references, never matching a namesake or alternate', () => {
+  const f = fixture()
+  const store = f.open()
+  const messages = sameNameTurns()
+  store.save({
+    messages,
+    alternatives: [{ order: 1, messages: [{ role: 'user', content: '旧版', modelId: 'faded000' }] }],
+  })
+  const models = [...boxFiles, { ...boxFiles[1], id: 'faded000' }, { ...boxFiles[0], id: 'local000' }]
+  assert.deepEqual(store.list('#faded000', { models }), [])
+  assert.deepEqual(store.list('#local000', { models }), [])
+  assert.deepEqual(store.list('#8ea8afac', { models: [boxFiles[0]] }), [])
+  assert.deepEqual(store.list('#8ea8afac'), [])
+  const [literal] = store.list('48×32×16', { models: [boxFiles[0]] })
+  assert.equal(literal.hitKey, 0)
+  assert.equal(literal.modelLabel, undefined)
+  assert.deepEqual(f.open(b).list('#8ea8afac', { models }), [])
+  f.advance(30)
+  assert.deepEqual(store.list('#8ea8afac', { models }), [])
+  assert.deepEqual(f.open().list('#8ea8afac', { models }), [])
+})
+
+test('model history distinguishes a source from a saved attachment and limits private previews', () => {
+  const store = fixture().open()
+  const list = (q, models = boxFiles) => store.list(q, { models, previews: true })
+  const first = conversation('检查附件')
+  first.messages[1].sourceModel = boxFiles[0]
+  store.save({ ...first, model: boxFiles[1] })
+  assert.equal(list('#1a8a7d54')[0].hitKey, 1)
+  assert.equal(list('#8ea8afac')[0].hitKey, undefined)
+  assert.equal(list('#8ea8afac')[0].modelLabel, '#8ea8afac · 48 × 32 × 16 mm')
+  const privateId = store.save({ messages: sameNameTurns(), private: true })
+  assert.equal(list('#8ea8afac').length, 1)
+  const restricted = list('开口盒').find((row) => row.id === privateId)
+  assert.equal(restricted.preview, undefined)
+  assert.equal(restricted.modelLabel, undefined)
+  const [entry] = list('#1a8a7d54', [{ ...boxFiles[0], name: 'token=do-not-print', dimensions: [NaN, 1, 2] }])
+  assert.equal(entry.modelLabel, '#1a8a7d54')
+  assert.doesNotMatch(JSON.stringify(entry), /NaN|token|do-not-print/)
+})
+
+test('outline short IDs distinguish two active results, but unavailable files have no ID label', () => {
+  const turns = sameNameTurns()
+  const outline = () => topicOutline(turns, '测试').questions
+  turns[3].model = { ...boxFiles[1], dimensions: boxFiles[0].dimensions }
+  assert.deepEqual(
+    outline().map((turn) => turn.modelLabel),
+    ['#1a8a7d54', '#8ea8afac'],
+  )
+  turns[3].missingModel = true
+  assert.equal(outline()[1].modelLabel, undefined)
+  turns[3].missingModel = false
+  turns[3].modelId = boxFiles[0].id
+  assert.equal(outline()[1].modelLabel, undefined)
+})
+
+test('history accepts full library precision and the outline display without mixing dimensions', () => {
+  const store = fixture().open()
+  store.save({ messages: sameNameTurns() })
+  const models = [{ ...boxFiles[1], dimensions: [48.023, 32.518, 16] }]
+  for (const q of ['48.023 × 32.518 × 16 mm', '48.02×32.52×16', 'box 48.023']) {
+    const row = store.list(q, { models })[0]
+    assert.equal(row?.hitKey, 3, q)
+    assert.equal(row.modelLabel, '#8ea8afac · 48.023 × 32.518 × 16 mm')
+  }
+  assert.deepEqual(store.list('48.024×32.516×16', { models }), [])
+})

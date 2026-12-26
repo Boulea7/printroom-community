@@ -702,6 +702,39 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
 .pc2 .pc2-file-picker {
   display: none;
 }
+.pc2-next,
+.pc2-held {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  flex-wrap: wrap;
+  margin: 0 6px 6px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--pc2-dim);
+}
+.pc2-held button {
+  min-height: 36px;
+  color: var(--pc2-ink);
+}
+.pc2-held-menu {
+  width: min(358px, 100vw - 24px);
+}
+.pc2-held-menu .pc2-item {
+  min-height: 46px;
+}
+.pc2-held-menu .pc2-item > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.pc2-held-menu .pc2-item small {
+  flex: none;
+}
 .pc2-reply-audio {
   display: flex;
   justify-content: center;
