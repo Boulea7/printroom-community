@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import {
   chmodSync,
+  copyFileSync,
+  mkdirSync,
   existsSync,
   lstatSync,
   mkdtempSync,
@@ -13,7 +15,9 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import { checkFile, readBlobs, syncSnapshot } from '../scripts/export-public.mjs'
 
 test('only named source files may cross the release boundary', () => {
@@ -386,3 +390,58 @@ test('reviewed CC0 notices are preserved only for the pinned download', () => {
     assert.throws(() => checkFile(key, original), /上游文件/)
   }
 })
+
+test(
+  'release archives do not depend on local source permissions or umask',
+  {
+    skip: process.platform === 'win32' && 'Unix permissions',
+  },
+  (t) => {
+    const parent = mkdtempSync(join(tmpdir(), 'printroom-build-'))
+    t.after(() => rmSync(parent, { recursive: true, force: true }))
+    const packages = ['printroom.tgz', 'printroom-mcp.tgz', 'printroom-skill.zip']
+    function build(mask) {
+      const cwd = join(parent, mask.toString(8))
+      mkdirSync(cwd, { mode: 0o700 })
+      symlinkSync(
+        fileURLToPath(new URL('../node_modules', import.meta.url)),
+        join(cwd, 'node_modules'),
+        'dir',
+      )
+      const sources = [
+        'scripts/bundle.mjs',
+        'LICENSE',
+        'cli/package.json',
+        'cli/README.md',
+        'cli/printroom.mjs',
+        'cli/client.mjs',
+        'cli/pack-skill.mjs',
+        'skills/printroom/SKILL.md',
+        'mcp/package.json',
+        'mcp/main.mjs',
+        'mcp/pack.mjs',
+        'docs/mcp.md',
+        'src/preview-settings.mjs',
+        'src/material-stock.mjs',
+      ]
+      for (const name of sources) {
+        const dest = join(cwd, name)
+        mkdirSync(dirname(dest), { recursive: true, mode: 0o700 })
+        copyFileSync(new URL('../' + name, import.meta.url), dest)
+        chmodSync(dest, 0o666 & ~mask)
+      }
+      execFileSync(
+        process.execPath,
+        ['--input-type=module', '-e', `process.umask(${mask}); await import('./scripts/bundle.mjs')`],
+        { cwd, stdio: 'pipe', timeout: 60_000 },
+      )
+      for (const name of sources) assert.equal(lstatSync(join(cwd, name)).mode & 0o777, 0o666 & ~mask, name)
+      return packages.map((name) => {
+        const artifact = join(cwd, '.data/bundles', name)
+        assert.equal(lstatSync(artifact).mode & 0o777, 0o600)
+        return createHash('sha256').update(readFileSync(artifact)).digest('hex')
+      })
+    }
+    assert.deepEqual(build(0o077), build(0o022))
+  },
+)

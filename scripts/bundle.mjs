@@ -8,9 +8,9 @@ import {
   renameSync,
   rmSync,
   writeFileSync,
-  existsSync,
   lstatSync,
   copyFileSync,
+  chmodSync,
 } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -34,14 +34,19 @@ const files = [
   'src/preview-settings.mjs',
   'src/material-stock.mjs',
 ]
+// npm records file permissions in the tar header. Only normalize files in
+// this private staging directory. npm adds execute bits to declared bins.
+function stage(src, target) {
+  if (!lstatSync(src).isFile()) throw Error('只允许普通包源文件 ' + src)
+  mkdirSync(dirname(target), { recursive: true })
+  copyFileSync(src, target)
+  chmodSync(target, 0o644)
+}
+
 const artifacts = new Map()
 try {
   for (const path of files) {
-    const src = join(root, path),
-      target = join(temp, path)
-    if (!lstatSync(src).isFile()) throw Error('只允许普通包源文件 ' + path)
-    mkdirSync(dirname(target), { recursive: true })
-    copyFileSync(src, target)
+    stage(join(root, path), join(temp, path))
   }
   for (const [name, output, required] of [
     [
@@ -56,7 +61,7 @@ try {
     ],
   ]) {
     const cwd = join(temp, name)
-    if (existsSync(join(root, 'LICENSE'))) copyFileSync(join(root, 'LICENSE'), join(cwd, 'LICENSE'))
+    stage(join(root, 'LICENSE'), join(cwd, 'LICENSE'))
     const args = ['pack', '--json', '--ignore-scripts=false', '--offline', '--workspaces=false']
     const [result] = JSON.parse(
       execFileSync(
