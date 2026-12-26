@@ -110,6 +110,7 @@ for (const suite of [
   'model-origin',
   'open-catalog',
   'room-search',
+  'guide-stock',
   'shared-conversations',
   'estimates',
   'model-geometry',

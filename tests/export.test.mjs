@@ -84,6 +84,7 @@ test('only named source files may cross the release boundary', () => {
     'src/chat/AttachmentPromptBar.css',
     'src/chat/draft.mjs',
     'tests/chat-draft.test.mjs',
+    'tests/guide-stock.test.mjs',
     'tests/chat-history.test.mjs',
     'tests/codex-owner.test.mjs',
     'tests/agent-client.test.mjs',
