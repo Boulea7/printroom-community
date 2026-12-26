@@ -1,4 +1,4 @@
-import { materialTerms, materialMatch } from '../search-terms.mjs'
+import { filterReferences } from '../search-terms.mjs'
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from '../upstream/coss/ui/collapsible'
 import { useState } from 'react'
 import { Badge } from '../upstream/affect/badge'
@@ -7,27 +7,16 @@ import { ArrowRight, ArrowUpRight, ChevronRight, MessageCircle } from 'lucide-re
 import { SegmentedControl } from '../ui/SegmentedControl'
 import { filaments, filamentTiers } from '../filaments.mjs'
 
-const normalized = (text) => text.normalize('NFKC').toLowerCase().replace(/\s/g, '')
-const index = filaments.map((f) =>
-  normalized(
-    [
-      f.brand || '通用',
-      f.material,
-      f.family,
-      f.tier,
-      f.use,
-      f.advice,
-      f.keywords,
-      f.compatibility,
-      f.risk,
-      f.diameter,
-    ].join(' '),
-  ),
-)
+const seriesKey = (text) =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[\s‐‑–—-]/g, '')
+
 export function findFilaments(q) {
-  const terms = materialTerms(q)
-  return filaments.filter((f, i) => materialMatch(f, index[i], terms))
+  return filterReferences(filaments, q)
 }
+
 export default function QuickPick({ data, term, go, device }) {
   const [selected, select] = useState('常用')
   const choices = findFilaments(term)
@@ -55,7 +44,7 @@ export default function QuickPick({ data, term, go, device }) {
               m.available &&
               m.grams > 0 &&
               m.diameter === f.diameter &&
-              normalized(m.material) === normalized(f.material),
+              seriesKey(m.material) === seriesKey(f.material),
           )
           const direct = device.id === 'h3c' && device.support === 'h3c'
           const h3cOnly = f.id === 'tpu-75a' && !direct

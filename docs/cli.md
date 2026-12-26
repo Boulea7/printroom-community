@@ -55,6 +55,9 @@ printroom slots --json
 printroom filaments PLA --json
 printroom assets --json
 printroom assets "PLA Basic 白" --grams 350 --json
+printroom assets "蓝色 PLA Basic" --grams 37 --json
+printroom assets "黑色，不要 TPU、PETG" --json
+printroom filaments "TPU 七五 A 两点八五毫米" --json
 printroom wait --json
 printroom upload ./part.stl --json
 printroom models --json
@@ -62,7 +65,7 @@ printroom models --json
 
 `filaments [关键词]` 搜索材料、用途和注意事项，省略关键词查看全部参考。参考项不代表站点有货，入队请选 `assets` 返回的材料 ID。`wait` 和 `queue` 显示连接状态及前方工作量。离线时等待 0 分钟只表示无已知前序工作量。`available` 表示设备在线空闲且没有前序任务，`startPendingConfirmation` 提醒新任务仍待机主确认。
 
-`assets` 返回的 `available` 表示允许选用。按多个关键词筛选时用空格分隔。`grams` 是该款账面总量，`verifiedG` 已验收，`pendingG` 待验收，`maxVerifiedRollG` 是最大已验收单卷余量，单位均为 g。加 `--grams 350` 后看 `singleRollEnough`。两卷各剩 200 g 时为 false，没有分卷数据且总量够时为 null。即使为 true 也请核实装盘、干燥、前序任务用量和实际槽位。库存不会被预览或排队预留。设备上报的 `liveSlots` 与手记 `manualSlots` 分开，`reportedG` 仅是设备估计。
+`assets` 返回的 `available` 表示允许选用。多个条件用空格分隔。搜「黑色，不要 TPU、PETG」时，两个系列都会排除。中文逗号可以重新指定条件，如「排除 PLA，TPU 七五 A」。参考和库存按实际线径筛选，警告中提到的其他线径不会命中。`grams` 是该款账面总量，`verifiedG` 已验收，`pendingG` 待验收，`maxVerifiedRollG` 是最大已验收单卷余量，单位均为 g。加 `--grams 350` 后看 `singleRollEnough`。两卷各剩 200 g 时为 false，没有分卷数据且总量够时为 null。即使为 true 也请核实装盘、干燥、前序任务用量和实际槽位。库存不会被预览或排队预留。设备上报的 `liveSlots` 与手记 `manualSlots` 分开，`reportedG` 仅是设备估计。
 
 支持 STL、OBJ、3MF，上传上限 80 MiB，服务器还会检查模型结构与资源用量。下列 MODEL_ID、MATERIAL_ID 替换为上传响应和库存列表中的 ID，PRINTER_ID 替换为 catalog 返回的 activeId。默认仅处理当前账号有权访问的模型。
 
@@ -132,7 +135,7 @@ CLI 默认在站内用本地规则。明确选择 codex 时会查询并固定该
 
 ## 打包与返回值
 
-在仓库运行 `cd cli && npm pack` 生成 `printroom-cli-0.3.1.tgz`，内含配套 Skill。部署构建会改名为 `printroom.tgz`。安装不需要额外运行时 npm 包。项目根目录可用 `node --test tests/cli.test.mjs` 验收。
+在仓库运行 `cd cli && npm pack` 生成 `printroom-cli-0.3.2.tgz`，内含配套 Skill。部署构建会改名为 `printroom.tgz`。安装不需要额外运行时 npm 包。项目根目录可用 `node --test tests/cli.test.mjs` 验收。
 
 默认输出缩进 JSON。加 `--json` 后成功结果是 stdout 单行 JSON，失败输出 stderr 单行 JSON，退出码 1。打印参数、文件名和对话内容在本地进程参数中可见，避免输入密码或地址等敏感信息。
 

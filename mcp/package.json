@@ -1,6 +1,6 @@
 {
   "name": "@printroom/mcp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Printroom stdio Model Context Protocol server",
   "private": true,
   "type": "module",
@@ -15,6 +15,8 @@
     "shared.mjs",
     "README.md",
     "estimate.mjs",
+    "material-filter.mjs",
+    "search-terms.mjs",
     "material-stock.mjs",
     "LICENSE"
   ],

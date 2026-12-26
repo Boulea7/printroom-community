@@ -12,6 +12,7 @@ import {
   workshop,
   importWorkshop,
   inventory,
+  filterReferences,
   ownModels,
   pinCodex,
   reviewJob,
@@ -361,19 +362,11 @@ async function main() {
       return whoami(request, site)
     case 'filaments': {
       const { filaments, filamentTiers } = await request('filaments')
-      const normalize = (text) =>
-        String(text)
-          .normalize('NFKC')
-          .toLowerCase()
-          .replace(/[\s_-]/g, '')
-      const match = normalize(arg || '')
       return {
         referenceOnly: true,
         note: '仅供选型。实际库存和材料 ID 请查 assets，上机状态请查 slots。',
         filamentTiers,
-        filaments: filaments.filter(({ source, ...info }) =>
-          Object.values(info).some((value) => normalize(value).includes(match)),
-        ),
+        filaments: filterReferences(filaments, arg),
       }
     }
     case 'metrics':

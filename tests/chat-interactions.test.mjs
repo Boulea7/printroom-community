@@ -1,5 +1,6 @@
 // Offline harness. No DOM, network, credentials, printer, services, writes to source or build.
 import assert from 'node:assert/strict'
+import { getEventListeners } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
@@ -115,6 +116,7 @@ function fixture(initial = {}, service = {}) {
   f.document = document
   const window = {
     document,
+    getSelection: () => service.selection,
     speechSynthesis: service.speech,
     SpeechSynthesisUtterance: class extends EventTarget {
       constructor(text) {
@@ -134,6 +136,15 @@ function fixture(initial = {}, service = {}) {
     },
     removeEventListener: noop,
   }
+  function useEffect(fn, d) {
+    const i = cursor++
+    if (!d || !deps[i] || d.some((x, k) => x !== deps[i][k]))
+      effects.push(() => {
+        cleanups[i]?.()
+        cleanups[i] = fn()
+      })
+    deps[i] = d
+  }
   const { Conversation: render, clearChatSession } = runInNewContext(code, {
     checkFile,
     uploadModel,
@@ -151,13 +162,15 @@ function fixture(initial = {}, service = {}) {
     Layers: null,
     Clock3: null,
     SpeechSynthesisUtterance: window.SpeechSynthesisUtterance,
+    ResizeObserver: service.ResizeObserver,
     useStickToBottom: () => ({
-      scrollToBottom: noop,
+      state: service.scrollState,
+      scrollToBottom: service.scrollToBottom || noop,
       stopScroll: noop,
       scrollRef: { current: f.pane },
       contentRef: { current: f.log },
     }),
-    useLayoutEffect: service.wide ? (fn) => effects.push(fn) : noop,
+    useLayoutEffect: service.wide ? useEffect : noop,
     useState: (init) => {
       const i = cursor++
       if (!(i in states)) states[i] = typeof init === 'function' ? init() : init
@@ -170,15 +183,7 @@ function fixture(initial = {}, service = {}) {
     },
     useRef: (init) => (states[cursor++] ??= { current: init }),
     useMemo: (fn) => fn(),
-    useEffect: (fn, d) => {
-      const i = cursor++
-      if (!d || !deps[i] || d.some((x, k) => x !== deps[i][k]))
-        effects.push(() => {
-          cleanups[i]?.()
-          cleanups[i] = fn()
-        })
-      deps[i] = d
-    },
+    useEffect,
   })
   f.render = () => {
     cursor = 0
@@ -1515,6 +1520,20 @@ async function comparisonFixture() {
 }
 const flushComparison = () => new Promise((done) => setImmediate(done))
 
+test('wide chat keeps one visibility listener across renders, topic changes and remounts', async () => {
+  const { f, right } = await comparisonFixture()
+  const visibility = () => getEventListeners(f.document, 'visibilitychange')
+  const [listener] = visibility()
+  f.render()
+  assert.deepEqual(visibility(), [listener])
+  f.render().choose(right)
+  assert.equal(f.render().current, right)
+  assert.equal(visibility().length, 1)
+  assert.notEqual(visibility()[0], listener)
+  f.remount()
+  assert.equal(visibility().length, 1)
+})
+
 test('a listening composer cannot switch or submit the other topic, and has no pending send', async () => {
   const { f, right, left } = await comparisonFixture()
   f.render().voice.setListening(true)
@@ -1656,4 +1675,53 @@ test('comparison discards an invalidated handoff without sending on the new chan
   f.render().setProvider('local')
   f.render()
   assert.equal(f.apiLog.length, 2)
+})
+
+test('rotation and keyboard keep only an attached reader at the end of the thread', async () => {
+  const calls = []
+  const service = {
+    wide: true,
+    scrollState: { isAtBottom: true },
+    scrollToBottom: (options) => calls.push({ ...options }),
+    ResizeObserver: class {
+      constructor(callback) {
+        service.resize = callback
+      }
+      observe() {}
+      disconnect() {}
+    },
+  }
+  const f = await boot({ model: A }, service)
+  const pane = Object.assign(new EventTarget(), { scrollHeight: 1200, clientHeight: 650, scrollTop: 549 })
+  f.pane = pane
+  f.log = {}
+  f.render()
+  // Rotation reduces both heights, leaving the last controls 387 px below the pane.
+  pane.scrollHeight = 1132
+  pane.clientHeight = 196
+  service.resize()
+  service.resize()
+  const follow = { animation: 'instant', wait: true, preserveScrollPosition: true }
+  assert.deepEqual(calls, [follow])
+  service.selection = { isCollapsed: true, containsNode: () => true }
+  pane.scrollTop = 935
+  pane.dispatchEvent(new Event('scroll'))
+  pane.clientHeight -= 80
+  service.resize()
+  assert.deepEqual(calls, [follow, follow])
+
+  function shrink(gap) {
+    pane.clientHeight = 650
+    pane.scrollTop = pane.scrollHeight - pane.clientHeight - gap
+    pane.dispatchEvent(new Event('scroll'))
+    pane.clientHeight = 196
+    service.resize()
+  }
+  shrink(5) // Inside the library's 70 px near-bottom range, but reading above the end.
+  service.scrollState.isAtBottom = false
+  shrink(1) // stopScroll from a jump or inspecting an earlier model.
+  service.scrollState.isAtBottom = true
+  service.selection = { isCollapsed: false, containsNode: (node) => node === pane }
+  shrink(1)
+  assert.equal(calls.length, 2)
 })

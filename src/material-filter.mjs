@@ -19,7 +19,7 @@ const colors = {
 const compact = (value) => value.normalize('NFKC').toLowerCase().replace(/\s/g, '')
 
 // Use only public labels. A private ledger's free-form aliases never enter the search index.
-export function matchesStock(item, query) {
+export function matchesStock(item, query, matchExtra) {
   const terms = materialTerms(query)
   if (!terms.length) return true
   const material = compact(item.material)
@@ -44,7 +44,7 @@ export function matchesStock(item, query) {
       aliases,
     ].join(' '),
   )
-  return materialMatch(item, haystack, terms)
+  return materialMatch(item, haystack, terms, matchExtra)
 }
 
 export function parseRollMinimum(input) {

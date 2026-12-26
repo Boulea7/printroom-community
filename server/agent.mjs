@@ -13,6 +13,7 @@ import {
 } from '../src/preview-settings.mjs'
 import { z } from 'zod'
 import { colorNames, readSpoken, workshopGuide, filamentRequest } from './spoken.mjs'
+import { replaceStockExclusions } from '../src/search-terms.mjs'
 import { stockOf } from '../src/material-stock.mjs'
 import { answerItem, offlineAdvice, readProviderStream, replyPreview } from './advice-stream.mjs'
 import { cliReady, codexExec } from '../scripts/agent-codex.mjs'
@@ -336,7 +337,10 @@ function meetsSpool(m, { grade, diameter }) {
 }
 function queryScope(text, filament) {
   const excluded = new Set()
-  const positive = text.replace(
+  const positive = replaceStockExclusions(text, (names) => {
+    for (const name of names) excluded.add(name.toUpperCase())
+    return ' '
+  }).replace(
     /(?:非|除了?|排除|不要(?:用)?|不含|不用|不使用|不包括|不是|非属|non[- ]*)\s*(PLA|PETG|TPU|ABS|ASA|PC|PA)(?:\s*以外)?|(PLA|PETG|TPU|ABS|ASA|PC|PA)\s*(?:之外|以外)/gi,
     (_, a, b) => {
       excluded.add((a || b).toUpperCase())
@@ -346,7 +350,12 @@ function queryScope(text, filament) {
   const families = [
     ...new Set((positive.match(/PLA|PETG|TPU|ABS|ASA|PC\b|PA\b/gi) || []).map((v) => v.toUpperCase())),
   ]
-  const both = families.some((f) => excluded.has(f))
+  const both = families.some((f) => excluded.has(f)) && /非|以外|之外|对比|区别|比较/.test(text)
+  const excludedSeries = [...excluded].filter((name) => !/^(PLA|PETG|TPU|ABS|ASA|PC|PA)$/.test(name))
+  const rejects = (material) => {
+    const key = norm(material).toUpperCase()
+    return excludedSeries.some((name) => key.startsWith(name))
+  }
   const inventory =
     /现货|在库|库存|已购|有货|缺货|验收|到货|剩余|余量|还有几卷|家里|我们有|现在有|上盘|已装|配色|颜色/.test(
       text,
@@ -368,7 +377,8 @@ function queryScope(text, filament) {
     /选|用|材料|耗材|什么料|适合|能否|可以|推荐|哪|耐候|抗紫外|防紫外|耐紫外|抗\s*UV/i.test(text)
   const filter = (f) => both || (!excluded.has(f) && (!families.length || families.includes(f)))
   return {
-    filament: filament ?? filamentRequest(positive),
+    filament: excluded.size ? filamentRequest(positive) : (filament ?? filamentRequest(positive)),
+    rejects,
     excluded,
     families,
     both,
@@ -433,7 +443,10 @@ function matchReferences(text, c, scope = queryScope(text)) {
     rows = filaments.filter((f) => f.tier === '常用')
   else if (ask && specific.length) rows = specific
   else if (ask && /有哪些材料|有哪些耗材/.test(text)) rows = filaments.filter((f) => f.tier === '常用')
-  rows = rows.filter((f) => (!excluded.has(f.family) || scope.both) && meetsSpool(f, scope.filament))
+  rows = rows.filter(
+    (f) =>
+      (!excluded.has(f.family) || scope.both) && !scope.rejects(f.material) && meetsSpool(f, scope.filament),
+  )
   return rows.map((f) => {
     const { material, diameter, use, tier, advice, risk } = f
     const compatibility =
@@ -562,7 +575,7 @@ function namedSeries(scope) {
 
 function materialChoices(text, scope) {
   const isSoft = /TPU|软料|柔性/i.test(scope.positive) && !scope.both && scope.families.length < 2
-  const isPalette = !isSoft && /调色盘|Palette|CMYKW|品红|半透黑|青色/i.test(text)
+  const isPalette = !isSoft && /调色盘|Palette|CMYKW|品红|半透黑|青色/i.test(scope.positive)
   const normalized = isPalette
     ? text
         .replace(/半透明?黑|黑色/g, '半透黑')
@@ -641,6 +654,7 @@ function local(text, c, base = {}, exclude = [], supports, scope = queryScope(te
       m.available &&
       m.grams > 0 &&
       scope.filter(familyOf(m.material)) &&
+      !scope.rejects(m.material) &&
       meetsSpool(m, scope.filament) &&
       (!scope.outdoor ||
         refs.some((r) => norm(r.material) === norm(m.material) && r.diameter === m.diameter)) &&
@@ -673,9 +687,14 @@ function local(text, c, base = {}, exclude = [], supports, scope = queryScope(te
   if (matches.length) {
     parts.push('匹配到 ' + matches.map(materialText).join('、') + '。')
     const unique = requested.map((color) => matches.filter((m) => m.color.replace(/色$/, '') === color))
-    if (!missing.length && !scope.filament.compare && unique.every((items) => items.length === 1))
+    if (
+      !missing.length &&
+      !scope.both &&
+      !scope.filament.compare &&
+      unique.every((items) => items.length === 1)
+    )
       settings.materialIds = matches.map((m) => m.id)
-    else if (!missing.length) parts.push('同色有多个系列，请指定系列后再选择。')
+    else if (!missing.length && !scope.both) parts.push('同色有多个系列，请指定系列后再选择。')
   } else if (
     !requested.length &&
     (family || colorQuery || scope.inventory || scope.excluded.size) &&
@@ -995,8 +1014,10 @@ function suggestionIssue(spoken, scope, { settings, spec }, materials) {
     if (!m) continue // validateSettings reports missing and unavailable material IDs.
     colors.add(m.color.replace(/色$/, ''))
     if (
+      scope.both ||
       scope.filament.compare ||
       !scope.filter(familyOf(m.material)) ||
+      scope.rejects(m.material) ||
       !meetsSpool(m, scope.filament) ||
       (series.length &&
         !series.some((f) => norm(f.material) === norm(m.material) && m.diameter === f.diameter))
@@ -1307,7 +1328,7 @@ export default async function register(app, ctx) {
             http,
             useCli ? executor.codexExec : null,
             output.signal,
-            spoken.exclude.length || /不对|改成|改为|说错了|口误/.test(message)
+            spoken.exclude.length || scope.excluded.size || /不对|改成|改为|说错了|口误/.test(message)
               ? undefined
               : output.preview(c.printer.connected),
           )
@@ -1353,6 +1374,24 @@ export default async function register(app, ctx) {
             ...(provider === 'codex' && { codexMode: channel.codexMode }),
             reply: issue + '，未生成草稿。请核对后重试。',
           })
+      }
+      // A bare rejection can have no replacement. Clear the old palette explicitly so
+      // the conversation cannot silently restore it on the next parameter edit.
+      const prior = parsed.data.settings
+      if (
+        !reset &&
+        !spec &&
+        !Object.keys(settings).length &&
+        scope.excluded.size &&
+        /^[\s,。;!、]*$/.test(scope.positive) &&
+        /不要|不用|不使用|排除|别用/.test(spoken.text) &&
+        prior?.materialIds?.some((id) => {
+          const m = c.materials.find((item) => item.id === id)
+          return m && (scope.excluded.has(familyOf(m.material)) || scope.rejects(m.material))
+        })
+      ) {
+        Object.assign(settings, prior, { materialIds: [] })
+        plan.materialNotice = '未沿用先前的配色，请重新选料。'
       }
       validateSettings(settings, c.materials, c.printer)
       const result = {

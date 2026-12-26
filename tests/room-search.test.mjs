@@ -1,8 +1,12 @@
 import test from 'node:test'
+import { createServer } from 'vite'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import assert from 'node:assert/strict'
 import { libraryMatches, stockSummary, workspaceMatches } from '../src/room-search.mjs'
 import { draftModel, transferPreferences, chatHandoff, submissionMemory } from '../src/task-preferences.mjs'
-import { searchText, materialTerms, materialMatch } from '../src/search-terms.mjs'
+import { filaments } from '../src/filaments.mjs'
+import { searchText, materialTerms, materialMatch, filterReferences } from '../src/search-terms.mjs'
 import { guideTopics } from '../src/guides/topics.mjs'
 import { h3c } from '../src/catalog.mjs'
 import { matchesStock } from '../src/material-filter.mjs'
@@ -262,4 +266,143 @@ test('排除系列时支持具体硬度和子系列，参考描述不覆盖真�
   assert.deepEqual(matches('黑色TPU七十五A'), ['TPU 75A'])
   assert.equal(materialMatch(stock[0], '请勿混装tpu75a', materialTerms('TPU 75A')), false)
   assert.equal(materialMatch(stock[1], '与tpu95a不同', materialTerms('TPU 95A')), false)
+})
+
+const languageRows = [
+  'PLA Basic',
+  'PLA Basic',
+  'PLA+',
+  'PLA-CF',
+  'TPU 75A',
+  'TPU 95A HF',
+  'PETG HF',
+  'PETG CF',
+].map((material, i) => ({
+  id: 'F0' + (i + 1),
+  orderId: 'D01',
+  material,
+  color: i === 0 ? '蓝' : '黑',
+  diameter: i === 4 ? 2.85 : 1.75,
+  code: 'AB01',
+  hex: '#285175',
+}))
+const findStockIds = (q) => languageRows.filter((row) => matchesStock(row, q)).map((r) => r.id)
+
+test('中文颜色和系列可连写，排除列表不能变成正选', () => {
+  for (const q of ['蓝色 PLA Basic', '蓝色的Ｐ Ｌ Ａ Basic。', 'PLA-Basic蓝色'])
+    assert.deepEqual(findStockIds(q), ['F01'], q)
+  for (const q of ['黑色，不要 TPU', '黑色，不要用 T P U。', '黑色，别用ＴＰＵ！'])
+    assert.deepEqual(findStockIds(q), ['F02', 'F03', 'F04', 'F07', 'F08'], q)
+  for (const q of [
+    '黑色，不要 TPU、PETG',
+    '黑色排除 TPU 和 PETG',
+    '黑色，除了TPU及PETG以外',
+    '黑色，non-TPU and PETG',
+    '黑色，不要 TPU 以及 PETG',
+  ])
+    assert.deepEqual(findStockIds(q), ['F02', 'F03', 'F04'], q)
+  assert.deepEqual(findStockIds('排除 PLA，T P U 七五 A'), ['F05'])
+  assert.deepEqual(findStockIds('黑色，不要 TPU 七十五 A、PETG 和 PLA Basic'), ['F03', 'F04', 'F06'])
+})
+
+test('带加号、连字符或空格的系列可单独选取和排除', () => {
+  assert.deepEqual(findStockIds('ＰＬＡ＋黑色'), ['F03'])
+  assert.deepEqual(findStockIds('黑色，排除 PLA+、TPU、PETG'), ['F02', 'F04'])
+  for (const q of ['PLA CF', 'PLA-CF', 'PLA‑CF']) {
+    assert.deepEqual(findStockIds(q), ['F04'], q)
+    assert.deepEqual(findStockIds('黑色 PLA 不要 ' + q), ['F02', 'F03'], q)
+  }
+  assert.deepEqual(findStockIds('PETG 不要 PETG-CF'), ['F07'])
+  assert.deepEqual(findStockIds('非 PLA+'), ['F01', 'F02', 'F04', 'F05', 'F06', 'F07', 'F08'])
+  assert.deepEqual(findStockIds('PETG-HF'), ['F07'])
+})
+
+test('用结构化线径筛选，喷嘴、色号和日期不会命中线径', () => {
+  for (const q of ['线径为２．８５毫米', 'TPU 七五 A 两点八五毫米', '线径:2.850mm'])
+    assert.deepEqual(findStockIds(q), ['F05'], q)
+  for (const q of ['0.4 喷嘴', '2026.12.85', '#285175 0.4mm', 'AB01 0.4', '1.75mm 2.85mm'])
+    assert.deepEqual(findStockIds(q), [], q)
+})
+
+test('参考资料按实际系列与线径筛选，警示文字不当作适用规格', () => {
+  const ids = (q) => filterReferences(filaments, q).map((f) => f.id)
+  for (const q of ['PLA Basic', 'Pla-BASIC', 'Ｐ Ｌ Ａ　Ｂａｓｉｃ'])
+    assert.deepEqual(ids(q), ['pla-basic'], q)
+  for (const q of ['TPU 七五 A', '2.85 mm', '线径为二点八五毫米', 'T P U 75A'])
+    assert.deepEqual(ids(q), ['tpu-75a'], q)
+  assert.deepEqual(
+    ids('1.75 mm'),
+    filaments.filter((f) => f.diameter === 1.75).map((f) => f.id),
+  )
+  assert.deepEqual(ids('TPU 1.75 mm'), ['tpu-95a', 'tpu-95a-hf', 'tpu-for-ams'])
+  assert.deepEqual(ids('TPU 95A HF'), ['tpu-95a-hf'])
+  assert.deepEqual(ids('PLA CF'), ['pla-cf'])
+  assert.deepEqual(ids('PETG HF'), ['petg-hf'])
+  assert.deepEqual(ids('T P U 9 5 A'), ['tpu-95a', 'tpu-95a-hf'])
+  assert.deepEqual(
+    ids('非 PC'),
+    filaments.filter((f) => f.family !== 'PC').map((f) => f.id),
+  )
+  assert.equal(ids('不要 PC、PA').length, filaments.length - 3)
+  assert.deepEqual(ids('PA6 CF'), ['pa6-cf'])
+  assert.deepEqual(ids('PA 不要 PA6-CF'), ['pa6-gf'])
+  assert.equal(matchesStock({ color: '青', material: 'PLA Palette' }, '非 PA'), true)
+  assert.deepEqual(
+    ids('非 PLA'),
+    filaments.filter((f) => f.family !== 'PLA').map((f) => f.id),
+  )
+  assert.deepEqual(
+    ids('不要 PLA、TPU 和 PETG'),
+    filaments.filter((f) => !['PLA', 'TPU', 'PETG'].includes(f.family)).map((f) => f.id),
+  )
+})
+
+test('选材参考用实际卡片核对规格、非空库存和验收状态', async () => {
+  const view = await createServer({
+    root: import.meta.dirname + '/..',
+    mode: 'test',
+    appType: 'custom',
+    logLevel: 'silent',
+    server: { middlewareMode: true, watch: null, ws: false, hmr: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  })
+  try {
+    const { default: QuickPick } = await view.ssrLoadModule('/src/guides/QuickPick.jsx')
+    const sample = {
+      material: 'PLA Basic',
+      color: '黑',
+      diameter: 1.75,
+      available: true,
+      grams: 180,
+      verified: true,
+    }
+    const mixed = [
+      { ...sample, material: 'ＰＬＡ basic', color: '白' },
+      { ...sample, color: '蓝', verified: false },
+      { ...sample, diameter: 2.85 },
+      { ...sample, available: false },
+      { ...sample, grams: 0 },
+      { ...sample, material: 'PLA CF' },
+    ]
+    const render = (term, materials = mixed) => {
+      const props = { term, data: { connected: true, materials }, device: h3c, go: () => {} }
+      return renderToStaticMarkup(createElement(QuickPick, props))
+        .replace(/<style[^>]*>[\s\S]*?<\/style>/g, '')
+        .replace(/<[^>]*>/g, ' ')
+        .replace(/\s+/g, ' ')
+    }
+    const standard = render('1.75 mm')
+    assert.ok(
+      standard.includes('找到 ' + filaments.filter((f) => f.diameter === 1.75).length + ' 项相关参考'),
+    )
+    assert.doesNotMatch(standard, /TPU 75A/)
+    assert.match(standard, /查看 2 款 · 含待核对/)
+    assert.match(render('PLA-CF'), /查看 1 款在库/)
+    assert.match(render(''), /查看 2 款 · 含待核对/)
+    assert.match(render('PLA Basic', []), /暂无匹配库存/)
+    assert.match(render('TPU 七五 A'), /找到 1 项相关参考.*TPU 75A.*暂无匹配库存/)
+    assert.doesNotMatch(render('非 PLA'), /查看 2 款/)
+  } finally {
+    await view.close()
+  }
 })

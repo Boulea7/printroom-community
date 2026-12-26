@@ -299,11 +299,23 @@ const { stockOf } = await import('./material-stock.mjs').catch((err) => {
   return import('../src/material-stock.mjs')
 })
 
+const { matchesStock } = await import('./material-filter.mjs').catch((err) => {
+  if (err.code !== 'ERR_MODULE_NOT_FOUND') throw err
+  return import('../src/material-filter.mjs')
+})
+
+export const { filterReferences } = await import('./search-terms.mjs').catch((err) => {
+  if (err.code !== 'ERR_MODULE_NOT_FOUND') throw err
+  return import('../src/search-terms.mjs')
+})
+
 export function inventory(data, { query = '', grams, offset = 0, limit } = {}) {
   if (grams !== undefined && !(Number.isFinite(grams) && grams > 0)) throw new Hint('所需克数必须为正数')
-  const rows = data.materials.filter((m) =>
-    matchQuery(query, [m.id, m.brand, m.material, m.color, m.diameter, m.hex, m.pack]),
-  )
+  const rows = data.materials.filter((m) => {
+    const fields = [m.id, m.brand, m.material, m.color, m.diameter, m.hex, m.pack]
+    if (!m.material || !m.color) return matchQuery(query, fields)
+    return matchesStock(m, query, (term) => matchQuery(term, fields))
+  })
   const materials = rows.slice(offset, limit === undefined ? undefined : offset + limit).map((m) => {
     const stock = stockOf(m)
     const largest = stock.maxVerifiedRollG

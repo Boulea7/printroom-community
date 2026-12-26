@@ -2,3 +2,5 @@ shared.mjs
 README.md
 estimate.mjs
 material-stock.mjs
+material-filter.mjs
+search-terms.mjs

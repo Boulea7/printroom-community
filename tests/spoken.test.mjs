@@ -362,6 +362,8 @@ test('Hardness, colour and diameter must all match the same spool', async (t) =>
   const { ask } = await session(t, soft)
   for (const [message, id] of [
     ['T P U 七 五 A 的版本，黑色', 'tpu75'],
+    ['T P U 7 5 A 的版本，黑色', 'tpu75'],
+    ['T P U 9 5 A 黑色', 'tpu95'],
     ['黑色TPU，线径是二点八五毫米', 'tpu75'],
     ['黑色，一点七五毫米的TPU', 'tpu95'],
     ['用黑色 TPU九五 A，料径 1.75，喷嘴 0.4', 'tpu95'],
@@ -833,4 +835,50 @@ test('Online follow-ups drop the whole old palette on material changes, stale st
   const fresh = await ask('做一个新盒子，三份', extra)
   assert.equal(fresh.modelOperation, 'box')
   assert.ok(!fresh.settings.materialIds?.length)
+})
+
+test('Material exclusion lists apply to inventory, references and previous choices', async (t) => {
+  const petg = { ...soft[1], id: 'petg', material: 'PETG HF' }
+  const matte = { ...soft[1], id: 'matte', color: '蓝色', material: 'PLA Matte' }
+  const { ask } = await session(t, [...soft, petg, matte])
+  const settings = { materialIds: ['petg'], layerHeight: 0.16 }
+  const pick = await ask('黑色，不要 TPU、PETG', { settings })
+  assert.deepEqual(pick.settings?.materialIds, ['黑色'])
+  assert.doesNotMatch(pick.reply, /TPU|PETG/)
+  const cleared = await ask('不要 TPU、PETG', { settings })
+  assert.deepEqual(cleared.settings, { materialIds: [], layerHeight: 0.16 })
+  const stock = await ask('除了 PLA Basic 还有哪些在库材料', { settings })
+  assert.equal(stock.settings, undefined)
+  assert.match(stock.reply, /PLA Matte/)
+  assert.match(stock.reply, /PETG HF/)
+  assert.doesNotMatch(stock.reply, /PLA Basic/)
+  const guide = await ask('除了 PLA Basic、PETG 还有哪些材料参考')
+  assert.doesNotMatch(guide.reply, /PLA Basic（|PETG HF（/)
+  assert.match(guide.reply, /TPU 95A（/)
+  const replacement = await ask('不要 TPU 95A，换成 TPU 75A 黑色', { settings })
+  assert.deepEqual(replacement.settings?.materialIds, ['tpu75'])
+  assert.equal(replacement.settings.layerHeight, 0.16)
+})
+
+test('Online drafts reject each excluded family and allow a sibling series', async (t) => {
+  const petg = { ...soft[1], id: 'petg', material: 'PETG HF' }
+  const matte = { ...soft[1], id: 'matte', material: 'PLA Matte' }
+  const proposed = { kind: 'none', materialIds: ['petg'] }
+  const { ask } = await session(t, [...soft, petg, matte], proposed)
+  const params = { provider: 'codex', settings: { materialIds: ['petg'] } }
+  for (const id of ['petg', 'tpu95']) {
+    proposed.materialIds = [id]
+    const blocked = await ask('黑色，不要 TPU、PETG', params)
+    assert.equal(blocked.settings, undefined)
+    assert.match(blocked.reply, /未生成草稿/)
+  }
+  proposed.materialIds = ['黑色']
+  const blockedSeries = await ask('黑色，除了 PLA Basic、TPU 和 PETG 以外', params)
+  assert.equal(blockedSeries.settings, undefined)
+  proposed.materialIds = []
+  const cleared = await ask('不要 TPU、PETG', params)
+  assert.deepEqual(cleared.settings?.materialIds, [])
+  proposed.materialIds = ['matte']
+  const allowed = await ask('黑色，除了 PLA Basic、TPU 和 PETG 以外', params)
+  assert.deepEqual(allowed.settings?.materialIds, ['matte'])
 })

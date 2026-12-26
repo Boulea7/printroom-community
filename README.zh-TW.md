@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.7.1** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
+**v0.7.2** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C 搭配 AMS 3H 的 3D 示意圖" width="32%">
 
@@ -108,7 +108,7 @@ mkdir -p -m 700 "$PRINTROOM_DATA"
 
 ## 終端機與 Agent
 
-從「账号设置 → CLI 与技能」下載 CLI 和 MCP，兩個套件的版本皆為 0.3.1。在下載目錄執行以下指令，請替換範例中的使用者名稱和網站網址。只用終端機時，安裝 `printroom.tgz` 即可。
+從「账号设置 → CLI 与技能」下載 CLI 和 MCP，兩個套件的版本皆為 0.3.2。在下載目錄執行以下指令，請替換範例中的使用者名稱和網站網址。只用終端機時，安裝 `printroom.tgz` 即可。
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz

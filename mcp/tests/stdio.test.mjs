@@ -124,7 +124,14 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
             diameter: 1.75,
             secret: 'omit',
           },
-          { id: 'tpu', material: 'TPU 75A', tier: '按需', keywords: '柔性', diameter: 2.85 },
+          {
+            id: 'tpu',
+            material: 'TPU 75A',
+            tier: '按需',
+            keywords: '柔性',
+            risk: '禁用 1.75 mm 料路',
+            diameter: 2.85,
+          },
         ],
       },
 
@@ -234,6 +241,8 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   assert.equal(check.materials[0].pendingG, 500)
   assert.doesNotMatch(JSON.stringify(check), /omit/)
   assert.equal((await invoke('inventory', { query: '白' })).total, 0)
+  assert.equal((await invoke('inventory', { query: 'blue 基础 1.75 mm 不要 TPU' })).total, 1)
+  assert.equal((await invoke('inventory', { query: '非 PLA' })).total, 0)
   await invoke('inventory', { grams: 0 }, true)
   const queue = await invoke('queue')
   assert.equal(queue.jobs[0].title, undefined)
@@ -377,6 +386,16 @@ test('SDK stdio, ephemeral HTTP fixture, approvals, model workspace and private 
   assert.doesNotMatch(JSON.stringify(guide), /omit/)
   assert.equal((await ro.invoke('filaments', { keyword: 'ＰＬＡ 原型' })).filaments[0].id, 'pla-basic')
   assert.equal((await ro.invoke('filaments', { keyword: '柔性 2.85' })).filaments[0].id, 'tpu')
+  for (const keyword of ['非 PLA', 'TPU 七五 A', '线径二点八五毫米']) {
+    assert.deepEqual(
+      (await ro.invoke('filaments', { keyword })).filaments.map((f) => f.id),
+      ['tpu'],
+    )
+  }
+  assert.deepEqual(
+    (await ro.invoke('filaments', { keyword: '1.75 mm' })).filaments.map((f) => f.id),
+    ['pla-basic'],
+  )
   assert.equal((await ro.invoke('filaments', { keyword: 'unknown' })).total, 0)
   assert.equal((await ro.invoke('filaments', { limit: 1, offset: 1 })).filaments[0].id, 'tpu')
   const metrics = await ro.invoke('metrics', { limit: 1 })

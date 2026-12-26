@@ -939,7 +939,6 @@ export default function Toolbar({ chat }) {
     messages,
   } = chat
   const compact = useMediaQuery('(max-width: 430px)')
-  const pendingLabel = import.meta.env?.VITE_PRINTROOM_PENDING?.trim()
   const pinned = chat.rows?.find((r) => r.id === current)?.pinned
   const [dialog, show] = useState('')
   const [more, setMore] = useState(false)
@@ -1027,11 +1026,7 @@ export default function Toolbar({ chat }) {
               <Context data={data} />
               {compact && (
                 <span aria-hidden="true" className="ctb-connection">
-                  {data.printer?.connected
-                    ? '在线'
-                    : pendingLabel && pendingLabel.length <= 3
-                      ? pendingLabel
-                      : '离线'}
+                  {data.printer?.connected ? '在线' : '离线'}
                 </span>
               )}
             </div>

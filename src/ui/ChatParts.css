@@ -54,12 +54,17 @@
   background: #19a76e;
 }
 
+/* Base UI measures the unconstrained list. Let this panel size its
+   positioner and keep just the viewport scrollable. */
+[data-slot='popover-positioner']:has(> .bcp-popup) {
+  height: auto;
+}
 .bcp-popup {
+  flex-direction: column;
   width: min(380px, calc(100vw - 24px));
   max-height: min(70dvh, var(--available-height, 70dvh));
   padding: 10px;
-  overflow: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   background: var(--surface);
   border: 1px solid var(--line);
   box-shadow: 0 12px 42px #080c191c;
@@ -268,7 +273,17 @@
 }
 
 .bcp-popup [data-slot='popover-viewport'] {
+  min-height: 0;
+  height: auto;
   padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.bcp-popup .bcp-context-heading {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
 }
 .bcp-draft [data-slot='table-cell'] {
   white-space: normal;

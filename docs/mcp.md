@@ -19,7 +19,7 @@ claude mcp add --transport stdio printroom -- printroom-mcp --site https://print
 - 仅查看或试算时追加 `--read-only`。默认不开放本地文件。上传需要另加 `--workspace /绝对路径/专用模型目录`，只允许目录顶层、单链接、普通 STL / OBJ / 3MF 文件，每个最多 80 MiB。将确实要共享的模型放进独立目录，不要使用主目录。
 - 请勿在同一进程里切换账号。退出时先关闭 Agent 进程，执行 `printroom logout --site https://print.example.org`。移除注册用 `codex mcp remove printroom` 或 `claude mcp remove printroom`。
 
-0.3.1 提供 13 项只读工具。允许写入时另有 5 项，指定工作区再增加上传工具，最多 19 项。MCP 进程第一次发出认证请求后固定当前会话，在终端更换账号或续登后需要重启 MCP。切换账号前关掉旧对话，重新选择模型并预览。
+0.3.2 提供 13 项只读工具。允许写入时另有 5 项，指定工作区再增加上传工具，最多 19 项。MCP 进程第一次发出认证请求后固定当前会话，在终端更换账号或续登后需要重启 MCP。切换账号前关掉旧对话，重新选择模型并预览。
 
 ## 从查询到入队
 
@@ -31,7 +31,7 @@ claude mcp add --transport stdio printroom -- printroom-mcp --site https://print
 | workshop | 用 query 搜索站内模型和 MakerWorld 精选，source 可选 local、makerworld 或 all，maxEdge 按最长边毫米筛选，offset 和 limit 分页 |
 | import_workshop | 用上一步站内条目的 itemId（即 id）申请入库。只接受 importable 为真的条目。确认入库后以 nextModelId 预检，不会排队 |
 | catalog | 查接单机型、喷嘴、工作尺寸和料槽。其他机型仅展示，不接单 |
-| filaments | 查材料用途、风险、兼容提示及来源。可传 keyword，如「柔性 2.85」。这份资料不能证明有库存，选料前再查 inventory 和 catalog |
+| filaments | 查材料用途、风险、兼容提示及来源。可传 keyword，如「柔性 2.85」「TPU 七五 A」「非 PLA」。按实际线径筛选，警告中提到的其他线径不算。这份资料不能证明有库存，选料前再查 inventory 和 catalog |
 | printer_status / inventory | 查看机器与实机料槽，区分手工登记和现有库存 |
 | queue / models | 等待估计、任务状态及本人模型。设备离线时等待 0 分只表示前方无预计工作量，开打时间待机主确认。支持 offset 和 limit 分页 |
 | job | 传 jobId 查看本人近期任务的参数、模型编号、剩余时间、暂缓原因、交付状态和能否撤回。不会转交备注和机主交接编号 |
@@ -50,7 +50,7 @@ claude mcp add --transport stdio printroom -- printroom-mcp --site https://print
 
 1. 先用 `whoami` 核对账号。调用 `workshop`，例如 `{"query":"随手盘","source":"local","maxEdge":130}`。让用户检查 `preview` 里的尺寸、用途和许可。MakerWorld 条目只提供原作链接，不能代为下载或直接入队。
 2. 明确选中后，调用 `import_workshop`，例如 `{"itemId":"duo"}`。在确认表单通过后才入库。可以用 `models` 的 query 按名称、编号、来源或尺寸核对。只有个人模型编号能用于 `preview_job`。
-3. 用 `inventory` 传 `{"query":"PLA Basic 白","grams":350}`。账面总量 grams 由 verifiedG 已验收和 pendingG 待验收组成。看 maxVerifiedRollG 和 singleRollEnough，确认是否有一卷已验收余量达到 350 g。null 表示无法判定。liveSlots 为设备上报，manualSlots 只表示手工登记。另核实际装盘、前序占用及切片用量。
+3. 库存支持中文检索。例如 `{"query":"蓝色 PLA Basic","grams":37}` 或 `{"query":"黑色，不要 TPU、PETG"}`。顿号连接的两个系列都会排除。用 `inventory` 传 `{"query":"PLA Basic 白","grams":350}`。账面总量 grams 由 verifiedG 已验收和 pendingG 待验收组成。看 maxVerifiedRollG 和 singleRollEnough，确认是否有一卷已验收余量达到 350 g。null 表示无法判定。liveSlots 为设备上报，manualSlots 只表示手工登记。另核实际装盘、前序占用及切片用量。
 4. 调用 `preview_job`，展示单件 dimensionsMm、份数、材料、stock、warnings、预计时长、交付方式和 visibility。MCP 默认私密，需向其他成员公开时在预检明确给 `private: false`。CLI 的提交默认对站内成员公开。
 5. 明确授权后向 `submit_job` 提交 draftId。确认前后复核打印机、模型及选中材料。若信息发生变化、草稿过期或用户拒绝，再次操作前需重新预览。成功后用 `job` 核对状态。库存没有预留，入队不会自动开打。
 

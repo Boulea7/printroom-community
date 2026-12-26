@@ -661,9 +661,29 @@ function Conversation(props) {
     const pane = scrollRef.current
     const content = contentRef.current
     if (!pane || !content) return
+    let previous
     function measure() {
-      setScrolled(pane.scrollTop > 4)
-      setCanJump(pane.scrollHeight - pane.clientHeight - pane.scrollTop > 4)
+      const { clientHeight, scrollHeight, scrollTop } = pane
+      const canJump = scrollHeight - clientHeight - scrollTop > 4
+      // The library observes the thread only. Rotation or the keyboard can
+      // shrink the pane even when text reflows into a shorter thread.
+      if (
+        previous &&
+        clientHeight < previous.clientHeight &&
+        !previous.canJump &&
+        canJump &&
+        scrollTop >= previous.scrollTop &&
+        !revising &&
+        scrollState.isAtBottom
+      ) {
+        const selection = window.getSelection()
+        if (!selection || selection.isCollapsed || !selection.containsNode(pane, true)) {
+          void scrollToBottom({ animation: 'instant', wait: true, preserveScrollPosition: true })
+        }
+      }
+      previous = { clientHeight, scrollTop, canJump }
+      setScrolled(scrollTop > 4)
+      setCanJump(canJump)
     }
     measure()
     const observer = new ResizeObserver(measure)
@@ -674,7 +694,7 @@ function Conversation(props) {
       observer.disconnect()
       pane.removeEventListener('scroll', measure)
     }
-  }, [scope, empty, revising, scrollRef, contentRef])
+  }, [scope, empty, revising, scrollRef, contentRef, scrollState, scrollToBottom])
 
   useEffect(() => {
     let active = true

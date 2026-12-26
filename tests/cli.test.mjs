@@ -193,7 +193,18 @@ test('CLI signs in, projects status, uploads, previews, submits, cancels and log
   assert.equal((await run(['filaments'])).filaments.length, filaments.length)
   const ref = await run(['filaments', 'Pla-BASIC'])
   assert.equal(ref.referenceOnly, true)
-  assert.ok(ref.filaments.some((f) => f.id === 'pla-basic'))
+  assert.deepEqual(
+    ref.filaments.map((f) => f.id),
+    ['pla-basic'],
+  )
+  assert.deepEqual(
+    (await run(['filaments', 'TPU 七五 A'])).filaments.map((f) => f.id),
+    ['tpu-75a'],
+  )
+  assert.equal(
+    (await run(['filaments', '1.75 mm'])).filaments.length,
+    filaments.filter((f) => f.diameter === 1.75).length,
+  )
   assert.equal((await run(['filaments', 'none-not-here'])).filaments.length, 0)
   assert.deepEqual((await run(['notifications'])).notifications, [])
   notices.push({ id: 3, read: false }, { id: 2, read: false }, { id: 1, read: true })
@@ -452,4 +463,34 @@ test('workshop query is scoped to the current site, with a useful legacy server 
     }, site),
     /升级/,
   )
+})
+
+test('inventory shares stock search rules while retaining identifier and tool lookup', () => {
+  const stock = {
+    materials: [
+      { id: 'm_abc', material: 'PLA Basic', color: '蓝', diameter: 1.75, privateNote: 'hidden' },
+      { id: 'm_def', material: 'PLA Basic', color: '黑', diameter: 1.75, pack: '2.85 mm' },
+      { id: 'm_ghi', material: 'TPU 75A', color: '黑色', diameter: 2.85, brand: '95A' },
+      { id: 'm_jkl', material: 'TPU 95A', color: '黑', diameter: 1.75 },
+    ],
+    tools: [{ name: '水口钳', category: '工具' }],
+  }
+  for (const [query, ids] of [
+    ['蓝色 PLA Basic', ['m_abc']],
+    ['blue 基础', ['m_abc']],
+    ['黑色，不要 TPU', ['m_def']],
+    ['2.85 mm', ['m_ghi']],
+    ['非 PLA', ['m_ghi', 'm_jkl']],
+    ['黑色 不要 TPU 七十五 A', ['m_def', 'm_jkl']],
+    ['95A', ['m_jkl']],
+    ['M-ABC 蓝色', ['m_abc']],
+    ['hidden', []],
+  ]) {
+    assert.deepEqual(
+      inventory(stock, { query }).materials.map((m) => m.id),
+      ids,
+      query,
+    )
+  }
+  assert.equal(inventory(stock, { query: '水口钳' }).tools.length, 1)
 })

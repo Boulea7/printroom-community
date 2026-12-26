@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · **日本語** · [Русский](README.ru.md)
 
-**v0.7.1** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
+**v0.7.2** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C と AMS 3H の立体イメージ" width="32%">
 
@@ -108,7 +108,7 @@ Mac では、対応する単色・単一プレートのジョブをオーナー�
 
 ## ターミナルとエージェント
 
-「账号设置 → CLI 与技能」から CLI と MCP のパッケージ（どちらも 0.3.1）をダウンロードします。ダウンロード先のディレクトリで、例のユーザー名とサイト URL を自分のものに置き換えて実行してください。ターミナルだけで使う場合は `printroom.tgz` だけをインストールすれば十分です。
+「账号设置 → CLI 与技能」から CLI と MCP のパッケージ（どちらも 0.3.2）をダウンロードします。ダウンロード先のディレクトリで、例のユーザー名とサイト URL を自分のものに置き換えて実行してください。ターミナルだけで使う場合は `printroom.tgz` だけをインストールすれば十分です。
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz

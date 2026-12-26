@@ -18,10 +18,12 @@ export function decimal(raw) {
 // A hardness has an explicit suffix. Do not make this shortcut available to
 // counts such as “二三份”, where the same two digits remain ambiguous.
 export function normalizeHardness(text) {
-  return text.replace(
-    /(?<![\d.零〇一二三四五六七八九十百])([一二三四五六七八九])(?:十([一二三四五六七八九])?|([零〇一二三四五六七八九]))\s*([ad])\b/gi,
-    (_, tens, ones, digit, unit) => decimal(tens) + decimal(ones ?? digit ?? '零') + unit,
-  )
+  return text
+    .replace(/(?<![\d.])([1-9])\s+(\d)\s*([ad])\b/gi, '$1$2$3')
+    .replace(
+      /(?<![\d.零〇一二三四五六七八九十百])([一二三四五六七八九])(?:十([一二三四五六七八九])?|([零〇一二三四五六七八九]))\s*([ad])\b/gi,
+      (_, tens, ones, digit, unit) => decimal(tens) + decimal(ones ?? digit ?? '零') + unit,
+    )
 }
 
 // Search only. Leave ordinary phrases like “零件” and “第一次提交” intact.
@@ -65,38 +67,82 @@ export function searchText(query) {
     .replace(/(\d)\s*号(?:位|槽|头)/g, '$1号')
 }
 
-// Parse exclusion as one term before tokenizing. “不要 TPU 75A” should
-// still include TPU 95A, and “不要 PLA Basic” may include PLA Palette.
+// A comma starts a new request, but "不要 TPU、PETG 和 PLA+" excludes all three.
+const series =
+  /(?:pla(?:\s*\+|[\s-]*(?:cf|basic|palette|matte|glow|silk\+?|tough\+?|wood|translucent))?|petg(?:[\s-]*(?:cf|hf|translucent))?|tpu(?:[\s-]*(?:\d{2,3}\s*[ad](?:\s*hf)?|for\s*ams))?|abs|asa|pc|pa(?:6[\s-]*(?:cf|gf))?)(?![a-z0-9])/
+const conjunction = /\s*(?:、|和|以及|及|与|或|\/|\band\b)\s*/i
+const exclusion = new RegExp(
+  String.raw`(?:非|不含|排除|不要|不用|不使用|不包括|不是|(?<![区分])别|除了?|非属|non[- ]?)(?:\s*(?:使用|用|选))?\s*(${series.source}(?:${conjunction.source}${series.source})*)(?:\s*(?:以外|之外))?(?:\s*的)?`,
+  'gi',
+)
+const seriesKey = (value) => value.replace(/[\s‐‑–—-]/g, '')
+const familyTerm = /^(?:tpu|pla|petg|abs|asa|pc|pa)$/
+const seriesInQuery = new RegExp('(?<![a-z0-9])' + series.source, 'g')
+const specificSeries = new RegExp('^' + series.source + '$')
+export function replaceStockExclusions(text, replace) {
+  return text
+    .replace(/(pla|petg|tpu)\s*[‐‑–—]/gi, '$1-')
+    .replace(exclusion, (_, list) => replace(list.split(conjunction).map(seriesKey)))
+}
+
 function stockExclusions(text) {
-  return text.replace(
-    /(?:非|不含|排除|不要|除了|non[- ]?)\s*(pla(?:\s*(?:-?cf|basic|palette|matte|glow|silk\+?|tough\+?|wood|translucent))?|petg(?:\s*(?:-?cf|hf|translucent))?|tpu(?:\s*(?:\d{2,3}[ad](?:\s*hf)?|for\s*ams))?|abs|asa)(?![a-z])(?:\s*(?:以外|之外))?(?:\s*的)?/g,
-    (_, value) => ' -' + value.replace(/\s/g, '') + ' ',
-  )
+  return replaceStockExclusions(text, (names) => ' -' + names.join(' -') + ' ')
+    .replace(/色\s*的/g, '色 ')
+    .replace(/[。!?;]+$/g, '')
+    .replace(/pla\s*\+(?=\s|$|[\u4e00-\u9fff])/g, 'pla+ ')
+    .replace(seriesInQuery, seriesKey)
 }
 
 // Diameter in a warning is not evidence that a spool matches that diameter.
 export function materialTerms(query) {
   return stockExclusions(searchText(query))
-    .replace(/(?<![.\d])(?:线径\s*)?((?:1\.75|2\.85)0*)(?!\d)\s*(?:mm)?/g, ' $1 ')
+    .replace(/(?<![.\d#])(?:线径\s*(?:是|为|:)?\s*)?((?:1\.75|2\.85)0*)(?!\d)\s*(?:mm)?/g, ' $1 ')
     .replace(/([a-z\d])(?=[\u4e00-\u9fff])|([\u4e00-\u9fff])(?=[a-z\d])/g, '$& ')
     .split(/[，,、\s]+/)
     .filter(Boolean)
 }
-export function materialMatch(item, haystack, terms) {
+export function materialMatch(item, haystack, terms, matchExtra) {
   const material = item.material.normalize('NFKC').toLowerCase().replace(/\s/g, '')
+  const isFamily = (term) => (item.family ? item.family.toLowerCase() === term : material.startsWith(term))
   return terms.every((term) => {
-    if (/^-(?:pla|tpu|petg|abs|asa)/.test(term)) {
+    if (term.startsWith('-') && specificSeries.test(term.slice(1))) {
       const name = term.slice(1)
-      if (item.family && /^(?:pla|tpu|petg|abs|asa)$/.test(name)) return item.family.toLowerCase() !== name
-      return !material.includes(name)
+      if (familyTerm.test(name)) return !isFamily(name)
+      return !seriesKey(material).includes(seriesKey(name))
     }
-    if (/^(?:pla|tpu|petg|abs|asa)$/.test(term))
-      return item.family ? item.family.toLowerCase() === term : material.includes(term)
+    if (familyTerm.test(term)) return isFamily(term)
     if (/^(?:tpu)?\d{2,3}[ad]$/.test(term)) {
       const grade = material.match(/(?:^|[^0-9])([0-9]{2,3}[ad])(?:hf|$|[^a-z])/)
       return grade?.[1] === term.replace(/^tpu/, '') && (!term.startsWith('tpu') || material.includes('tpu'))
     }
     if (/^(?:1\.75|2\.85)0*$/.test(term)) return Number(term) === item.diameter
-    return haystack.includes(term)
+    if (specificSeries.test(term)) return seriesKey(material).includes(seriesKey(term))
+    // Identifiers and package labels must not override a structured match.
+    return haystack.includes(term) || Boolean(matchExtra?.(term))
+  })
+}
+
+export function filterReferences(filaments, query = '') {
+  const terms = materialTerms(query)
+  if (!terms.length) return filaments
+  return filaments.filter((f) => {
+    const index = [
+      f.id,
+      f.brand || '通用',
+      f.material,
+      f.family,
+      f.tier,
+      f.use,
+      f.advice,
+      f.keywords,
+      f.compatibility,
+      f.risk,
+      f.diameter,
+    ]
+      .join(' ')
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/\s/g, '')
+    return materialMatch(f, index, terms)
   })
 }

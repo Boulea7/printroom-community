@@ -1252,6 +1252,7 @@ function AssistantMessage({ entry, index }) {
               {entry.localReason && <div className="pt-route">{entry.localReason}</div>}
               <MessageBoxChat output={entry.content} estimate={estimate} />
               <DraftCard
+                onInspectParameters={stopScroll}
                 onInspectEarlier={entry.key !== messages.at(-1)?.key ? stopScroll : undefined}
                 inputLabel={inputLabel(entry, messages, index)}
                 dockId={dockId}

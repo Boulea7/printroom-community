@@ -150,6 +150,7 @@ export function Context({ data }) {
       tone: 'bg-zinc-500',
       body:
         [
+          !printer?.connected && '设备离线，无法确认实机上料',
           device?.volume?.length && device.volume.join(' × ') + ' mm',
           device?.nozzles?.length && '喷嘴 ' + device.nozzles.join(' / ') + ' mm',
           device?.note,
@@ -250,13 +251,18 @@ export function Context({ data }) {
     })
   return (
     <Popover>
-      <PopoverTrigger className="bcp-trigger" aria-label={name + ' · ' + state + '，查看队列与库存'}>
+      <PopoverTrigger
+        className="bcp-trigger"
+        aria-label={
+          name + ' · ' + state + (!printer?.connected && state !== '离线' ? '，离线' : '') + '，查看队列与库存'
+        }
+      >
         <span className="bcp-dot" data-online={!!printer?.connected} />
         {name} · {state}
         <ChevronDown size={14} />
       </PopoverTrigger>
       <PopoverPopup align="end" sideOffset={8} className="bcp-popup bui-theme">
-        <div className="flex items-center justify-between px-1 pb-2">
+        <div className="bcp-context-heading flex items-center justify-between px-1 pb-2">
           <PopoverTitle className="text-sm font-semibold">打印环境</PopoverTitle>
           <PopoverClose render={<TooltipIconButton tooltip="关闭打印环境" />}>
             <X size={17} />
@@ -421,6 +427,7 @@ function modelComparison(entry, inputLabel) {
 }
 
 export function DraftCard({
+  onInspectParameters,
   onInspectEarlier,
   entry,
   materials = [],
@@ -618,7 +625,10 @@ export function DraftCard({
             title={summary}
             open={details}
             onClick={() => {
-              onInspectEarlier?.()
+              // A tall table starts above the footer. Let its heading stay in view
+              // even when expansion grows the very last reply.
+              if (!details) onInspectParameters?.()
+              else onInspectEarlier?.()
               setDetails(!details)
             }}
           />

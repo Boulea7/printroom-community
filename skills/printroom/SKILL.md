@@ -9,6 +9,7 @@ description: 用 Printroom CLI 或 MCP 查共享打印机、库存和排期，�
 
 - `catalog` 查 activeId、成型空间、料槽和喷嘴，只有活动机型可接单。`status` 查设备，`slots` 查机上颜色与手工登记，`wait` 查工作量。离线时等待 0 分钟只表示没有已知前序工作量，开打时间待机主确认。
 - `filaments [关键词]` 是选材参考。只用 `assets` 或 MCP `inventory` 返回的材料 ID。区分线径与喷嘴、手记与实机上报、待验收和已验收。
+- 搜库存可以用 `assets "蓝色 PLA Basic"` 或 `assets "黑色，不要 TPU、PETG"`。MCP 用同一句作 inventory 的 query。顿号连接的两种材料都要排除。用 filaments 核对规格后，仍须另查库存。
 - 已知切片单色总量时用 `assets "PLA Basic 白" --grams 350`，或 MCP `inventory` 传 query 和 grams。核对 verifiedG、pendingG、maxVerifiedRollG、singleRollEnough。不要把多卷总量当单卷，null 表示未知。另核实装盘、干燥和前序占用，排队不会预留库存。
 
 ## 找模型或继续修改

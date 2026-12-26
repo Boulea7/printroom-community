@@ -17,6 +17,7 @@ const {
   importWorkshop,
   ownModels,
   inventory,
+  filterReferences,
   reviewJob,
   pinCodex,
   modelFields,
@@ -251,14 +252,10 @@ async function create() {
         'keywords',
         'source',
       ]
-      const normalize = (s) => s.normalize('NFKC').toLowerCase().replace(/[-_]/g, ' ')
-      const terms = normalize(keyword).split(/\s+/)
-      const rows = filaments
-        .map((f) => pick(f, fields))
-        .filter((f) => {
-          const text = normalize(Object.values(f).join(' '))
-          return terms.every((t) => text.includes(t))
-        })
+      const rows = filterReferences(
+        filaments.map((f) => pick(f, fields)),
+        keyword,
+      )
       return {
         notice: '材料参考，不代表本站库存、实际装载或机型兼容性。请另查 inventory 和 catalog。',
         filamentTiers,

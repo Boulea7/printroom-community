@@ -346,3 +346,41 @@
     padding-inline: 9px;
   }
 }
+
+/* Measure the actual chat area, including visual-viewport keyboard resizing. */
+.prc-chat[data-empty='false'] .prc-main {
+  container: conversation / size;
+}
+@container conversation (max-height: 480px) {
+  .prc-thread {
+    gap: 10px;
+    padding-block: 8px;
+  }
+  .prc-scroll {
+    scroll-padding-block: 8px;
+  }
+  .prc-chat[data-empty='false'] .prc-dock {
+    padding-block: 3px;
+  }
+  .prc-chat[data-empty='false'] .prc-note {
+    padding-block: 2px max(4px, env(safe-area-inset-bottom));
+  }
+  .prc-chat[data-empty='false'] .pc2 .pc2-composer[data-slot='composer'] {
+    padding: 4px 6px;
+    gap: 2px 8px;
+  }
+  .pc2 .pc2-textarea textarea[name='input'] {
+    max-height: 56px;
+    overflow-y: auto;
+  }
+}
+/* Only pair a plain attachment with the editor. Keep the full toolbar below both. */
+@container conversation (min-width: 560px) and (max-height: 480px) {
+  .pc2 .pc2-composer[data-slot='composer']:has(> .pc2-file:first-child + .pc2-textarea) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    align-items: center;
+  }
+  .pc2 .pc2-composer > [data-slot='composer-toolbar'] {
+    grid-column: 1 / -1;
+  }
+}

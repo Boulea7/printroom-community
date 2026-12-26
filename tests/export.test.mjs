@@ -437,6 +437,8 @@ test(
         'docs/mcp.md',
         'src/preview-settings.mjs',
         'src/material-stock.mjs',
+        'src/material-filter.mjs',
+        'src/search-terms.mjs',
       ]
       for (const name of sources) {
         const dest = join(cwd, name)

@@ -20,6 +20,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const dest = join(root, '.data/bundles')
 mkdirSync(dest, { recursive: true, mode: 0o700 })
 const temp = mkdtempSync(join(dest, '.pack-'))
+const stockFiles = ['material-stock.mjs', 'material-filter.mjs', 'search-terms.mjs']
 const files = [
   'cli/package.json',
   'cli/README.md',
@@ -32,7 +33,7 @@ const files = [
   'mcp/pack.mjs',
   'docs/mcp.md',
   'src/preview-settings.mjs',
-  'src/material-stock.mjs',
+  ...stockFiles.map((name) => 'src/' + name),
 ]
 // npm records file permissions in the tar header. Only normalize files in
 // this private staging directory. npm adds execute bits to declared bins.
@@ -52,12 +53,12 @@ try {
     [
       'cli',
       'printroom.tgz',
-      ['client.mjs', 'printroom.mjs', 'SKILL.md', 'LICENSE', 'estimate.mjs', 'material-stock.mjs'],
+      ['client.mjs', 'printroom.mjs', 'SKILL.md', 'LICENSE', 'estimate.mjs', ...stockFiles],
     ],
     [
       'mcp',
       'printroom-mcp.tgz',
-      ['main.mjs', 'shared.mjs', 'estimate.mjs', 'material-stock.mjs', 'README.md', 'LICENSE'],
+      ['main.mjs', 'shared.mjs', 'estimate.mjs', ...stockFiles, 'README.md', 'LICENSE'],
     ],
   ]) {
     const cwd = join(temp, name)
