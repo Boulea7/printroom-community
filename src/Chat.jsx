@@ -1991,21 +1991,18 @@ function Conversation(props) {
             <DialogDescription>
               {replace
                 ? '将替换输入框里的文字、附件和模型选择。取消后可以继续编辑，模型库里的文件会保留。'
-                : '向 ' +
+                : '本轮选择「' +
                   (labels[regenerate?.channel] || '原助手') +
-                  (regenerate?.revision ? '发送修改后的问题' : '发送原问题') +
-                  (regenerate?.original.model ? '、模型格式、尺寸和面数' : '') +
-                  '和此前最多 8 条同一助手的消息。' +
-                  (regenerate?.channel === 'codex' && codexMode === 'cli'
-                    ? '文字交由官方 Codex 处理，不传模型文件。'
-                    : regenerate?.channel === 'local'
-                      ? ''
-                      : '文字将联网处理，不上传模型文件。') +
+                  '」。' +
+                  (regenerate?.channel === 'local'
+                    ? '本站最多带入 8 条相关消息。'
+                    : '联网时最多附上 6 条相关消息，不传模型文件。') +
+                  (regenerate?.original.model ? '会带上模型的格式、尺寸和面数。' : '') +
                   '下一问的文字和附件会保留。' +
                   (versions.alternatives.length >= 8 ? '版本已满，将移除最早留存的非当前版本。' : '')}
             </DialogDescription>
             {(replace || regenerate) && (
-              <p className="mt-1 text-sm [overflow-wrap:anywhere]">
+              <p className="mt-1 text-balance text-sm [overflow-wrap:anywhere]">
                 {replace ? '换入后' : '本轮引用'} ·{' '}
                 <bdi>{revisionAttachment(replace?.turn ?? regenerate?.original, model)}</bdi>
               </p>

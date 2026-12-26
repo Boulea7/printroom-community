@@ -14,6 +14,7 @@ import {
 import { z } from 'zod'
 import {
   colorNames,
+  attachmentQuestion,
   readSpoken,
   requestedShape,
   workshopGuide,
@@ -1312,6 +1313,23 @@ function quotas(db) {
   }
 }
 
+function inspectAttachment(file, scale) {
+  if (!file) return '还没有选中模型。请用「我的模型」选择文件，或上传 STL、OBJ 或 3MF，再核对尺寸。'
+  const size = file.dimensions
+  const measured = Array.isArray(size) && size.length === 3 && size.every((n) => Number.isFinite(n) && n >= 0)
+  const faces = Number.isSafeInteger(file.triangles) && file.triangles >= 0
+  const answer = []
+  if (measured) {
+    answer.push('原文件的外尺寸（宽 × 深 × 高）为 **' + size.join(' × ') + ' mm**。')
+    if (scale && scale !== 100) {
+      const scaled = size.map((n) => Number(((n * scale) / 100).toFixed(3)))
+      answer.push('按当前草稿的 ' + scale + '% 等比缩放，外尺寸约为 **' + scaled.join(' × ') + ' mm**。')
+    }
+  } else answer.push('原文件的外尺寸暂时无法确认，请在切片软件中核对。')
+  answer.push(faces ? '共 ' + file.triangles.toLocaleString('zh-CN') + ' 个三角面。' : '三角面数暂时未知。')
+  return answer.join('')
+}
+
 export default async function register(app, ctx) {
   const env = ctx.config.agentEnv ?? process.env
   const http = ctx.config.agentFetch ?? fetch
@@ -1385,6 +1403,12 @@ export default async function register(app, ctx) {
       // Admin access for physical handoff is not permission to submit someone else's model to an AI provider.
       const owner = { id: user.id, role: 'member' }
       const model = modelId ? ctx.model(owner, modelId) : null
+      if (attachmentQuestion(message))
+        return output.complete({
+          provider: 'local',
+          localReason: '仅在本站核对附件，没有修改模型或打印参数。',
+          reply: inspectAttachment(model, parsed.data.settings?.scale),
+        })
       const c = context(ctx, user, model)
       const spoken = readSpoken(message, c.printer)
       const clarify = (reply) =>

@@ -608,6 +608,41 @@ function conflict(text, { settingsOnly, directives }) {
   }
 }
 
+// A measurement question is still actionable when the speaker also says
+// "do not generate". Accept only a complete inspection request. Unknown words,
+// new measurements, printing advice and other intents follow the normal path.
+export function attachmentQuestion(message) {
+  const text = message
+    .normalize('NFKC')
+    .replace(/\s+/g, '')
+    .replace(/([长宽深])[,、](?=[宽深高])/g, '$1')
+  const quantity = /长宽高?|宽深高?|三围|尺寸|多[长宽高深大]|三角面数|面数|多少(?:个)?(?:三角)?面/g
+  if (!text.match(quantity)) return false
+  const remainder = text
+    .replace(
+      /(?:不要|不用|无需|先别|别|不必|不需要|不想|不|勿)(?:再|去)?(?:帮我|给我)?(?:新建|创建|生成|建模|修改|改动|更改|改写|改|制作|做|设计|联网|上传|外传)(?:或(?:修改|生成|创建|更改))?(?:任何)?(?:新的?)?(?:模型|附件|文件|几何|草稿|STL|3MF)?/gi,
+      '',
+    )
+    .replace(quantity, '')
+    .replace(
+      /只需要|只要|只想|只是|仅需|只|仅|先|请问|请|让我|帮我|替我|给我|告诉我|麻烦|本地|直接|就好|就行|即可/g,
+      '',
+    )
+    .replace(
+      /检查|看下|查下|查看|查询|核实|核对|确认|量一下|读一下|读取|报一下|报出|告诉|显示|说一下|看看|看|查|一下/g,
+      '',
+    )
+    .replace(
+      /按当前草稿缩放后|缩放后|现在|当前|选中|我|这个|这份|这次|刚才|本次|原始|原件|原稿|文件|附件|模型|STL|OBJ|3MF|实际|外形|外部|外框|外|原/gi,
+      '',
+    )
+    .replace(
+      /也|并且|并|和|与|及|还有|分别|各|的|有|是|为|多少|个|毫米|mm|呢|吗|吧|呀|啊|了|[,、。;!?.:]/gi,
+      '',
+    )
+  return remainder === ''
+}
+
 export function readSpoken(message, printer) {
   // A quoted example is not a command. Keep standalone quoted measurements in the request.
   const commands = message.replace(/https?:\/\/[^\s，。！？]+|「[^」]*」|“[^”]*”|"[^"]*"/gi, (literal) => {

@@ -4,13 +4,13 @@ import { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
 import register from '../server/agent.mjs'
 import { conversationInput } from '../src/chat/draft.mjs'
-import { readSpoken, rollQuestion } from '../server/spoken.mjs'
+import { attachmentQuestion, readSpoken, rollQuestion } from '../server/spoken.mjs'
 import { workshopRoute } from '../src/workshop/search.mjs'
 import { makerModels } from '../src/workshop/makerworld.mjs'
 import { localModels } from '../src/workshop/catalog.mjs'
 
 // Exercise the real request, inventory, parameter and draft paths without a physical printer.
-async function session(t, extraStock = [], proposed = {}) {
+async function session(t, extraStock = [], proposed = {}, file = {}) {
   const app = Fastify()
   const db = new DatabaseSync(':memory:')
   const models = []
@@ -57,7 +57,7 @@ async function session(t, extraStock = [], proposed = {}) {
     model(owner, id) {
       assert.deepEqual(owner, { id: 3, role: 'member' })
       assert.equal(id, 'draft')
-      return { id, format: 'stl', dimensions: [80, 60, 40] }
+      return { id, format: 'stl', dimensions: [80, 60, 40], ...file }
     },
     jobs: () => ({ jobs: [], waitMin: 0 }),
     printer: () => ({ connected: false }),
@@ -1425,4 +1425,78 @@ test('A box has one shared wall and floor gauge and a distinct outside height', 
     assert.equal(models.length, before + 1, phrase)
     assert.deepEqual(models.at(-1), { kind: 'box', width: 96, depth: 64, height: 32, wall: 3 }, phrase)
   }
+})
+
+test('只读尺寸与三角面数不被「不要生成」截断，也不调用在线助手或返回可采纳的修改', async (t) => {
+  const { ask, prompts, models } = await session(t)
+  for (const message of [
+    '只请核对现在附件的长宽高，不要生成模型。',
+    '只看一下当前附件的长宽高，不要建模。',
+    '帮我核对附件尺寸，不要生成也不要修改模型',
+    '附件有多大？',
+    '不需要创建新文件，告诉我这个模型的宽深高',
+    '不要联网，请检查原始文件的外尺寸。',
+    '请问当前模型有多少个三角面？',
+    '只想看这份附件的尺寸和面数，不用改原件。',
+    '长宽高分别是多少毫米',
+    '看看选中的模型尺寸',
+    '帮我看下这个 STL 的长、宽、高，先别生成新的。',
+    '这个模型按当前草稿缩放后有多大？',
+  ]) {
+    const result = await ask(message, {
+      modelId: 'draft',
+      provider: 'codex',
+      settings: { copies: 2, scale: 125 },
+    })
+    assert.equal(result.provider, 'local', message)
+    assert.match(result.reply, /80 × 60 × 40 mm/, message)
+    assert.match(result.reply, /125%.*100 × 75 × 50 mm/, message)
+    assert.match(result.reply, /三角面数暂时未知/, message)
+    assert.equal(result.model, undefined, message)
+    assert.equal(result.settings, undefined, message)
+  }
+  assert.equal(prompts.length, 0)
+  assert.equal(models.length, 0)
+})
+
+test('read-only checks distinguish an unknown file, an unavailable measurement and a known mesh', async (t) => {
+  const { ask, prompts } = await session(t, [], {}, { triangles: 24000, dimensions: null })
+  assert.equal(attachmentQuestion('查下 3MF 的面数。'), true)
+  const noFile = await ask('请核对附件尺寸，别建模。', { provider: 'codex' })
+  assert.match(noFile.reply, /还没有选中模型/)
+  const flat = await ask('请核对附件尺寸和三角面数。', { provider: 'codex', modelId: 'draft' })
+  assert.match(flat.reply, /外尺寸暂时无法确认/)
+  assert.match(flat.reply, /24,000 个三角面/)
+  assert.doesNotMatch(flat.reply, / mm/)
+  assert.equal(prompts.length, 0)
+  const plane = await session(t, [], {}, { triangles: 2, dimensions: [72.125, 13.12, 0] })
+  const result = await plane.ask('这份附件的尺寸是多少？', { modelId: 'draft' })
+  assert.match(result.reply, /72\.125 × 13\.12 × 0 mm/)
+  assert.match(result.reply, /2 个三角面/)
+  assert.doesNotMatch(result.reply, /缩放/)
+})
+
+test('an attachment measurement cannot capture printing instructions, examples, or mixed questions', () => {
+  for (const message of [
+    '怎么修改附件尺寸？',
+    '把这个模型的宽改成 120 毫米',
+    '不要看附件尺寸，改成白色。',
+    '请检查模型尺寸，给出打印建议。',
+    '哪些尺寸适合我的打印机？',
+    '「核对附件尺寸」是上一句话',
+    '请核对料盘的尺寸',
+    '把模型缩小一点，别改原件',
+    '这个东西多大能打印？',
+    '做个盒子，长宽高为 80 60 40',
+    '看看当前模型尺寸和排队时间',
+    '只给我层高，不要生成。',
+    '附件大小多少 MB？',
+    '取消',
+    '能给我尺寸吗，孔径多少',
+    '80 × 60 × 40',
+    '重置参数',
+    '改成这次的两倍，缩放后多大？',
+    '把这个模型缩放到五十毫米，看看尺寸',
+  ])
+    assert.equal(attachmentQuestion(message), false, message)
 })
