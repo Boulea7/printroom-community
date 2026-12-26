@@ -12,7 +12,14 @@ import {
   settingsFrom,
 } from '../src/preview-settings.mjs'
 import { z } from 'zod'
-import { colorNames, readSpoken, workshopGuide, filamentRequest, rollQuestion } from './spoken.mjs'
+import {
+  colorNames,
+  readSpoken,
+  requestedShape,
+  workshopGuide,
+  filamentRequest,
+  rollQuestion,
+} from './spoken.mjs'
 import { replaceStockExclusions } from '../src/search-terms.mjs'
 import { matchesRoll, rollLimitReason } from '../src/material-filter.mjs'
 import { stockOf } from '../src/material-stock.mjs'
@@ -257,14 +264,7 @@ function parseShape(text) {
     edit.rotate['XYZ'.indexOf((m[1] || m[2] || 'Z').toUpperCase())] = Number(m[3])
   }
   if (Object.keys(edit).length > 1) return edit
-  if (!/(?:做|生成|创建|新建|建模|制作|画|设计|create|make)/i.test(text)) return
-  const kind = /标签|挂牌|标牌|吊牌|tag/i.test(text)
-    ? 'tag'
-    : /收纳盒|盒子|开口盒|box/i.test(text)
-      ? 'box'
-      : /脚垫|圆垫|防滑垫|pad/i.test(text)
-        ? 'pad'
-        : null
+  const kind = requestedShape(text)
   if (!kind) return
   if (/厘米|公分|英寸|cm\b|inches/i.test(text)) fail(400, '请把建模尺寸换成毫米（mm）再提交。')
   const spec = { kind }
@@ -282,7 +282,7 @@ function parseShape(text) {
   for (const [name, re] of Object.entries({
     width: /宽(?:度)?\s*(\d+(?:\.\d+)?)/,
     depth: /深(?:度)?\s*(\d+(?:\.\d+)?)/,
-    height: /(?<!层|壁)(?:厚|高)(?:度)?\s*(\d+(?:\.\d+)?)/,
+    height: /(?<!层|壁|底|底部|底板|底面)(?:厚|高)(?:度)?\s*(\d+(?:\.\d+)?)/,
     hole: /孔径\s*(\d+(?:\.\d+)?)/,
     wall: /壁厚\s*(\d+(?:\.\d+)?)/,
     diameter: /直径\s*(\d+(?:\.\d+)?)/,

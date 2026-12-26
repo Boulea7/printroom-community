@@ -27,7 +27,7 @@ const numberCue =
   /(?:不对|说错了|口误)[\s,。;!、.]*(?:(?:改成|改为|改到|换成|应该是|我是说|我说的是|是|用)\s*)?/
 const correcting = new RegExp(numberCue.source + '$')
 const beforeNumber =
-  /(?:层高|喷嘴(?:直径)?|线径|填充(?:率|密度)?|壁厚|孔径|直径|壁数|厚度?|长度?|宽度?|深度?|高度?|乘以?|[×*])\s*(?:不要|调整为|改为|改成|改到|设为|调到|调成|换成|应该是|用|为|是|从|到)?\s*$/i
+  /(?:层高|喷嘴(?:直径)?|线径|填充(?:率|密度)?|壁厚|孔径|直径|壁数|厚度?|长度?|宽度?|深度?|高度?|乘以?|[×*])\s*(?:再|也)?(?:不要|调整为|改为|改成|改到|改|设为|调到|调成|换成|应该是|用|为|是|从|到)?\s*$/i
 const afterNumber =
   /^\s*(?:毫米|mm\b|%|乘以?|[×*]|份|件|(?:到|至|或|还是)\s*[零〇一二两三四五六七八九十百千\d]|道墙|层墙|圈墙|度角|个(?:标签|盒子|收纳盒|脚垫|圆垫))/i
 
@@ -116,6 +116,142 @@ function quantities(input) {
       ),
     clarify,
   }
+}
+
+// Keep the supported solids and axis order in sync with parseShape.
+export function requestedShape(text) {
+  if (!/(?:做|生成|创建|新建|建模|制作|画|设计|create|make)/i.test(text)) return
+  if (tagName.test(text)) return 'tag'
+  if (boxName.test(text)) return 'box'
+  if (padName.test(text)) return 'pad'
+}
+
+const tagName = /标签|挂牌|标牌|吊牌|\btag\b/i
+const boxName = /收纳盒|盒子|开口盒|\bbox\b/i
+const padName = /脚垫|圆垫|防滑垫|\bpad\b/i
+
+// The open-box template uses one gauge for its walls and floor. A separate
+// bottom measurement must never be mistaken for the outside height.
+function boxGauge(input) {
+  const floor = /底(?:部|板|面)?厚度?/
+  let text = input
+    .replace(
+      /(?:壁厚度?\s*(?:和|与|、)\s*底(?:部|板|面)?厚度?|底(?:部|板|面)?厚度?\s*(?:和|与|、)\s*壁厚度?)\s*(?:都|均|同)?\s*(?:是|为)?\s*(?=\d)/g,
+      '壁厚',
+    )
+    .replace(
+      /壁厚度?\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?\s*,?\s*(?:改成|改为|调到|换成)\s*(?=\d+(?:\.\d+)?\s*(?:毫米|mm))/gi,
+      '壁厚',
+    )
+    .replace(/壁厚度?\s*(?:改成|改为|改到|设为|调到)?\s*(?=\d)/g, '壁厚')
+  if (!floor.test(text)) return { text }
+  const wall = text.match(/壁厚(\d+(?:\.\d+)?)/)
+  if (wall)
+    text = text
+      .replace(/底(?:部|板|面)?厚度?\s*(?:与|和|跟)\s*壁厚度?\s*(?:一致|相同|一样)/g, '')
+      .replace(
+        /底(?:部|板|面)?厚度?\s*(?:是|为)?\s*(\d+(?:\.\d+)?)\s*(?:毫米|mm)?(?=\s*(?:$|[,。;!、]))/gi,
+        (field, n) => (Number(n) === Number(wall[1]) ? '' : field),
+      )
+  if (floor.test(text))
+    return { text: input, clarify: '开口盒的底厚和壁厚需要相同。请给一个共用的厚度，并另说盒子的外部高度。' }
+  return { text }
+}
+
+const sizeGroup = /\d+(?:\.\d+)?(?:×\d+(?:\.\d+)?)+/g
+const sizeIssue = '读到了相互冲突的尺寸，请只给一组目标值，用毫米注明各方向尺寸。'
+const distanceUnit =
+  /(?:\d|单位\s*(?:改成|改为|设为|为|用的是|是|用|按)?)\s*(?:厘米|公分|英寸|cm\b|inch(?:es)?\b|米|m\b)/i
+const sizeTail =
+  /^\s*(?:mm|毫米)?\s*(?:的?\s*(收纳盒|开口盒|盒子|标签|挂牌|标牌|吊牌|圆垫|脚垫|防滑垫))?[\s,。;!、…]*(?:单位\s*(?:为|是)?\s*(?:mm|毫米)[\s,。;!、…]*)?/i
+const changeSize =
+  /^(?:外?尺寸\s*)?(?:(?:不对|说错了|口误)[\s,。;!、…]*(?:外?尺寸\s*)?(?:改成|改为|改到|换成|换为|调成|应该是|我说的是|我是说|是|用)?|(?:再|也)?(?:改成|改为|换成|换为|调成|改到|调到|设为|改))\s*/
+const sizeAxis = /^(?:只|再|也)?\s*(?:把|将)?\s*(宽度?|深度?|高度?|厚度?|直径)\s*/
+const endOfSize =
+  /^\s*(?:mm|毫米)?\s*(?:$|[,。;!、…]|\.(?!\d)|的|壁厚|孔径|层高|喷嘴|填充|支撑|打印?|不对|口误|说错了|宽|深|高|单位|收纳盒|盒子|标签|脚垫|圆垫)/i
+const sizeAlternative =
+  /^\s*(?:mm|毫米)?\s*[,、]?\s*(?:或者?|还是|到|至|~|–|—|-)\s*[\d零〇一二两三四五六七八九十百]/i
+const changeAt = (s) => s.match(changeSize)?.[0] || ''
+
+// Consume only adjacent corrections. A new tuple must specify every axis. One
+// number may update a named axis, but never defaults to the last (height) field.
+function repairSize(text) {
+  const kind = requestedShape(text)
+  if (!kind) return { text }
+  if (kind === 'box') {
+    const gauge = boxGauge(text)
+    if (gauge.clarify) return gauge
+    text = gauge.text
+  }
+  if (!text.includes('×')) return { text }
+  if ([boxName, padName, tagName].filter((re) => re.test(text)).length > 1)
+    return { text, clarify: '请一次只做一种模型，并说明它的目标尺寸。' }
+  const first = text.matchAll(sizeGroup).next().value
+  if (!first) return { text }
+  const invalid = { text, clarify: sizeIssue }
+  if (/内(?:部|腔|空|壁)?尺寸|内腔|内径/.test(text))
+    return { text, clarify: '请把内尺寸换成目标外尺寸，再标明壁厚。' }
+  const axes = kind === 'pad' ? ['直径', '高'] : ['宽', '深', '高']
+  const original = first[0].split('×')
+  if (original.length !== axes.length) return { text }
+  let values = original.slice()
+  const initial = first.index + first[0].length
+  let end = initial
+  let noun = ''
+  while (end < text.length) {
+    const suffix = text.slice(end)
+    if (sizeAlternative.test(suffix)) return invalid
+    const tail = suffix.match(sizeTail)
+    const next = suffix.slice(tail[0].length)
+    const cue = changeAt(next)
+    const subject = next.slice(cue.length)
+    const field = subject.match(sizeAxis)
+    const afterField = subject.slice(field?.[0].length || 0)
+    const verb = field ? changeAt(afterField) : ''
+    if (!cue && !verb) break
+    const rest = afterField.slice(verb.length)
+    const target = rest.match(/^\d+(?:\.\d+)?(?:×\d+(?:\.\d+)?)*/)
+    if (!target) {
+      if (field || /^(?:[-−负]\s*)?[\d零〇一二两三四五六七八九十百]/.test(rest)) return invalid
+      break
+    }
+    const remaining = rest.slice(target[0].length)
+    if (!field && !target[0].includes('×') && /^\s*(?:份|件|个)/.test(remaining)) break
+    if (!endOfSize.test(remaining) || sizeAlternative.test(remaining)) return invalid
+    if (field) {
+      const axis = field[1].replace(/度$/, '')
+      if (axis === '厚' && kind === 'box')
+        return { text, clarify: '要改盒子的壁厚还是总高度？请分别用毫米说明。' }
+      const index = axes.indexOf(axis === '厚' ? '高' : axis)
+      if (index < 0 || target[0].includes('×')) return invalid
+      values[index] = target[0]
+    } else {
+      values = target[0].split('×')
+      if (values.length !== axes.length) return invalid
+    }
+    if (values.some((v) => !(Number(v) > 0))) return invalid
+    if (tail[1]) noun = tail[1]
+    end = text.length - remaining.length
+  }
+  if (end === initial) return { text }
+  let remainder = text.slice(end)
+  // “高改成四十，宽深不变” confirms the other axes. Leave a global
+  // “尺寸不变” or a cancellation intact for the normal intent checks.
+  const keep = remainder.match(
+    /^\s*(?:mm|毫米)?[\s,。;!、]+([宽深高])(?:和|与|、)?([宽深高])(?:都|保持)?不变(?=$|[\s,。;!、])/i,
+  )
+  if (keep) {
+    if (
+      keep[1] === keep[2] ||
+      keep.slice(1).some((axis) => {
+        const i = axes.indexOf(axis)
+        return i < 0 || Number(values[i]) !== Number(original[i])
+      })
+    )
+      return invalid
+    remainder = remainder.slice(keep[0].length)
+  }
+  return { text: text.slice(0, first.index) + (noun ? noun + ',' : '') + values.join('×') + remainder }
 }
 
 function corrections(text) {
@@ -421,10 +557,10 @@ function conflict(text, { settingsOnly, directives }) {
   if (/(?:宽|深|高|厚|孔径|直径|填充)(?:一点|一些)/.test(text))
     return '请给出目标尺寸或填充率。仅凭“一点”无法确定要改多少。'
   const targets = new Map()
-  const creating = /做|生成|创建|建模|设计|制作/.test(text) && /标签|挂牌|吊牌|盒|圆垫|脚垫/.test(text)
-  const issue = '读到了相互冲突的尺寸，请只给一组目标值，用毫米注明各方向尺寸。'
+  const creating = requestedShape(text)
+  const issue = sizeIssue
   if (creating) {
-    if (/\d\s*(?:厘米|公分|英寸|cm\b|inches|米|m\b)/i.test(text)) return '请用毫米说明模型尺寸。'
+    if (distanceUnit.test(text)) return '请用毫米说明模型尺寸。'
     if (/(?:内?[长宽深高]度?|[孔槽]径|壁厚)\s*(?:为|是)?\s*[-−负]|(?:内[长宽深高]|长度?)\s*\d/.test(text))
       return '请用毫米说明目标外尺寸，按宽、深、高的顺序写出一组正数。'
     if (
@@ -433,9 +569,26 @@ function conflict(text, { settingsOnly, directives }) {
       )
     )
       return issue
-    const groups = [...text.matchAll(/\d+(?:\.\d+)?(?:×\d+(?:\.\d+)?)+/g)]
+    const groups = [...text.matchAll(sizeGroup)]
     if (groups.length > 1) return issue
-    const axes = /圆垫|脚垫/.test(text) ? ['直径', '高'] : ['宽', '深', '高']
+    if (groups.length) {
+      if (/(?:不是|别用|不要用)\s*\d+\s*[,。;!]\s*(?:还是|是|改成|换成)\s*\d/.test(text)) return issue
+      if (
+        /壁厚\s*\d+(?:\.\d+)?\s*(?:毫米|mm)?\s*,\s*(?:或者?|还是|到|至)\s*[\d零〇一二两三四五六七八九十百]/i.test(
+          text,
+        )
+      )
+        return issue
+      const tail = text.slice(groups[0].index + groups[0][0].length)
+      if (/^\s*(?:%|[份件个]|[kg]g?\b|克|千克)/i.test(tail)) return issue
+      if (
+        /(?<!层|壁|孔|槽|线|支撑)(?:[宽深高厚]度?|直径)\s*(?:再|也|还)?\s*(?:改|调|换|设为|加|减|增|负)/.test(
+          tail,
+        )
+      )
+        return issue
+    }
+    const axes = creating === 'pad' ? ['直径', '高'] : ['宽', '深', '高']
     const dims = groups[0]?.[0].split('×').map(Number) || []
     if (dims.length > axes.length || dims.includes(0)) return issue
     dims.forEach((n, i) => targets.set(axes[i], n))
@@ -471,7 +624,8 @@ export function readSpoken(message, printer) {
       '',
     )
   const parsed = quantities(terminology(input))
-  const fixed = filamentCorrections(corrections(parsed.text))
+  const size = repairSize(corrections(parsed.text))
+  const fixed = filamentCorrections(size.text)
   const intent = settingsIntent(fixed)
   const supports = supportChoice(fixed)
   const { text, exclude, question } = colors(fixed)
@@ -479,6 +633,7 @@ export function readSpoken(message, printer) {
   const filament = filamentRequest(text)
   const clarify =
     parsed.clarify ||
+    size.clarify ||
     nozzleIssue(text, printer) ||
     (unresolvedGrade.test(text) && '已排除这款 TPU。请直接说明要使用的材料、硬度和颜色。') ||
     filament.issue ||

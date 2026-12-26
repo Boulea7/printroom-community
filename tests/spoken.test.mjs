@@ -1240,3 +1240,189 @@ test('Offline instructions tolerate dictation spaces, a named provider and a dir
   assert.equal(online.provider, 'codex')
   assert.deepEqual(prompts[0].history, [])
 })
+
+test('Full dictation corrects the whole size and leaves the separate print settings intact', async (t) => {
+  const { ask, models } = await session(t)
+  const message =
+    '做一个桌面收纳盒，八十乘六十乘三十，不对，改成九十六乘六十四乘三十二，单位毫米，顶部敞开，壁厚两毫米。用白色 PLA Basic 打两件，喷嘴零点四，层高零点一六，填充百分之二十，三圈墙，不要支撑。'
+  const result = await ask(message)
+  assert.deepEqual(models, [{ kind: 'box', width: 96, depth: 64, height: 32, wall: 2 }])
+  const { copies, nozzle, layerHeight, infill, walls, supports, materialIds } = result.settings
+  assert.deepEqual(
+    { copies, nozzle, layerHeight, infill, walls, supports, materialIds },
+    {
+      copies: 2,
+      nozzle: 0.4,
+      layerHeight: 0.16,
+      infill: 20,
+      walls: 3,
+      supports: false,
+      materialIds: ['白色'],
+    },
+  )
+})
+
+test('Adjacent dimensions accept an explicit replacement, including a box noun between the two sizes', async (t) => {
+  const { ask, models } = await session(t)
+  const cases = [
+    '做个八十乘以六十乘三十毫米的盒子，不对，改成九十六乘六十四乘三十二毫米',
+    '做个八十成六十成三十的收纳盒，改成九十六成六十四成三十二，分两份打印',
+    '做个收纳盒，80*60*30mm，改成 96x64x32mm',
+    '做个收纳盒，80毫米乘60毫米乘30毫米，口误，应该是 96毫米乘64毫米乘32毫米',
+    '做一个盒子，80×60×30，尺寸不对，改成九十六乘六十四乘三十二',
+    '做个盒子，八十乘六十乘三十，单位毫米，不对，应该是九十六乘六十四乘三十二',
+    '做个盒子，80×60×30，改成92×63×31，说错了，是96×64×32',
+    '做个盒子，80×60×30，不对，改成96×64×32，层高零点二，不对，是零点一六',
+  ]
+  for (const message of cases) {
+    const before = models.length
+    await ask(message)
+    assert.equal(models.length, before + 1, message)
+    assert.deepEqual(models.at(-1), { kind: 'box', width: 96, depth: 64, height: 32 }, message)
+  }
+  await ask('做个标签，50×20×2，不对改成60×30×2.5，孔径四毫米')
+  assert.deepEqual(models.at(-1), { kind: 'tag', width: 60, depth: 30, height: 2.5, hole: 4 })
+  await ask('做个脚垫 30×3，说错了，改成40×4毫米')
+  assert.deepEqual(models.at(-1), { kind: 'pad', diameter: 40, height: 4 })
+})
+
+test('Explicitly correcting one named axis never changes the others', async (t) => {
+  const { ask, models } = await session(t)
+  for (const [utterance, dimensions] of [
+    ['不对，高度改为四十毫米', [80, 60, 40]],
+    ['宽改成九十，深改成六十四，高改成三十二', [90, 64, 32]],
+    ['说错了，改成宽九十六毫米', [96, 60, 30]],
+    ['不对，是深六十四毫米', [80, 64, 30]],
+    ['不对，改成96×64×32，高改到四十', [96, 64, 40]],
+  ]) {
+    const [width, depth, height] = dimensions
+    const before = models.length
+    await ask('做个收纳盒，80×60×30毫米，' + utterance + '。壁厚两毫米。')
+    assert.equal(models.length, before + 1, utterance)
+    assert.deepEqual(models.at(-1), { kind: 'box', width, depth, height, wall: 2 }, utterance)
+  }
+})
+
+test('Partial sizes, alternative sizes, wrong units and unclear axis corrections do not reach modeling', async (t) => {
+  const cases = [
+    '做个盒子，80×60×30，不对，改成90×70',
+    '做个盒子，80×60×30，还是96×64×32',
+    '做个盒子，80×60×30，不对，最后是四十毫米',
+    '做个盒子，80×60×30，改成四十毫米',
+    '做个盒子，80×60×30，不对，改成96×64×32，另做一个40×30×10',
+    '做个盒子，80×60×30，不对，改成96×64×32×4',
+    '做个盒子，80×60×30，改成96×64×32，单位是厘米',
+    '做个盒子，80×60×30，改成96×64×32英寸',
+    '做个盒子，80×60×30，宽90毫米',
+    '做个盒子，80×60×30，宽改成负90毫米',
+    '做个盒子，80×60×30，宽改成0毫米',
+    '做个盒子，80×60×30，不对，改成96×64×0',
+    '做个盒子，80×60×30，不对，改成96×64×32%，壁厚两毫米',
+    '做个标签，50×20×2，改成60×30',
+    '做个圆垫，30×3，改成40×4×1',
+  ]
+  for (let start = 0; start < cases.length; start += 8) {
+    const { ask, models, prompts } = await session(t)
+    for (const message of cases.slice(start, start + 8)) {
+      const parsed = readSpoken(message)
+      assert.ok(parsed.clarify, message)
+      const answer = await ask(message, { provider: 'codex' })
+      assert.equal(answer.model, undefined, message)
+      assert.equal(answer.settings, undefined, message)
+    }
+    assert.deepEqual(models, [])
+    assert.deepEqual(prompts, [])
+  }
+})
+
+test('Keep the original wording for the online assistant but reject its obsolete size', async (t) => {
+  const { ask, models, prompts } = await session(t, [], {
+    kind: 'box',
+    width: 80,
+    depth: 60,
+    height: 30,
+    materialIds: [],
+  })
+  const message = '做个盒子，80×60×30，不对，改成96×64×32'
+  const result = await ask(message, { provider: 'codex' })
+  assert.equal(prompts[0]?.message, message)
+  assert.equal(result.model, undefined)
+  assert.match(result.reply, /尺寸/)
+  assert.deepEqual(models, [])
+})
+
+test('Keep clearly worded chained corrections and leave the unedited dimensions alone', async (t) => {
+  const { ask, models } = await session(t)
+  for (const [phrase, width, depth, height] of [
+    ['宽改成九十毫米，深度也改成六十四毫米', 90, 64, 30],
+    ['改成96×64×32，高再改成三十五', 96, 64, 35],
+    ['宽改成九十毫米，不对，是九十五毫米', 95, 60, 30],
+    ['不对，尺寸改成96×64×32', 96, 64, 32],
+    ['高改成四十，宽深不变', 80, 60, 40],
+    ['高度不对，改成四十，宽和深不变', 80, 60, 40],
+    ['改成九十六毫米乘六十四毫米乘三十二毫米，打印两件', 96, 64, 32],
+    ['高改为四十，深度也改成五十', 80, 50, 40],
+  ]) {
+    const n = models.length
+    const answer = await ask('做个盒子，80×60×30，' + phrase)
+    assert.equal(models.length, n + 1, phrase)
+    assert.deepEqual(models.at(-1), { kind: 'box', width, depth, height }, phrase)
+    if (phrase.endsWith('打印两件')) assert.equal(answer.settings.copies, 2)
+  }
+})
+
+test('Do not silently use a previous dimension when a revision is ambiguous or unsafe', () => {
+  for (const phrase of [
+    '宽改成九十毫米到九十五毫米',
+    '宽改成九十毫米或九十五毫米',
+    '宽改成九十毫米，或者九十五毫米',
+    '高度改成四十，宽高不变',
+    '宽改为原来的一半',
+    '把宽度再加五毫米',
+    '改成96×64×32，单位改成厘米',
+    '改成96×64×32，单位用的是厘米',
+    '改成96×64×32毫米的内尺寸',
+    '厚度改成两毫米',
+    '不对，改成96×64×32件',
+    '不对，改成96×64×32份',
+    '不对，改成96×64×32克',
+    '壁厚两毫米，不对，改成96×64×32毫米',
+    '改成96×64×32，宽八十',
+    '高改成四十至五十毫米',
+    '高改成40，深也改成负九十',
+    '高度改成三十二毫米或三十四毫米',
+    '宽改成负九十',
+  ])
+    assert.ok(readSpoken('做个盒子，80×60×30，' + phrase).clarify, phrase)
+})
+
+test('A box has one shared wall and floor gauge and a distinct outside height', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const message of [
+    '做个盒子，80×60×30，壁厚三毫米，底厚两毫米',
+    '做个盒子，80×60×30，不对，改成96×64×32，底板厚度两毫米',
+    '做个盒子，宽八十，深六十，高三十，底厚两毫米',
+    '做个盒子，80×60×30，不对，改成96×64×32的标签',
+    '做个盒子，80×60×30，改成90×64×32，不是90，还是80',
+    '做个盒子，80×60×30，改成90×64×32，壁厚两毫米，改成三毫米，或者四毫米',
+  ]) {
+    const answer = await ask(message, { provider: 'codex' })
+    assert.equal(answer.model, undefined, message)
+    assert.ok(readSpoken(message).clarify, message)
+  }
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(models, [])
+  for (const phrase of [
+    '壁厚改成三毫米',
+    '壁厚两毫米，改为三毫米',
+    '壁厚两毫米，不对，改为三毫米',
+    '壁厚和底厚都是三毫米',
+    '壁厚三毫米，底厚三毫米',
+    '壁厚三毫米，底厚和壁厚相同',
+  ]) {
+    const before = models.length
+    await ask('做个收纳盒，80×60×30，改成96×64×32，' + phrase)
+    assert.equal(models.length, before + 1, phrase)
+    assert.deepEqual(models.at(-1), { kind: 'box', width: 96, depth: 64, height: 32, wall: 3 }, phrase)
+  }
+})

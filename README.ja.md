@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · **日本語** · [Русский](README.ru.md)
 
-**v0.7.4** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
+**v0.7.5** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C と AMS 3H の立体イメージ" width="32%">
 

@@ -3,7 +3,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "version": "0.7.4",
+  "version": "0.7.5",
   "engines": {
     "node": ">=22.18.0"
   },
