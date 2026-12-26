@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.7.2** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
+**v0.7.3** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C 搭配 AMS 3H 的 3D 示意圖" width="32%">
 

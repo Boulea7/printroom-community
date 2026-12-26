@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · **Русский**
 
-**v0.7.2** · [Развёртывание](docs/operations.md) · [Каталог принтеров](docs/catalog.md) · [CLI и Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Разработка](docs/architecture.md)
+**v0.7.3** · [Развёртывание](docs/operations.md) · [Каталог принтеров](docs/catalog.md) · [CLI и Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Разработка](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Трёхмерная схема H3C с AMS 3H" width="32%">
 

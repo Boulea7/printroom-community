@@ -333,7 +333,30 @@ function nozzleIssue(text, printer) {
   )
 }
 
-function conflict(text) {
+// “只要参数，不用创建模型” declines geometry, not the independent settings request.
+// Keep the original words for measurements, colors and the provider. Only a bare
+// modeling clause may be ignored by the cancellation check, never a quantity or object.
+const onlySettings =
+  /(?:只|仅)(?:是|仅)?(?:想要|希望|需要|要|需|想)?(?:让你|你|帮我|给我)?(?:说|看看?|给出|给我|给|讨论|提供|建议|推荐|调整|改动?|设置)?(?:一下|下|我)?(?:这|那|这次的|一套|一些)?(?:(?:打印|切片)的?)?(?:参数|设置|切片建议|打印建议)|(?:参数(?:建议)?|切片设置|打印设置)(?:就好|就行|即可)/
+const declineModel =
+  /(?:先别|别|暂不|不要|不用|不必|不需要|无需|不想|勿|不)再?(?:帮我|给我)?(?:建模|(?:做|创建|生成|新建|制作|设计|修改|编辑|改动|调整)(?:(?:或|和|也不要)(?:创建|修改|生成|编辑))?(?:任何|新|原|这个|该)?(?:模型文件|模型|文件|STL|3MF))了?(?=$|[,。;!、.]|只|仅|就)/gi
+
+function settingsIntent(text) {
+  const compact = text.replace(/\s+/g, '')
+  const remainder = compact.replace(declineModel, ' ')
+  const declined =
+    /(?:不要|不必|不用|不想|不|别)(?:只|仅)|(?:不要|不用|别)(?:给我?|推荐|提供)?(?:打印|切片)?参数/.test(
+      compact,
+    )
+  const requested =
+    onlySettings.test(compact) ||
+    (remainder !== compact &&
+      /(?:推荐|给出|给我|提供|建议)(?:一下|下)?(?:打印|切片)?(?:参数|设置)/.test(compact))
+  const settingsOnly = !declined && requested
+  return { settingsOnly, directives: settingsOnly ? remainder : compact }
+}
+
+function conflict(text, { settingsOnly, directives }) {
   // Never fall back to the old value when a numeric repair could not be resolved.
   if (
     /(?:\d|一)\s*(?:毫米|mm|%|份|件)?[\s,。;!、.]*(?:不对|说错了|口误)/i.test(text) ||
@@ -366,9 +389,13 @@ function conflict(text) {
     )
   )
     return '请直接说明要使用的参数值。'
+  if (/(?:参数(?:建议)?|切片设置|打印设置)(?:也|都)?(?:不要了|不用了|不需要了|取消|先算了)/.test(directives))
+    return '已取消参数建议，未生成或修改模型。'
   if (
-    /(?:先别|别|暂不|不要|取消|不用|停止|不需要)\s*(?:再|帮我|给我)?(?:做|创建|生成|建模|制作|设计)/.test(
-      text,
+    (settingsOnly &&
+      /(?:^|[,。;!])\s*(?:停止|取消|算了|先不做了|不要了)(?:吧|了)?\s*(?:$|[,。;!])/.test(directives)) ||
+    /(?:先别|别|暂不|不要|取消|不用|停止|不需要|无需|不必|不想|勿)\s*再?(?:帮我|给我)?\s*(?:做|创建|生成|新建|建模|制作|设计)/.test(
+      directives,
     )
   )
     return '不会生成或修改模型。需要继续时，请重新说明想做的模型和尺寸。'
@@ -436,8 +463,16 @@ export function readSpoken(message, printer) {
     if (/^[\d０-９.零〇一二两三四五六七八九十百千半点]+\s*(?:kg|g|克|千克|公斤)$/i.test(value)) return value
     return /^[\d０-９.零〇一二三四五六七八九十百两点乘以×x*毫米m%份件\s]+$/i.test(value) ? value : ' '
   })
-  const parsed = quantities(terminology(commands.normalize('NFKC')))
+  // “一份切片参数” quantifies the advice. “打印一份，只给参数” quantifies the job.
+  const input = commands
+    .normalize('NFKC')
+    .replace(
+      /(?<![0-9.零〇一二两三四五六七八九十百千点])[一1]\s*(?:组|套|份|个)\s*(?=(?:(?:打\s*印|切\s*片)\s*的?\s*)?(?:参\s*数|设\s*置))/g,
+      '',
+    )
+  const parsed = quantities(terminology(input))
   const fixed = filamentCorrections(corrections(parsed.text))
+  const intent = settingsIntent(fixed)
   const supports = supportChoice(fixed)
   const { text, exclude, question } = colors(fixed)
   const opposite = colorNames(text).some((name) => exclude.includes(name))
@@ -447,7 +482,7 @@ export function readSpoken(message, printer) {
     nozzleIssue(text, printer) ||
     (unresolvedGrade.test(text) && '已排除这款 TPU。请直接说明要使用的材料、硬度和颜色。') ||
     filament.issue ||
-    conflict(fixed) ||
+    conflict(fixed, intent) ||
     (question && '请确认这次要用的颜色。') ||
     (supports === null && '支撑设置有冲突。请确认要开启还是关闭支撑。') ||
     (opposite ? '同一个颜色既被选中又被排除。请只说这次想用的颜色。' : undefined)
@@ -457,6 +492,7 @@ export function readSpoken(message, printer) {
     exclude,
     supports,
     filament,
+    settingsOnly: intent.settingsOnly,
     clarify,
     workshop: browse && !clarify ? workshopGuide(text) : undefined,
   }

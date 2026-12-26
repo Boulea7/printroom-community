@@ -1040,3 +1040,203 @@ test('只核对所选卷，不丢排期，不读取不存在的旧选择', async
   assert.ok(!stale.settings)
   assert.deepEqual(prompts, [])
 })
+
+test('Settings only keeps explicit print choices when modeling is declined', async (t) => {
+  const { ask, models } = await session(t)
+  const initial = await ask(
+    '做一只桌面手机支架，选白色 PLA Basic，先做 2 个，喷嘴零点四，层高零点二，填充百分之二十五。只要参数建议，不用创建模型。',
+  )
+  assert.deepEqual(initial.settings, {
+    materialIds: ['白色'],
+    nozzle: 0.4,
+    copies: 2,
+    layerHeight: 0.2,
+    infill: 25,
+    walls: 3,
+  })
+  assert.match(initial.reply, /2 份/)
+  assert.doesNotMatch(initial.reply, /各料位|相关材料参考|优先核对已登记/)
+  assert.match((await ask('喷嘴零点四，PLA Basic，只要参数建议，也说明车内受热风险。')).reply, /受热|暴晒/)
+  assert.match((await ask('喷嘴零点四，只给切片参数，另外确认料位线径。')).reply, /各料位线径/)
+  for (const message of [
+    '做个 80×60×32 收纳盒，只要打印参数，层高零点一六。',
+    '做一个 80×60×32 的盒子，先别建模，只给切片建议，层高零点一六。',
+    '做个 80×60×32 的盒子，层高零点一六，仅给参数，不要生成文件。',
+    '做个 80×60×32 的盒子，层高零点一六，只需要给出打印参数，不要创建或修改模型。',
+    '做个 80×60×32 的盒子，层高零点一六，先别建模，帮我推荐一下打印参数。',
+    '做个 80×60×32 的盒子，只说下切片参数，层高零点一六，不用生成 STL。',
+    '做个 80×60×32 的盒子，层高零点一六，参数就好，不要生成也不要修改模型。',
+    '做个 80×60×32 的盒子，无需创建模型，只看切片参数，层高零点一六。',
+    '把选中模型旋转三十度，只要参数建议，不要修改原模型。层高零点一六。',
+  ]) {
+    const result = await ask(message, { modelId: 'draft', settings: initial.settings })
+    assert.equal(result.model, undefined, message)
+    assert.deepEqual(result.settings, { ...initial.settings, layerHeight: 0.16 }, message)
+    assert.doesNotMatch(result.reply, /已生成|已保存/)
+  }
+  assert.deepEqual(models, [])
+})
+
+test('Settings only cannot create a file even if a provider proposes geometry or sees prior edits', async (t) => {
+  const proposal = {
+    reply: '已创建收纳盒。',
+    width: 80,
+    depth: 60,
+    height: 32,
+    materialIds: ['白色'],
+    nozzle: '0.4',
+    layerHeight: 0.2,
+    infill: 25,
+    copies: 2,
+  }
+  const { ask, models, prompts } = await session(t, [], proposal)
+  const extra = { provider: 'codex', history: [{ role: 'user', content: '创建一个收纳盒' }] }
+  for (const message of [
+    '做一只桌面手机支架，选白色 PLA Basic，先做 2 个，喷嘴零点四，层高零点二，填充百分之二十五。只要参数建议，不用创建模型。',
+    '做个 80×60×32 的收纳盒，先做两个，白色 PLA Basic。只要参数建议。',
+  ]) {
+    const result = await ask(message, extra)
+    assert.equal(result.provider, 'codex')
+    assert.equal(prompts.at(-1).message, message)
+    assert.equal(prompts.at(-1).settingsOnly, true)
+    assert.equal(result.settings?.copies, 2)
+    assert.deepEqual(result.settings.materialIds, ['白色'])
+    assert.equal(result.model, undefined)
+    assert.doesNotMatch(result.reply, /已创建/)
+  }
+  Object.assign(proposal, { kind: 'edit', rotateX: 30, reply: '已旋转模型。' })
+  const edit = await ask('旋转三十度，仅需打印设置，模型不用动。', { ...extra, modelId: 'draft' })
+  assert.doesNotMatch(edit.reply, /已旋转/)
+  assert.equal(edit.settings?.infill, 25)
+  assert.equal(edit.model, undefined)
+  Object.assign(proposal, { kind: 'none', copies: 3, reply: '建议改成三份。' })
+  const crossed = await ask('做两份，只要参数建议，不用创建模型。', extra)
+  assert.match(crossed.reply, /参数.*不符/)
+  assert.equal(crossed.settings, undefined)
+  assert.deepEqual(models, [])
+})
+
+test('Settings only does not authorize an ambiguous copy count or override a cancellation', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const message of [
+    '不用创建模型。',
+    '不要做一个 80×60×32 的收纳盒，先说参数。',
+    '停止建模，只要打印参数。',
+    '不用创建模型，只给参数建议，算了。',
+    '不用创建模型，别给我参数建议。',
+    '取消创建模型，只给参数。',
+    '不要创建模型，不要只给参数建议。',
+    '不要生成三个盒子，只给切片参数。',
+    '不要打三份，只想要打印参数，不用创建模型。',
+    '做两到三份，只要参数，不用建模。',
+    '只给参数建议，层高零点二还是零点一六，不要创建模型。',
+    '不用创建模型。我举例说“只要参数建议”。',
+  ]) {
+    const result = await ask(message, { provider: 'codex' })
+    assert.match(result.localReason ?? '', /核对/, message)
+    assert.equal(result.settings, undefined, message)
+    assert.equal(result.model, undefined, message)
+  }
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(models, [])
+})
+
+test('An explicit offline instruction keeps this message and its history out of an online request', async (t) => {
+  const { ask, models, prompts } = await session(t, [], { kind: 'none', materialIds: [] })
+  const messages = [
+    '不要联网，层高零点二，只给参数建议。',
+    '别发给外部模型，只要切片参数，不用创建模型。',
+    '仅使用本地规则，给我参数建议。',
+    '不要联网，只给切片参数。用白色 PLA Basic，喷嘴零点四，打两份，不对，是三份，层高零点一六，填充百分之二十五。先别建模。',
+  ]
+  for (const message of messages) {
+    const result = await ask(message, { provider: 'codex', codexMode: 'cli' })
+    assert.equal(result.provider, 'local')
+    assert.match(result.localReason ?? '', /本地规则/)
+    assert.match(result.localReason, /下一条/)
+    if (message.includes('打两份')) {
+      assert.doesNotMatch(result.reply, /各料位|相关材料参考/)
+      assert.equal(result.settings.copies, 3)
+      assert.equal(result.settings.layerHeight, 0.16)
+    }
+    assert.ok(result.settings)
+  }
+  assert.deepEqual(prompts, [])
+  const next = await ask('推荐一种适合摆件的材料。', {
+    provider: 'codex',
+    history: messages.map((content) => ({ role: 'user', content })),
+  })
+  assert.equal(next.provider, 'codex')
+  assert.deepEqual(prompts[0].history, [])
+  assert.deepEqual(models, [])
+})
+
+test('A set of settings does not count as a printed copy or authorize modeling', async (t) => {
+  const { ask, models } = await session(t)
+  const settings = { copies: 4, infill: 25, layerHeight: 0.16 }
+  for (const phrase of [
+    '只给我一组打印参数',
+    '只要那一份打印参数',
+    '只想看看切片参数',
+    '只给我一份切片参数建议',
+    '只 需要 给 我 一 份 切片 参数',
+    '只想让你给我一套打印参数',
+    '只给我参数，不用创建模型了',
+    '只要参数建议，不需要建模了',
+    '只给我打印参数，请不要创建任何模型',
+    '只给我一个切片设置，先别建模',
+    '只推荐一份打印参数，不用建模',
+  ]) {
+    const result = await ask('先做个 80×60×32 盒子，' + phrase, { settings })
+    assert.equal(result.model, undefined, phrase)
+    assert.equal(result.settings?.copies, 4, phrase)
+    assert.equal(result.settings?.layerHeight, 0.16, phrase)
+  }
+  const actual = await ask('打印一份，只给我一组打印参数。', { settings })
+  assert.equal(actual.settings.copies, 1)
+  assert.deepEqual(models, [])
+})
+
+test('Retracting the request for settings must not resume a preceding modeling request', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const ending of ['参数也不要了', '切片参数不用了', '参数建议也取消吧', '参数建议也不要了，停止建模']) {
+    const result = await ask('做个 80×60×32 盒子，只要参数建议，' + ending, { provider: 'codex' })
+    assert.equal(result.provider, 'local', ending)
+    assert.equal(result.model, undefined, ending)
+    assert.equal(result.settings, undefined, ending)
+    assert.match(result.reply, /未生成|不会生成|已取消/, ending)
+  }
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})
+
+test('Offline instructions tolerate dictation spaces, a named provider and a direct object', async (t) => {
+  const { ask, prompts } = await session(t, [], { kind: 'none', materialIds: [] })
+  const variants = [
+    '请不要发给 Codex',
+    '不要把这条发给外部模型',
+    '不要用在线助手',
+    '不要把这个消息发给 Claude',
+    '这次只在本地回答',
+    '不要调 用 云端 模型',
+    '不 要 联 网',
+    '请勿将本次请求发送给第三方',
+    '不用任何在线助手',
+    '不要上传到云端',
+  ]
+  for (const phrase of variants) {
+    const result = await ask(phrase + '，只给我一份切片参数建议。', { provider: 'codex' })
+    assert.equal(result.provider, 'local', phrase)
+    assert.ok(result.settings, phrase)
+  }
+  assert.deepEqual(prompts, [])
+  const online = await ask('我不要重复介绍请用在线助手给出建议。', {
+    provider: 'codex',
+    history: [
+      { role: 'user', content: '不要把这条发给外部模型' },
+      { role: 'assistant', content: '上一条只在本地作答。' },
+    ],
+  })
+  assert.equal(online.provider, 'codex')
+  assert.deepEqual(prompts[0].history, [])
+})

@@ -99,6 +99,7 @@ const instructions = [
   'printer.connected 为 false 时，队列数字只表示前方工作量，即使为零也绝不能承诺开打，开打时间待机主确认。离线提示由服务端添加，回复中请省略设备状态和排期。reference 只作材料参考，不等于库存、设备支持或上盘。仅在实际材料清单中按具体系列和线径精确匹配，无法确认时不自动替换。',
   '按给定 JSON Schema 输出一个对象，禁止使用 Markdown 包裹。第一个字段 reply 用中文分短句给简要建议。单位 mm。不要声称已读文件内容，几何只依据本次输入模型的包围盒与面数。不得承诺执行、开打、入队或发信。',
   '只填写与本次请求相关的建议，不确定就填 null 或空数组。materialIds 只选 available 的实际 id。kind 默认 none。',
+  'settingsOnly 为真表示只要打印参数，即使提到建模或已有模型，也应填写 kind 为 none，不输出几何操作。',
   '只按用户最新明确建模请求生成草稿。单位 mm。tag 矩形挂孔牌 width depth height hole；box 开口盒 width depth height wall；pad 圆垫 diameter height。',
   'edit 仅限已选模型，输出 STL，支持 width/depth/height 外尺寸（指定一个轴等比缩放，多个轴独立变形，与 scale 互斥），或 scale 倍数（80% 为 0.8）、rotateX/Y/Z 角度和 faces 目标三角面数。其他需求描述局限，请用户澄清。',
 ].join('\n')
@@ -310,6 +311,25 @@ function colorsByReceipt(matches) {
   return [accepted && '已验收 ' + accepted, pending && '待验收 ' + pending].filter(Boolean).join('；')
 }
 
+// Apply an explicit local-only instruction before checking any online provider.
+// Omit mixed history as a unit so the reply cannot reintroduce the private request.
+function localOnly(message) {
+  const text = message.normalize('NFKC').replace(/\s+/g, '')
+  return (
+    /(?:不要|别|不许|禁止|不用|无需|不准|不能|不需要|不|勿)(?:再|去|向外|对外)?(?:联网|上网|外发|外传|上传|走外网)/.test(
+      text,
+    ) ||
+    /(?:不要|别|不许|禁止|不用|无需|不准|不能|不需要|不|勿)(?:再|去)?(?:(?:把|将)[^,。;!?\n]{1,24}?|此条|本条|这条消息|这次请求)?(?:发(?:送)?[给到]|传[给到]|上传|使用|调用|选用|用|走|交给)(?:任何)?(?:外部|在线|云端|第三方|云上|互联网|Codex|Claude|ChatGPT)/i.test(
+      text,
+    ) ||
+    /(?:只|仅)(?:用|使用|走|在)?(?:本地规则|(?:本地|离线|本站)(?:处理|回答|回复|运行|完成|分析|作答))/.test(
+      text,
+    ) ||
+    /(?:do not|don['’]t|never)\s+(?:go online|send (?:this )?(?:online|to the cloud))|offline only/i.test(
+      message,
+    )
+  )
+}
 const privateStats =
   /成本|报价|计费|比价|时薪|耗资|开销|花费|支出|账单|账本|时长统计|打印统计|累计.*(?:打印|时间|时长)|打印了多久|费用|费率|单价|电费|人工费|机时费|运费|多少钱|价格|预算|元[每/／]|[¥￥$]|\d\s*元|cost|price|pricing|billing|rates?\b/i
 const timing =
@@ -632,7 +652,15 @@ function rollAnswer({ candidates, requested, missing, excluded, grams, text, con
   return lines.join('\n\n')
 }
 
-function local(text, c, base = {}, exclude = [], supports, scope = queryScope(text), roll) {
+function local(
+  text,
+  c,
+  base = {},
+  exclude = [],
+  supports,
+  scope = queryScope(text),
+  { roll, settingsOnly } = {},
+) {
   const { printer: p, queue: q, model, materials } = c
   const settings = {},
     parts = []
@@ -642,16 +670,16 @@ function local(text, c, base = {}, exclude = [], supports, scope = queryScope(te
   }
   const workshop = workshopGuide(text)
   if (workshop) parts.push(workshop)
-  const spec = parseShape(text)
+  const spec = settingsOnly ? undefined : parseShape(text)
   // Setting a known colour on a model is an action. Don't prepend a catalogue
   // entry to every edit. Preserve explicit material questions, risks and warnings.
   const editingBasic =
-    (spec || model) &&
+    (settingsOnly || ((spec || model) && !advisoryOnly(text) && !/建议|推荐/.test(text))) &&
     /PLA\s*Basic/i.test(text) &&
-    !advisoryOnly(text) &&
-    !/选料|选材|参考|补货|注意|风险|用途|建议|推荐|对比|兼容|适合|适配|备料|耐热|耐候|种类|常见|区别|材料|耗材|清单|介绍|颜色|库存|有哪些|选哪|为什么|哪些/.test(
+    !/选料|选材|参考|补货|注意|风险|用途|对比|兼容|适合|适配|备料|耐热|耐候|受热|高温|暴晒|车内|种类|常见|区别|材料|耗材|清单|介绍|颜色|库存|有哪些|选哪|为什么|哪些/.test(
       text,
     ) &&
+    !scope.outdoor &&
     !scope.excluded.size &&
     scope.families.length <= 1
   const refs = editingBasic ? [] : matchReferences(text, c, scope)
@@ -843,7 +871,14 @@ function local(text, c, base = {}, exclude = [], supports, scope = queryScope(te
           c.tools.map((t) => t.name + ' × ' + t.count + (t.verified ? '' : '（待核）')).join('、')
         : '暂无已登记工具') + '。拆支撑、修边时戴护目镜，先留余量再一点点修平。',
     )
-  if (/机型|打印机|成型|料槽|槽位|线径/.test(text) || (!spec && /尺寸|喷嘴/.test(text))) {
+  // A specified nozzle is a print setting. Reserve the full slot list for device questions.
+  if (
+    /机型|打印机|成型|料槽|槽位|料位|线径|喷嘴规格|有哪些喷嘴/.test(text) ||
+    (!spec &&
+      !settingsOnly &&
+      /尺寸|喷嘴/.test(text) &&
+      !/喷嘴(?:直径)?\s*(?:改为|改成|改到|设为|换成)?\s*\d/.test(text))
+  ) {
     parts.push(
       p.brand +
         ' ' +
@@ -905,6 +940,7 @@ function local(text, c, base = {}, exclude = [], supports, scope = queryScope(te
   }
   const estimateRequested = model && /多久|估时|用时|几分钟|多少时间|多长时间|耗时|试算/.test(text)
   if (
+    settingsOnly ||
     Object.keys(changes).length ||
     exclude.length ||
     /建议|参数|层高|填充|喷嘴|支撑|快速|省料|外壳|打个/.test(text) ||
@@ -988,7 +1024,7 @@ function modelSummary(spec, axes) {
   return '已' + (edits.join('、') || '调整模型') + '并另存为 STL 草稿，原稿保留，未加入队列。'
 }
 
-function providerDraft(raw, message) {
+function providerDraft(raw, message, settingsOnly) {
   const { reply, materialIds, kind, layerHeight, nozzle, infill, walls, supports, copies, ...params } =
     output.parse(raw)
   const settings = {}
@@ -1002,6 +1038,15 @@ function providerDraft(raw, message) {
     copies,
   }))
     if (v !== null) settings[k] = k === 'nozzle' ? Number(v) : v
+  if (settingsOnly && kind !== 'none') {
+    // Discard any text claiming that the unwanted operation succeeded too.
+    return {
+      reply: Object.keys(settings).length
+        ? '仅提供打印参数建议，未创建或修改模型。'
+        : '未收到可用的打印参数，未创建或修改模型。请补充材料和用途。',
+      settings,
+    }
+  }
   // Never let a historical turn or a model acting on its own create files.
   if (
     kind === 'none' ||
@@ -1304,11 +1349,14 @@ export default async function register(app, ctx) {
     if (!req.user) fail(401, '请先登录')
     const parsed = request.safeParse(req.body)
     if (!parsed.success) fail(400, '请检查问题（1–2000 字）及历史记录（最多 8 条，每条不超过 4000 字）。')
-    const { message, history, provider, modelId } = parsed.data
+    const { message, history, modelId } = parsed.data
+    const localRequested = localOnly(message)
+    const provider = localRequested ? 'local' : parsed.data.provider
     const user = req.user
     const channel = provider === 'local' ? null : await access(user)
     // Pin the transport chosen in the UI. Older clients without a pin retain server-side selection.
     if (
+      !localRequested &&
       parsed.data.codexMode !== undefined &&
       (provider !== 'codex' || parsed.data.codexMode !== channel.codexMode)
     )
@@ -1372,15 +1420,10 @@ export default async function register(app, ctx) {
       const roll = rollQuestion(spoken.text)
       if (roll?.clarify) return clarify(roll.clarify)
       if (roll) {
-        const answer = local(
-          spoken.text,
-          c,
-          parsed.data.settings,
-          spoken.exclude,
-          spoken.supports,
-          scope,
+        const answer = local(spoken.text, c, parsed.data.settings, spoken.exclude, spoken.supports, scope, {
           roll,
-        ).reply
+          settingsOnly: spoken.settingsOnly,
+        }).reply
         return output.complete({
           provider: 'local',
           localReason: '已从本站核对单卷余量，不更改打印参数。',
@@ -1390,7 +1433,9 @@ export default async function register(app, ctx) {
       const reset = /重新开始|重置参数|恢复默认|从头来/.test(message)
       if (provider === 'local' || queueOnly) {
         const base = reset ? {} : (parsed.data.settings ?? carry(history))
-        plan = local(spoken.text, c, base, spoken.exclude, spoken.supports, scope)
+        plan = local(spoken.text, c, base, spoken.exclude, spoken.supports, scope, {
+          settingsOnly: spoken.settingsOnly,
+        })
         if (queueOnly && !timing.test(message)) plan.reply = local('排队', c).reply + '\n\n' + plan.reply
       } else {
         consume('online:' + user.id, 30, 86400000)
@@ -1401,7 +1446,11 @@ export default async function register(app, ctx) {
           const prompt = JSON.stringify({
             context: c,
             reference: matchReferences(spoken.text, c, scope),
-            history: (history.some((h) => privateStats.test(h.content)) ? [] : history)
+            ...(spoken.settingsOnly && { settingsOnly: true }),
+            history: (history.some((h) => privateStats.test(h.content) || localOnly(h.content))
+              ? []
+              : history
+            )
               .slice(-6)
               .map((h) => ({ ...h, content: h.content.slice(0, 1000) })),
             message,
@@ -1414,12 +1463,15 @@ export default async function register(app, ctx) {
             http,
             useCli ? executor.codexExec : null,
             output.signal,
-            spoken.exclude.length || scope.excluded.size || /不对|改成|改为|说错了|口误/.test(message)
+            spoken.settingsOnly ||
+              spoken.exclude.length ||
+              scope.excluded.size ||
+              /不对|改成|改为|说错了|口误/.test(message)
               ? undefined
               : output.preview(c.printer.connected),
           )
           output.stage('validating')
-          plan = providerDraft(value, message)
+          plan = providerDraft(value, message, spoken.settingsOnly)
         } catch (error) {
           const reasons = new Map([
             ['NETWORK', '网络连接失败，请检查服务网络'],
@@ -1482,11 +1534,13 @@ export default async function register(app, ctx) {
       validateSettings(settings, c.materials, c.printer)
       const result = {
         provider: queueOnly ? 'local' : provider,
-        ...(queueOnly
-          ? { localReason: '设备状态与排期由本机直接读取，未调用外部模型。' }
-          : provider === 'codex'
-            ? { codexMode: channel.codexMode }
-            : {}),
+        ...(localRequested
+          ? { localReason: '本条使用本地规则，未调用在线助手。下一条仍按输入框的选择处理。' }
+          : queueOnly
+            ? { localReason: '设备状态与排期由本机直接读取，未调用外部模型。' }
+            : provider === 'codex'
+              ? { codexMode: channel.codexMode }
+              : {}),
         reply: plan.reply,
       }
       if (!c.printer.connected && result.provider !== 'local') {
