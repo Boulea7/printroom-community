@@ -693,22 +693,36 @@ function sharedPreview(text, requested, matches, swatches) {
   return common
 }
 
-// Only shorten a complete selection command. Leave extra clauses (usage,
-// scheduling, questions, exclusions, etc.) to the full response below.
-function onlyColorChange(text, color) {
+// A question about a colour must not change the next draft. Only shorten
+// a complete selection command, keeping extra clauses for the full response.
+function colorIntent(text, color) {
   const command = text
     .replace(deferPrint, '')
     .replace(/[\s,，。!！;；、.]/g, '')
     .replace(
-      /(?:保持|保留|沿用)(?:原(?:来|有)?的?)?(?:尺寸(?:和模型)?|模型(?:和尺寸)?|参数)|(?:模型|尺寸|参数)不变/g,
+      /(?:保持|保留|沿用)(?:原(?:来|有)?的?)?(?:尺寸(?:和模型)?|模型(?:和尺寸)?|参数)|(?:模型|尺寸|参数|其他|其余)(?:都)?不变/g,
       '',
     )
-  const action = command.match(
-    /^(?:请|帮我|给我)?(?:把)?(?:这版|这次|当前|这个)?(?:模型)?(?:的)?(?:颜色|配色|材料|耗材)?(?:改用|换用|选用|选择|选|用|改成|换成|改为|换为|调成|设为)(.+)$/,
+  if (
+    /^(?:请问|(?:我想)?问一下|能否|可否|能不能|可不可以|是否可以|如果|假如|有没有|还有没有)/.test(command) ||
+    /(?:可以|行不行|行吗|好吗|好不好|怎么样|如何|有没有货|有货|还有货|还有吗|有库存|能用|可用)(?:吗|呢|么)?[?？]*$/.test(
+      command,
+    )
   )
-  if (!action) return false
-  const shade = action[1].replace(/^(?:PLA)?Basic的?|的?(?:PLA)?Basic$/i, '')
-  return shade === color || shade === color + '色'
+    return 'question'
+  const direct = command.replace(/(?:吗|呢|么)?[?？]*$/, '')
+  const action = direct.match(
+    /^(?:请)?(?:帮我|给我)?(?:只|仅|就)?把?(?:这版|这次|当前|这个)?(?:模型)?的?(?:颜色|配色|材料|耗材)?(?:只|仅|就)?(?:改用|换用|选用|选择|选|用|改成|换成|改为|换为|调成|设为)(.+)$/,
+  )
+  const target = (action?.[1] ?? direct).replace(/(?:就好|就行|即可|吧|一下|呀|啊)$/, '')
+  const shade = target.replace(/^(?:PLA)?Basic的?|的?(?:PLA)?Basic$/i, '')
+  const exact = shade === color || shade === color + '色'
+  if (direct !== command) return exact ? 'question' : undefined
+  if (!action) return
+  if (exact) return 'change'
+  // Other material families and mixed instructions need their full guidance,
+  // but an explicit unavailable target still supersedes the former colour.
+  if (!advisoryOnly(command) && colorNames(target).length) return 'selection'
 }
 
 function local(
@@ -1002,8 +1016,10 @@ function local(
     }
   }
   const estimateRequested = model && /多久|估时|用时|几分钟|多少时间|多长时间|耗时|试算/.test(text)
-  const colorOnly =
+  const intent =
     model &&
+    !estimateRequested &&
+    !settingsOnly &&
     !spec &&
     !exclude.length &&
     requested.length === 1 &&
@@ -1011,9 +1027,15 @@ function local(
     !scope.both &&
     !scope.filament.compare &&
     !Object.keys(changes).length &&
-    onlyColorChange(text, requested[0])
+    colorIntent(text, requested[0])
+  if (intent === 'question') {
+    parts.push('本次只查询颜色，未修改草稿。')
+    return { reply: parts.join('\n\n').slice(0, 3600), settings: {} }
+  }
+  const colorOnly = intent === 'change'
+  const selecting = colorOnly || intent === 'selection'
   if (
-    colorOnly ||
+    selecting ||
     settingsOnly ||
     Object.keys(changes).length ||
     exclude.length ||
@@ -1052,7 +1074,7 @@ function local(
     Object.assign(settings, defaults, previous, changes)
     // The client overlays this turn on the original draft. Explicitly clear an
     // unresolved choice even if the immediately preceding turn had no selection.
-    if ((colorOnly || base.materialIds?.length) && !settings.materialIds?.length) settings.materialIds = []
+    if ((selecting || base.materialIds?.length) && !settings.materialIds?.length) settings.materialIds = []
     if (colorOnly && !isSoft && !isPalette) {
       let choice
       if (settings.materialIds?.length) {

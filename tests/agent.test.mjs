@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import Fastify from 'fastify'
 import { DatabaseSync } from 'node:sqlite'
 import register from '../server/agent.mjs'
-import { conversationInput } from '../src/chat/draft.mjs'
+import { conversationInput, submissionDraft } from '../src/chat/draft.mjs'
 
 async function setup(t, config = {}) {
   const app = Fastify()
@@ -1550,6 +1550,106 @@ test('color follow-ups with extra requests still answer queue and slicing questi
   assert.match(multi.reply, /粗估/)
   const queue = (await post('改成白色，当前排队多久？', { modelId: 'm1' })).json()
   assert.match(queue.reply, /45 分钟/)
+  assert.deepEqual(queue.settings.materialIds, ['w'])
   const palette = (await post('改成青色。', { modelId: 'm1' })).json()
   assert.match(palette.reply, /叠色预设/)
+})
+
+test('spoken color follow-ups clear an unavailable choice across a form handoff and the next turn', async (t) => {
+  const { post, ctx, rendered } = await setup(t)
+  const source = ctx.model({ id: 5 }, 'm1')
+  const { materials } = ctx.assets()
+  const prior = {
+    materialIds: ['w'],
+    layerHeight: 0.12,
+    nozzle: 0.4,
+    walls: 3,
+    copies: 2,
+    infill: 30,
+    scale: 90,
+    supports: false,
+  }
+  const context = { model: source, settings: prior }
+  const before = {
+    role: 'assistant',
+    provider: 'local',
+    content: '选白色',
+    sourceModel: source,
+    settings: prior,
+  }
+  const cleared = { ...prior, materialIds: [] }
+  for (const message of [
+    '只改成 PLA Basic 紫色',
+    '改成紫色吧，先别排队。',
+    '请帮我把颜色换成紫色就好。',
+    '仅换成紫色，模型不变。',
+    '就换成紫色吧。',
+    '请把颜色改成紫色，其他不变。',
+    '改成紫色呀。',
+  ]) {
+    const answer = (await post(message, { modelId: source.id, settings: prior })).json()
+    assert.match(answer.reply, /未自动替换/, message)
+    const original = { ...before, content: answer.reply, settings: answer.settings }
+    const input = conversationInput({
+      messages: [before, original],
+      context,
+      source,
+      channel: 'local',
+      materials,
+    })
+    assert.deepEqual(input.settings, cleared, message)
+    const entry = { ...original, settings: { ...original.settings } }
+    // A draft card cannot display a checkbox for an empty list.
+    delete entry.settings.materialIds
+    const form = submissionDraft({ context, entry, original, materials })
+    assert.deepEqual(form.settings.materialIds ?? [], [], message)
+    assert.equal(form.settings.scale, prior.scale)
+    assert.equal(form.settings.layerHeight, prior.layerHeight)
+    assert.match(answer.reply, /未加入队列/, message)
+  }
+  assert.deepEqual(rendered, [])
+})
+
+test('spoken color follow-ups distinguish asking from selecting', async (t) => {
+  const { post, ctx } = await setup(t)
+  const stock = ctx.assets()
+  stock.materials.push({ ...stock.materials[0], color: '蓝', id: 'blue' })
+  ctx.assets = () => stock
+  const opts = { modelId: 'm1', settings: { materialIds: ['w'], copies: 2 } }
+  for (const message of [
+    '改成蓝色可以吗？',
+    '能不能改成蓝色',
+    '只改成蓝色？',
+    '蓝色有货吗？',
+    '改成紫色怎么样？',
+    '有没有蓝色？',
+    '能不能换成蓝色呀',
+    '改成蓝色，可以吗？',
+    '换成蓝色行吗',
+    '我想问一下，白色还有吗？',
+    '换成 TPU 黑色可以吗？',
+  ]) {
+    const answer = (await post(message, opts)).json()
+    assert.match(answer.reply, /蓝|紫|白|黑/, message)
+    assert.equal(answer.settings, undefined, message)
+    assert.doesNotMatch(answer.reply, /草稿已选|草稿改为|暂未选料/, message)
+  }
+})
+
+test('spoken color follow-ups keep material advice for explicitly named families', async (t) => {
+  const { post, ctx } = await setup(t)
+  const stock = ctx.assets()
+  stock.materials.push({ ...stock.materials[0], color: '蓝', id: 'blue' })
+  ctx.assets = () => stock
+  const opts = { modelId: 'm1', settings: { materialIds: ['w'], copies: 2 } }
+  const time = (await post('请问蓝色打多久？', opts)).json()
+  assert.match(time.reply, /粗估/)
+  const missing = (await post('只换成 PETG 紫色，先别排队。', opts)).json()
+  assert.deepEqual(missing.settings?.materialIds, [])
+  assert.equal(missing.settings.copies, 2)
+  assert.match(missing.reply, /未自动替换/)
+  const chosen = (await post('只改成 PLA Basic 蓝色', opts)).json()
+  assert.deepEqual(chosen.settings.materialIds, ['blue'])
+  assert.equal(chosen.settings.copies, 2)
+  assert.doesNotMatch(chosen.reply, /层高|粗估/)
 })
