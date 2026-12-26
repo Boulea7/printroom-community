@@ -139,6 +139,8 @@ function pin(path, sha) {
 }
 // Product previews and source renders retained from the previous reviewed release.
 pin('public/h3c-studio.glb', 'dde9fb65615f8e30a43a908b47444a05a1f40b1e2dcfe32c9836762736009e47')
+pin('public/h3c-icon.webp', '4283dfec571b73ebd78e20a4e648fe9f58365e64319b3d8ea85d76b78880293a')
+pin('public/spool-icon.webp', '37d99ede6d9d3d0cc205ab5d141c476b3e9ff29ce82508753843ac691950dabc')
 pin('public/h3c-studio.webp', 'fd2af49b2549ab1e3b81616e621d26a532ebbf58713eff070265d1cb6de580e1')
 pin('public/mark.svg', '1ebc2b81ef62b569b2ee80653f968e08764737633a82f30017160f411adc087e')
 pin('public/refill-black.png', '5c3f1c987288aef789ccd61d1d90a2b64047a1b4d541352850f475cd25451874')

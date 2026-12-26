@@ -137,9 +137,9 @@ function starters(chat, attached) {
     description: prompt,
     avatar:
       !attached && i === 3 && chat.data.catalog?.active?.id === 'h3c' ? (
-        <img width={24} height={24} src="/h3c-studio.webp" alt="" />
+        <img width={24} height={24} src="/h3c-icon.webp" alt="" />
       ) : !attached && i === 1 ? (
-        <img width={25} height={25} src="/spool-white.png" alt="" />
+        <img width={24} height={24} src="/spool-icon.webp" alt="" />
       ) : (
         <Icon size={21} className={'pw-symbol pw-symbol-' + i} />
       ),

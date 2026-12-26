@@ -258,10 +258,13 @@ test('approved screenshots and printer previews cannot be swapped with another v
   checkFile('public/h3c-studio.webp', example)
   const printers = 'a1-mini a1 p3c p2s p1s p1p x1 x1e x1c h2d h2d-pro h2s h2c generic a2l x2d'.split(' ')
   for (const path of [
+    'public/h3c-icon.webp',
+    'public/spool-icon.webp',
     ...printers.map((name) => 'public/printers/' + name + '.webp'),
     ...['chat', 'login', 'workshop'].map((name) => 'docs/preview/' + name + '.webp'),
   ]) {
     const image = read(path)
+    if (path.endsWith('-icon.webp')) assert.ok(image.length < 4096, path)
     checkFile(path, image)
     assert.equal(image.subarray(0, 4).toString(), 'RIFF')
     assert.equal(image.subarray(8, 12).toString(), 'WEBP')
