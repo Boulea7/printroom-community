@@ -48,6 +48,7 @@ import {
   PopoverClose,
 } from '../upstream/coss/ui/popover'
 import { Tooltip, TooltipProvider, TooltipTrigger, TooltipContent } from '../upstream/coss/ui/tooltip'
+import { fields } from '../chat/version-diff.mjs'
 import { stockOf } from '../material-stock.mjs'
 import './ChatParts.css'
 
@@ -389,17 +390,6 @@ export function Attachment({
       )}
     </div>
   )
-}
-
-const fields = {
-  layerHeight: ['层高', ' mm'],
-  nozzle: ['喷嘴', ' mm'],
-  infill: ['填充', '%'],
-  walls: ['壁圈', ' 圈'],
-  copies: ['份数', ' 份'],
-  scale: ['缩放', '%'],
-  supports: ['支撑', ''],
-  notes: ['备注', ''],
 }
 
 // The 3D preview and hand-off keep the exact parameters selected on this draft.

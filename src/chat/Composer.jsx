@@ -26,7 +26,7 @@ import {
 } from 'lucide-react'
 import { ChatComposer, LiveText } from '../upstream/beautiful/Chat'
 import { Button } from '../upstream/coss/ui/button'
-import { pickLibrary, workshopTarget } from './picker.mjs'
+import { pickLibrary, workshopTab } from './picker.mjs'
 import { readMakerPaste } from '../workshop/search.mjs'
 import {
   AttachmentChip,
@@ -685,13 +685,13 @@ export default function Composer({ chat }) {
                     variant="ghost"
                     className="pc2-maker"
                     icon={Store}
-                    onClick={() => chat.navigate(workshopTarget('', makerLink))}
+                    {...workshopTab({ maker: makerLink })}
                   >
                     <span>
                       MakerWorld · {makerLink.region === 'cn' ? '中国站' : '国际站'} #{makerLink.modelId}
                     </span>
                     <span>
-                      在工坊查看 <ArrowUpRight size={14} />
+                      新标签页查看工坊 <ArrowUpRight size={14} aria-hidden />
                     </span>
                   </LobeButton>
                 )}

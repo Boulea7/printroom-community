@@ -7,6 +7,7 @@ import LocalFilePreview from '../ui/LocalFilePreview'
 import { lazy, Suspense, useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
 import { ArrowUpRight, Check, ChevronRight, Eye, Plus, Store, X } from 'lucide-react'
 import { Menu } from '@base-ui/react/menu'
+import LobeButton from '@lobehub/ui/es/Button/Button'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import TooltipGroup from '@lobehub/ui/es/Tooltip/TooltipGroup'
 import LobeFileTypeIcon from '@lobehub/ui/es/FileTypeIcon/FileTypeIcon'
@@ -31,7 +32,7 @@ import {
   attachmentTag,
   pickLibrary,
   splitWorkshopQuery,
-  workshopTarget,
+  workshopTab,
 } from './picker.mjs'
 import { formatFileSize } from '../model-size.mjs'
 import { Button } from '../upstream/coss/ui/button'
@@ -145,18 +146,13 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
     [workshop, makerOnly, terms, chat.models, query],
   )
   const label = workshop ? '搜索创意工坊' : '搜索我的模型'
-  const route = workshopTarget(terms, pasted, makerOnly)
+  const tab = workshopTab({ maker: pasted, query: terms, makerOnly })
   function dismiss() {
     request.current?.abort()
     close()
   }
-  function viewWorkshop(path) {
-    dismiss()
-    chat.navigate(path)
-  }
   async function select(item) {
     if (request.current || chat.busy) return
-    if (workshop && item.url) return viewWorkshop('workshop?id=' + encodeURIComponent(item.id))
     if (!workshop) {
       close()
       chooseModel(item)
@@ -220,7 +216,17 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
                 const external = workshop && item.url
                 const current = !workshop && item.id === chat.model?.id
                 return (
-                  <CommandItem key={item.id} value={item} disabled={!!reading} onClick={() => select(item)}>
+                  <CommandItem
+                    key={item.id}
+                    value={item}
+                    disabled={!!reading}
+                    render={
+                      external && !reading ? (
+                        <a {...workshopTab({ itemId: item.id })} tabIndex={-1} />
+                      ) : undefined
+                    }
+                    onClick={external ? undefined : () => select(item)}
+                  >
                     {external ? (
                       <Store aria-hidden size={18} />
                     ) : workshop ? (
@@ -245,8 +251,8 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
                       <Spinner />
                     ) : external ? (
                       <span>
-                        查看来源
-                        <ChevronRight size={14} aria-hidden />
+                        新标签页查看
+                        <ArrowUpRight size={14} aria-hidden />
                       </span>
                     ) : current ? (
                       <Check aria-label="当前附件" />
@@ -272,10 +278,20 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
               {workshop ? '我的模型' : '搜索创意工坊'}
             </Button>
             {workshop && (
-              <Button variant="ghost" size="sm" disabled={!!reading} onClick={() => viewWorkshop(route)}>
-                {pasted ? '核对链接' : route === 'workshop' ? '打开工坊' : '在工坊搜索'}
-                <ArrowUpRight />
-              </Button>
+              <LobeButton
+                className="pc2-workshop-link"
+                variant="ghost"
+                size="small"
+                disabled={!!reading}
+                {...tab}
+              >
+                {pasted
+                  ? '新标签页核对链接'
+                  : tab.href === '/#workshop'
+                    ? '新标签页打开工坊'
+                    : '新标签页搜索工坊'}
+                <ArrowUpRight size={14} aria-hidden />
+              </LobeButton>
             )}
           </CommandFooter>
         </Command>

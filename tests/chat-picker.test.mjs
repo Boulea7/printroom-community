@@ -9,6 +9,7 @@ import {
   pickLibrary,
   splitWorkshopQuery,
   workshopTarget,
+  workshopTab,
 } from '../src/chat/picker.mjs'
 import { readMakerPaste, workshopRoute } from '../src/workshop/search.mjs'
 
@@ -95,4 +96,31 @@ test('composer keeps same-name attachments identifiable when size, name and shor
   assert.equal(attachmentTag(files[2], files), '#def12345')
   assert.equal(attachmentTag(precise, models), '')
   assert.equal(attachmentTag({ name: old.name }, files), '')
+})
+
+test('workshop tabs retain the original chat and omit page parameters, file names and share captions', () => {
+  function follow(input) {
+    const { href, target, rel } = workshopTab(input)
+    assert.equal(target, '_blank')
+    assert.equal(rel, 'noopener noreferrer')
+    const dest = new URL(href, 'https://print.example/?original=private#chat')
+    assert.equal(dest.origin + dest.pathname + dest.search, 'https://print.example/')
+    assert.ok(dest.hash.startsWith('#workshop'))
+    return dest.hash
+  }
+  for (const url of [
+    'https://makerworld.com.cn/zh/models/1234567',
+    'https://makerworld.com/en/models/1234567',
+  ]) {
+    const query = '试打 8 厘米 机密.stl ' + url + '-private?profileId=321&utm_source=private 备注'
+    const maker = readMakerPaste(query)
+    assert.ok(maker)
+    const hash = follow({ maker, query })
+    assert.equal(hash, '#workshop?source=makerworld&q=' + encodeURIComponent(url + '#profileId-321'))
+    assert.equal(workshopRoute(hash).query, url + '#profileId-321')
+  }
+  assert.equal(follow(), '#workshop')
+  assert.equal(follow({ itemId: 'mw-cn-3210394', query: '私有草稿' }), '#workshop?id=mw-cn-3210394')
+  assert.equal(follow({ query: '机密.stl' }), '#workshop')
+  assert.equal(workshopRoute(follow({ query: '花瓶', makerOnly: true })).query, '花瓶')
 })

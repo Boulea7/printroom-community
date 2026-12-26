@@ -131,6 +131,42 @@
   outline: 2px solid var(--lobe-focus-ring-color);
   outline-offset: -3px;
 }
+.pt-version-changes {
+  margin-bottom: 20px;
+  container: changes / inline-size;
+}
+.pt-version-changes > :first-child {
+  margin-bottom: 8px;
+}
+.pt-version-changes table {
+  table-layout: fixed;
+  min-width: 0;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+.pt-version-changes table :is(th, td) {
+  font-size: 13px;
+  padding: 8px 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.pt-version-changes table :is(th, td):first-child {
+  width: 22%;
+  color: var(--muted);
+}
+.pt-version-changes table bdi {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@container changes (max-width: 370px) {
+  .pt-version-changes table :is(th, td) {
+    font-size: 12px;
+    padding: 7px 5px;
+  }
+  .pt-version-changes table :is(th, td):first-child {
+    width: 24%;
+  }
+}
 .pt-version-turn + .pt-version-turn {
   margin-top: 20px;
 }

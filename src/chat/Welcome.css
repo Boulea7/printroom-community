@@ -206,7 +206,7 @@
   padding-block-start: 4px;
   min-width: 0;
 }
-.pw-panel > button {
+.pw-panel > :is(button, a) {
   margin-top: 8px;
   color: var(--muted);
 }

@@ -1,6 +1,6 @@
 # 前端组件与来源
 
-本文对应 Printroom 0.7.5 的源码。先查页面的导入和 JSX，再看[锁文件](../package-lock.json)、本地副本和许可。快照记录了拿到的文件，构建清单记录了打包的模块，实际交互还要在对应页面和状态下验证。[设计说明](design.md)列出各入口的操作与限制。
+本文对应 Printroom 0.7.6 的源码。先查页面的导入和 JSX，再看[锁文件](../package-lock.json)、本地副本和许可。快照记录了拿到的文件，构建清单记录了打包的模块，实际交互还要在对应页面和状态下验证。[设计说明](design.md)列出各入口的操作与限制。
 
 ## Lobe UI 页面适配
 
@@ -9,10 +9,10 @@
 | 入口 | 直接导入 | 用户能看到的行为 |
 | --- | --- | --- |
 | [导航](../src/RoomShell.jsx)与[工作台](../src/Home.jsx) | SideNav、Avatar、Hotkey、Grid、Button、EntityCard、GuideCard、FollowUp | 切页和搜索，查看设备状态与库存，从上传、对话和工坊中选择入口 |
-| [欢迎页](../src/chat/Welcome.jsx)与[侧栏](../src/chat/Sidebar.jsx) | Tabs、List、Flexbox、Text、LayoutSidebar、LayoutSidebarInner、ListRow | 切换最近对话、推荐问题与工坊精选，打开最近话题、浏览会话分组 |
+| [欢迎页](../src/chat/Welcome.jsx)与[侧栏](../src/chat/Sidebar.jsx) | Tabs、List、ConfigContext、Flexbox、Text、LayoutSidebar、LayoutSidebarInner、ListRow | 切换最近对话、推荐问题与工坊精选，打开最近话题、浏览会话分组 |
 | [历史](../src/chat/History.jsx)、[同步](../src/chat/ConversationSync.jsx)与[工具栏](../src/chat/Toolbar.jsx) | SearchBar、EntityCard、ListRow、ChatHeader、ChatHeaderTitle、Segmented | 搜索与筛选话题、查看卡片摘要、取回账号副本、选择分享范围 |
 | [输入](../src/chat/Composer.jsx)与[附件](../src/chat/Uploads.jsx) | ChatInputAreaInner、ChatInputActionBar、Button、Upload、SearchBar、ActionIcon | 选择助手、添加或查找模型、发送与停止 |
-| [消息](../src/chat/Thread.jsx)和[头像](../src/chat/AssistantAvatar.jsx) | ChatItem、TextArea、FollowUp、LoadingDots | 原位编辑、继续追问、显示处理中的助手。猫、机器人和星形分别对应本地规则、Codex 和 Claude |
+| [消息](../src/chat/Thread.jsx)和[头像](../src/chat/AssistantAvatar.jsx) | ChatItem、TextArea、FollowUp、LoadingDots、ComparisonTable | 原位编辑、继续追问、显示处理中的助手。预览另一版时，[逐项比对](../src/chat/version-diff.mjs)这次提问涉及的模型与参数。猫、机器人和星形分别对应本地规则、Codex 和 Claude |
 | [模型库](../src/ui/ModelLibrary.jsx)与[模型对照](../src/Chat.jsx) | Grid、Tag、FileTypeIcon、ScrollArea、移动端 ChatHeader、ComparisonTable | 预览文件，对照当前模型与本次结果的编号、尺寸和三角面数 |
 | [工坊](../src/Workshop.jsx)、[指南](../src/Guide.jsx)、[耗材](../src/Materials.jsx) | EntityCard、Block、Grid、SearchBar、Tabs、Steps、GuideCard、Segmented、Empty | 找作品、核对来源与下载步骤、按用途选材、切换库存筛选和显示空结果 |
 | [提交](../src/Submit.jsx)、[队列](../src/Queue.jsx)、[统计](../src/Metrics.jsx)、[设置](../src/Settings.jsx) | Descriptions、Badge、Statistic、Alert、Empty | 复核参数、查看任务状态与费用、检查通知设置 |

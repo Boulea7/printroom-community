@@ -730,6 +730,18 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   max-width: 71%;
   font-variant-numeric: tabular-nums;
 }
+.pc2-picker a[data-slot='command-item'],
+.pc2-picker .pc2-workshop-link,
+.pc2 .pc2-maker {
+  text-decoration: none;
+  color: inherit;
+}
+.pc2-picker .pc2-workshop-link {
+  min-height: 36px;
+  padding-inline: 6px;
+  gap: 4px;
+  font-size: 13px;
+}
 .pc2 .pc2-maker {
   display: flex;
   width: 100%;

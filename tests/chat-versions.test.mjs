@@ -2,7 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createConversationSync } from '../src/chat/sync.mjs'
 import { createChatHistory } from '../src/chat-history.mjs'
-import { branchFrom, switchVersion, versionOptions, versionState } from '../src/chat/versions.mjs'
+import {
+  branchFrom,
+  switchVersion,
+  versionOptions,
+  versionState,
+  resolveVersionModels,
+} from '../src/chat/versions.mjs'
 
 const pair = (q, a, at = 0) => [
   { role: 'user', key: at, content: q, provider: 'local' },
@@ -122,4 +128,42 @@ test('preview is read-only during sync and applying preserves privacy and the mo
   assert.equal(writes[1].modelId, 'old')
   assert.equal(writes[1].versionOrder, 0)
   assert.doesNotMatch(JSON.stringify(writes), /local-only/)
+})
+
+test('late model data and removal resolve identically for preview and switch, without changing path identity', () => {
+  const a = { id: 'source', name: 'in.stl' }
+  const b = { id: 'result', name: 'out.stl', dimensions: [20, 30, 10] }
+  const saved = Object.freeze([
+    Object.freeze({ role: 'user', modelId: a.id, missingModel: true }),
+    Object.freeze({
+      role: 'assistant',
+      modelId: b.id,
+      missingModel: true,
+      sourceModelId: a.id,
+      missingSourceModel: true,
+    }),
+  ])
+  const all = new Map([
+    [a.id, a],
+    [b.id, b],
+  ])
+  const loaded = resolveVersionModels(saved, all)
+  assert.equal(loaded[0].model, a)
+  assert.equal(loaded[1].model, b)
+  assert.equal(loaded[1].sourceModel, a)
+  assert.equal(loaded[1].missingModel, false)
+  assert.equal(loaded[1].missingSourceModel, false)
+  assert.equal(saved[1].missingModel, true)
+  const removed = resolveVersionModels(loaded, new Map([[a.id, a]]))
+  assert.equal(removed[1].model, undefined)
+  assert.equal(removed[1].modelId, b.id)
+  assert.equal(removed[1].missingModel, true)
+  assert.equal(removed[1].sourceModel, a)
+  assert.equal(removed[1].missingSourceModel, false)
+  assert.deepEqual(resolveVersionModels(removed, all), loaded)
+  const noSource = resolveVersionModels(loaded, new Map([[b.id, b]]))
+  assert.equal(noSource[0].missingModel, true)
+  assert.equal(noSource[1].missingSourceModel, true)
+  assert.equal(noSource[1].sourceModel, undefined)
+  assert.equal(noSource[1].model, b)
 })

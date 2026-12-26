@@ -41,7 +41,7 @@ const allow = new Set(
     'src/chat-history.mjs src/ui/ChatParts.jsx src/ui/ChatParts.css src/ui/SegmentedControl.jsx src/ui/SegmentedControl.css ' +
     'server/studio-receipt.mjs src/StudioReceipt.jsx src/StudioReceipt.css ' +
     'src/ui/LobeRoot.jsx src/ui/LobeRoot.css src/ui/LobeMessageFallback.jsx src/ui/PrintMark.jsx src/ui/PrintMark.css ' +
-    'src/workshop/import.mjs src/workshop/makerworld.mjs src/workshop/LocalPreview.jsx src/chat/versions.mjs ' +
+    'src/workshop/import.mjs src/workshop/makerworld.mjs src/workshop/LocalPreview.jsx src/chat/versions.mjs src/chat/version-diff.mjs ' +
     'src/ui/ModelLibrary.jsx src/ui/ModelLibrary.css src/model-size.mjs ' +
     'src/ui/LICENSE.beautiful-ui src/ui/LICENSE.affect src/ui/LICENSE.arc ' +
     'src/guides/SearchField.jsx src/guides/SearchField.css src/guides/FilterTable.jsx src/guides/FilterMenu.tsx src/guides/RecommendationCard.tsx src/guides/SelectionActions.jsx ' +
@@ -66,6 +66,7 @@ for (const suite of [
   'agent-client',
   'chat-history',
   'chat-versions',
+  'version-diff',
   'workshop-import',
   'workshop-links',
   'chat-draft',
@@ -170,7 +171,7 @@ pin('docs/preview/workshop.webp', 'de41323e0d04767df14150198f1fb53840bd21ecd3a43
 pin('src/chat/Thread.Horizon.LICENSE', '07fe65d8e50b8c706b382dde3f1e9a83b28e8017388ada0d7ef43e8b3f0738ae')
 pin('src/ui/LICENSE.flowbite-icons', 'b3282d91fbf0ac51c848c7f18fc82b67a1ffbcfaada35af81cfa0fd8966101d3')
 pin('src/upstream/lobe/LICENSE', 'e30877f436714ad1d95afeecd22ab7c0f08d963ec20eacf1540995854f63beb5')
-pin('src/upstream/lobe/README.md', '0c16207369dfa8dd7d13f43a0c3d85223c83755bc4388dc86e2e1a00c013910e')
+pin('src/upstream/lobe/README.md', '5be3594da3a94d969d1dd6f68abfde0d8da649fcdf2c312db654292a29d387af')
 // Original, geometry-only printer previews validated with the matching Three.js reader.
 pin('public/printers/a1-mini.glb', '1eee248a00141460e508cc768dc389e6abefb98e075684ec4f7fe299a1cb9221')
 pin('public/printers/a1.glb', 'f3b2539c23675c182434d0aeb7d9b9e461a2a82c07c9b01db5c5fed61ddc5d72')

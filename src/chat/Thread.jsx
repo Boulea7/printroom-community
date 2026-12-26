@@ -101,8 +101,11 @@ import {
 import { FileTypeIcon } from './AttachmentPromptBar'
 import { formatTime } from '../preview-settings.mjs'
 import { modelEstimate, splitChatMessagePreview, workshopLink } from './reply.mjs'
-import { LiveText } from '../upstream/beautiful/Chat'
+import { LiveText, EntityChip } from '../upstream/beautiful/Chat'
 import { Textarea } from '../upstream/coss/ui/textarea'
+import ComparisonTable from '@lobehub/ui/es/ComparisonTable/ComparisonTable'
+import { ValuePill } from '../upstream/beautiful/raw/components/atoms/ValuePill'
+import { versionDiff } from './version-diff.mjs'
 import './Thread.css'
 
 const ChatContext = createContext(null)
@@ -376,7 +379,7 @@ const defaultComponents = memoizeMarkdownComponents({
     /^https?:\/\//i.test(href || '') || workshopLink(href) ? (
       <a
         className={cn('aui-md-a underline underline-offset-2', className)}
-        href={href}
+        href={workshopLink(href) ? '/' + href : href}
         target="_blank"
         rel="noopener noreferrer"
       >
@@ -691,14 +694,60 @@ function ReplySources({ entry }) {
   )
 }
 
+// Beautiful UI DiffTable (MIT) with the same Lobe UI ComparisonTable as the attachment popover.
+// Compare the fork point only. Later turns need not correspond to each other.
+function VersionChanges({ current, other, materials, index, selected }) {
+  const rows = versionDiff(current, other, 0, materials)
+  if (!rows.length)
+    return <p className="mb-4 text-sm text-muted-foreground">本轮没有可列出的模型或打印参数差异。</p>
+  return (
+    <div
+      className="pt-version-changes"
+      role="region"
+      aria-label={`当前版本 ${index} 与预览版本 ${selected} 的参数变化`}
+    >
+      <div className="flex items-center gap-1.5">
+        <span className="text-sm font-medium">本轮变化</span>
+        <ValuePill tone="neutral">{rows.length} 项</ValuePill>
+      </div>
+      <ComparisonTable
+        featureLabel="项目"
+        options={[`当前 · ${index}`, `预览 · ${selected}`]}
+        highlight={1}
+        badgeRender={() => null}
+        rows={rows.map(({ key, label, before, after }) => ({
+          key,
+          feature: label,
+          values: [before, after].map((value, i) =>
+            Array.isArray(value) ? (
+              <span key={i} className="flex flex-wrap justify-center gap-1">
+                {value.map(({ text, hex }, k) =>
+                  hex ? (
+                    <EntityChip key={k} monogram="" className="bcp-pill" color={hex} name={text} />
+                  ) : (
+                    <bdi key={k}>{text}</bdi>
+                  ),
+                )}
+              </span>
+            ) : (
+              <bdi key={i}>{value}</bdi>
+            ),
+          ),
+        }))}
+      />
+    </div>
+  )
+}
+
 // Project the external store's branch state through the same Previous / Number / Next
 // controls used in assistant-ui BranchPicker. Indices here are 1-based.
 function VersionPreview({ version, disabled }) {
-  const { index, count, paths, at } = version
+  const { index, count, paths } = version
   const chat = useContext(ChatContext)
   const [selection, setSelection] = useState(null)
   const selected = selection ?? index
   const path = paths[selected - 1]
+  const { current, preview = [] } = selection === null ? {} : (version.inspect(path) ?? {})
   const list = useRef(null)
   useEffect(() => {
     if (selection !== null)
@@ -725,7 +774,9 @@ function VersionPreview({ version, disabled }) {
       >
         <DialogHeader className="p-5 pb-2">
           <DialogTitle className="text-base">版本预览</DialogTitle>
-          <DialogDescription>从这次提问开始预览，切换后仍可返回。</DialogDescription>
+          <DialogDescription>
+            选另一版对照本轮参数，配色名称取自当前库存。预览不会切换对话。
+          </DialogDescription>
         </DialogHeader>
         <Tabs value={selected} onValueChange={setSelection} className="min-h-0 gap-0">
           <div className="shrink-0 overflow-x-auto px-5 py-2" ref={list}>
@@ -740,26 +791,36 @@ function VersionPreview({ version, disabled }) {
           </div>
           {paths.map((item, i) => (
             <TabsPanel key={i} value={i + 1} className="pt-version-panel">
+              {item && selected === i + 1 && (
+                <VersionChanges
+                  current={current}
+                  other={preview}
+                  materials={chat.data.materials}
+                  index={index}
+                  selected={selected}
+                />
+              )}
               {/* Plain text only. No live reply actions, model viewers or external Markdown resources. */}
-              {(item?.messages ?? chat.messages).slice(at).map((turn, n) => (
-                <div key={n} className="pt-version-turn" data-role={turn.role}>
-                  {turn.role === 'assistant' && (
-                    <div className="mb-1 text-xs text-muted-foreground">
-                      {messageTitle(turn, chat.sources)}
+              {selected === i + 1 &&
+                preview.map((turn, n) => (
+                  <div key={n} className="pt-version-turn" data-role={turn.role}>
+                    {turn.role === 'assistant' && (
+                      <div className="mb-1 text-xs text-muted-foreground">
+                        {messageTitle(turn, chat.sources)}
+                      </div>
+                    )}
+                    {(turn.model || turn.modelId) && (
+                      <div className="flex items-center gap-1 text-xs">
+                        <Paperclip size={13} className="shrink-0" aria-hidden />
+                        <bdi>{turn.model?.name || '原模型不可用'}</bdi>
+                      </div>
+                    )}
+                    <div dir="auto" className="whitespace-pre-wrap">
+                      {turn.content}
                     </div>
-                  )}
-                  {(turn.model || turn.modelId) && (
-                    <div className="flex items-center gap-1 text-xs">
-                      <Paperclip size={13} className="shrink-0" aria-hidden />
-                      <bdi>{turn.model?.name || '原模型不可用'}</bdi>
-                    </div>
-                  )}
-                  <div dir="auto" className="whitespace-pre-wrap">
-                    {turn.content}
+                    {turn.warning && <div className="text-sm">{turn.warning}</div>}
                   </div>
-                  {turn.warning && <div className="text-sm">{turn.warning}</div>}
-                </div>
-              ))}
+                ))}
             </TabsPanel>
           ))}
         </Tabs>

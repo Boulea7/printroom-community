@@ -1,6 +1,7 @@
-import { useMemo, useState } from 'react'
+import { useContext, useMemo, useState } from 'react'
 import { Flexbox } from '@lobehub/ui/es/Flex/index'
 import Button from '@lobehub/ui/es/Button/Button'
+import { ConfigContext } from '@lobehub/ui/es/ConfigProvider/index'
 import List from '@lobehub/ui/es/List/List'
 import Text from '@lobehub/ui/es/Text/Text'
 import Tabs from '@lobehub/ui/es/Tabs/Tabs'
@@ -8,6 +9,7 @@ import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import { ArrowUpRight, ChevronLeft, ChevronRight, CornerDownLeft, LayoutGrid } from 'lucide-react'
 import { stockOf } from '../material-stock.mjs'
 import { localModels } from '../workshop/catalog.mjs'
+import { workshopTab } from './picker.mjs'
 import AssistantAvatar from './AssistantAvatar'
 import './Welcome.css'
 
@@ -148,7 +150,18 @@ function starters(chat, attached) {
   }))
 }
 
+// ListRow forwards href to the Lobe anchor. Limit this renderer to the
+// workshop list so prompts and recent topics keep their button semantics.
+function CatalogLink({ children, ...props }) {
+  return (
+    <a {...props} target="_blank" rel="noopener noreferrer">
+      {children}
+      <span className="sr-only">（在新标签页打开工坊）</span>
+    </a>
+  )
+}
 export function Welcome({ chat, children }) {
+  const config = useContext(ConfigContext)
   const { temporary, file, model, rows, choose, navigate, data, store } = chat
   const attached = Boolean(file || model)
   const recents = !attached && !temporary && rows.length > 0
@@ -209,20 +222,22 @@ export function Welcome({ chat, children }) {
       label: '工坊精选',
       children: (
         <>
-          {list(
-            localModels.slice(0, 4).map((item) => ({
-              key: item.id,
-              label: item.title,
-              avatar: (
-                <img className="pw-sample" width={52} height={44} loading="lazy" src={item.image} alt="" />
-              ),
-              description: item.dimensions.join(' × ') + ' mm · ' + item.material,
-              extra: <ArrowUpRight size={15} aria-hidden />,
-              onClick: () => navigate('workshop?id=' + encodeURIComponent(item.id)),
-            })),
-          )}
-          <Button variant="ghost" icon={<LayoutGrid size={15} />} onClick={() => navigate('workshop')}>
-            进入创意工坊
+          <ConfigContext value={{ ...config, aAs: CatalogLink }}>
+            {list(
+              localModels.slice(0, 4).map((item) => ({
+                key: item.id,
+                label: item.title,
+                avatar: (
+                  <img className="pw-sample" width={52} height={44} loading="lazy" src={item.image} alt="" />
+                ),
+                description: item.dimensions.join(' × ') + ' mm · ' + item.material,
+                extra: <ArrowUpRight size={15} aria-hidden />,
+                href: workshopTab({ itemId: item.id }).href,
+              })),
+            )}
+          </ConfigContext>
+          <Button variant="ghost" icon={<LayoutGrid size={15} />} {...workshopTab()}>
+            新标签页打开工坊
           </Button>
         </>
       ),

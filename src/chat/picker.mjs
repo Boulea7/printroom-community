@@ -71,6 +71,21 @@ export function workshopTarget(query, parsed, makerOnly = false) {
   return base + (makerOnly ? '&q=' : '?q=') + encodeURIComponent(word.toWellFormed())
 }
 
+// A path before the fragment drops the current page's search params and lets
+// Base UI keep the search open when an anchor is activated (including Enter).
+export function workshopTab({ maker, itemId, query = '', makerOnly = false } = {}) {
+  let route
+  if (maker) {
+    const base = maker.region === 'cn' ? 'https://makerworld.com.cn/zh' : 'https://makerworld.com/en'
+    const profile = maker.profileId ? '#profileId-' + maker.profileId : ''
+    // Only the region and numeric IDs from readMakerPaste survive. Discard
+    // slugs too, as a share caption can run directly into a pasted URL.
+    route = workshopTarget('', { url: base + '/models/' + maker.modelId + profile })
+  } else if (itemId) route = 'workshop?id=' + encodeURIComponent(itemId)
+  else route = workshopTarget(query, null, makerOnly)
+  return { href: '/#' + route, target: '_blank', rel: 'noopener noreferrer' }
+}
+
 export function splitWorkshopQuery(query) {
   const terms = query.trim().replace(/\s+/g, ' ')
   const clean = terms.replace(/(?:^|\s)(?:maker ?worl?d|mw)(?=\s|$|\p{Script=Han})/giu, '')

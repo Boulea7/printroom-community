@@ -818,7 +818,21 @@ test('inline edit persists siblings, original continuation, submission privacy a
   assert.equal(f.apiLog.at(-1).body.history.length, 0)
   const ui = await reload(f)
   assert.equal(ui.context.private, true)
-  assert.equal(ui.versionAt(0).index, 2)
+  const version = ui.versionAt(0)
+  assert.equal(version.index, 2)
+  const { current, preview } = version.inspect(version.paths[0])
+  assert.equal(current[0].model.id, A.id)
+  assert.equal(preview[0].model.id, A.id)
+  assert.deepEqual(
+    Array.from(preview, (turn) => turn.content),
+    ['initial', 'ok', 'tail', 'ok'],
+  )
+  assert.deepEqual(
+    Array.from(version.inspect(null).preview, (turn) => turn.content),
+    ['new', 'ok'],
+  )
+  assert.equal(version.inspect({ messages: [] }), null)
+  assert.deepEqual(contents(f), ['new', 'ok'])
   ui.versionAt(0).prev()
   assert.deepEqual(contents(f), ['initial', 'ok', 'tail', 'ok'])
   assert.equal(f.render().versionAt(0).index, 1)

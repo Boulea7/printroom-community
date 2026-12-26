@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · **English** · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.7.5** · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
+**v0.7.6** · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Illustration of the H3C with AMS 3H" width="32%">
 
@@ -63,7 +63,7 @@ When you open MakerWorld from a listed or saved entry, the workshop can remember
 
 1. Choose 与助手设计 on the dashboard to start fresh, or 对话 in the sidebar to resume your previous thread. Type `/` for prompts or `@` to find your models. Choose 找模型 to search the workshop or **+** to attach files. After a batch upload, pick one model to continue.
 2. Try “不要红色，换成白色 PLA，层高零点二，不对，改成零点一六，做两份” (skip red, use white PLA, layer height 0.2, correction, 0.16, two copies). With [local rules](docs/spoken.md), check for a 0.16 mm layer height and two copies. Browsers that support [Chinese dictation](docs/agent.md#输入和隐私) may send audio to a speech service. Review the transcription before sending.
-3. If you navigate away with an unsent question or pending attachment, choose 继续对话 to keep editing. Select the version number to preview a branch after editing or regenerating. On wide screens, choose 在右侧对照 to draft in a second conversation. 切换并发送 swaps the two panes and sends that follow-up. Only one answer runs at a time. Use 在右侧预览 to compare model versions. Changing the preview leaves your attachment unchanged. Check IDs and dimensions before continuing. Choose 改用本次结果 to switch to the latest result if needed. In chat, **⌘/Ctrl + K** searches conversations.
+3. If you navigate away with an unsent question or pending attachment, choose 继续对话 to keep editing. After editing a question or regenerating a reply, select the version number to compare the models and print settings for that turn before switching. Opening the workshop from the composer keeps your draft and attachment in the original tab. On wide screens, choose 在右侧对照 to draft in a second conversation. 切换并发送 swaps the two panes and sends that follow-up. Only one answer runs at a time. Use 在右侧预览 to compare model versions. Changing the preview leaves your attachment unchanged. Check IDs and dimensions before continuing. Choose 改用本次结果 to switch to the latest result if needed. In chat, **⌘/Ctrl + K** searches conversations.
 4. Choose 确认打印参数 and review the printer, size, copies, materials, supports and visibility. Enable 私密打印 for a private job. Creating or previewing a draft never submits it.
 
 With browser speech recognition and an installed Chinese voice, choose 语音问答 to dictate one question. Check the transcript before sending. Only the next answer is read aloud. Dictation may use the browser’s online service and stays hidden in temporary and private job conversations.

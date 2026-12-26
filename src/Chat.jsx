@@ -46,7 +46,13 @@ import { useStickToBottom } from 'use-stick-to-bottom'
 import { useRailCollapsed } from './navigation.mjs'
 import { createChatHistory } from './chat-history.mjs'
 import { Welcome } from './chat/Welcome'
-import { branchFrom, versionOptions, switchVersion, versionState } from './chat/versions.mjs'
+import {
+  branchFrom,
+  versionOptions,
+  switchVersion,
+  versionState,
+  resolveVersionModels,
+} from './chat/versions.mjs'
 import Sidebar from './chat/Sidebar'
 import History, { SyncStatus } from './chat/History'
 import Composer from './chat/Composer'
@@ -387,6 +393,7 @@ function useMessageList(chat) {
     selectedId,
     staged,
     chat.versions,
+    chat.models,
     chat.sources,
     chat.progressLabel,
     chat.dockId,
@@ -1107,19 +1114,7 @@ function Conversation(props) {
       // An open draft and its attachment are independent of the conversation viewport.
       const state = switchVersion(versions, messages, model?.id ?? unresolved, path)
       const byId = new Map(models.map((m) => [m.id, m]))
-      const next = path.messages.map((turn) => {
-        const item = byId.get(turn.model?.id ?? turn.modelId)
-        const source = byId.get(turn.sourceModel?.id ?? turn.sourceModelId)
-        return {
-          ...turn,
-          model: item,
-          sourceModel: source,
-          modelId: turn.model?.id ?? turn.modelId,
-          sourceModelId: turn.sourceModel?.id ?? turn.sourceModelId,
-          missingModel: !item && !!(turn.model || turn.modelId),
-          missingSourceModel: !source && !!(turn.sourceModel || turn.sourceModelId),
-        }
-      })
+      const next = resolveVersionModels(path.messages, byId)
       const keepDraft =
         text.trim() ||
         hasFiles ||
@@ -1149,6 +1144,13 @@ function Conversation(props) {
       count: options.count,
       at: options.at,
       paths: options.paths,
+      inspect(path) {
+        if (!options.paths.includes(path)) return null
+        const byId = new Map(models.map((m) => [m.id, m]))
+        const current = resolveVersionModels(messages.slice(options.at), byId)
+        const preview = path ? resolveVersionModels(path.messages.slice(options.at), byId) : current
+        return { current, preview }
+      },
       apply(path) {
         if (!busy && path && options.paths.includes(path)) change(path)()
       },

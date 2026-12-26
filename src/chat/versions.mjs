@@ -82,3 +82,21 @@ export function switchVersion(state, messages, modelId, path) {
     alternatives: [...state.alternatives.filter((p) => p !== path), currentPath(state, messages, modelId)],
   }
 }
+
+// Resolve both sides against one library snapshot, keeping the original path
+// object for switchVersion and its identity check.
+export function resolveVersionModels(messages, byId) {
+  return messages.map((turn) => {
+    const item = byId.get(turn.model?.id ?? turn.modelId)
+    const source = byId.get(turn.sourceModel?.id ?? turn.sourceModelId)
+    return {
+      ...turn,
+      model: item,
+      sourceModel: source,
+      modelId: turn.model?.id ?? turn.modelId,
+      sourceModelId: turn.sourceModel?.id ?? turn.sourceModelId,
+      missingModel: !item && !!(turn.model || turn.modelId),
+      missingSourceModel: !source && !!(turn.sourceModel || turn.sourceModelId),
+    }
+  })
+}

@@ -98,6 +98,8 @@ test('only named source files may cross the release boundary', () => {
     'src/chat/Welcome.jsx',
     'src/chat/Welcome.css',
     'src/chat/versions.mjs',
+    'src/chat/version-diff.mjs',
+    'tests/version-diff.test.mjs',
     'src/ui/LobeRoot.jsx',
     'src/ui/LobeRoot.css',
     'src/ui/LobeMessageFallback.jsx',
