@@ -30,9 +30,11 @@ import {
   createContext,
   forwardRef,
   memo,
+  useCallback,
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -51,6 +53,7 @@ import {
   CopyIcon,
   TextQuote,
   WrapText,
+  Maximize2,
   FileBox,
   Download,
   Paperclip,
@@ -90,6 +93,7 @@ import {
   DialogTitle,
   DialogHeader,
   DialogDescription,
+  DialogFooter,
 } from '../upstream/coss/ui/dialog'
 import { cn } from '../upstream/coss/lib/utils'
 import {
@@ -105,6 +109,7 @@ import { LiveText, EntityChip } from '../upstream/beautiful/Chat'
 import { Textarea } from '../upstream/coss/ui/textarea'
 import ComparisonTable from '@lobehub/ui/es/ComparisonTable/ComparisonTable'
 import { ValuePill } from '../upstream/beautiful/raw/components/atoms/ValuePill'
+import { editorActions, openQuestionEditor, watchExpandedEditor } from './question-editor.mjs'
 import { versionDiff } from './version-diff.mjs'
 import './Thread.css'
 
@@ -997,6 +1002,34 @@ function MessageActions({ entry, index, onEdit }) {
   )
 }
 
+// Keep the optional fullscreen panel outside the initial thread download.
+// A network failure must leave the inline text, attachment and actions intact.
+function useQuestionModal() {
+  const [Modal, setModal] = useState(null)
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    let live = true
+    import('@lobehub/ui/es/Modal/Modal').then(
+      ({ default: component }) => {
+        if (live) setModal(() => component)
+      },
+      () => {
+        if (live) setModal(false)
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [retry])
+  return [
+    Modal,
+    () => {
+      setModal(null)
+      setRetry((n) => n + 1)
+    },
+  ]
+}
+
 // Adapted from Lobe UI src/chat/MessageInput/MessageInput.tsx (MIT).
 // Use its TextArea branch on both surfaces; print prompts don't need the code editor.
 function QuestionEditor({ entry, index, cancel, finish }) {
@@ -1004,15 +1037,47 @@ function QuestionEditor({ entry, index, cancel, finish }) {
   const [value, setValue] = useState(entry.content)
   const input = useRef(null)
   const hint = useId()
-  const disabled =
-    Boolean(chat.busy) || !value.trim() || value.length > 2000 || value.trim() === entry.content.trim()
-  function confirm() {
-    if (!disabled) chat.revise(index, value.trim())
-  }
-  useEffect(() => {
-    input.current?.focus()
-    input.current?.setSelectionRange(value.length, value.length)
+  const wideHint = useId()
+  const [expanded, setExpanded] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  const [LobeModal, retryModal] = useQuestionModal()
+  const expandLabel = LobeModal === false ? '放大窗口加载失败，点此重试' : '放大编辑问题'
+  const large = useRef(null)
+  const cursor = useRef(null)
+  const expandedField = useCallback((field) => {
+    large.current = field
+    if (!field) return
+    const dispose = watchExpandedEditor(field)
+    return () => {
+      large.current = null
+      dispose()
+    }
   }, [])
+  const counter =
+    value.length > 2000 ? '超出 ' + (value.length - 2000) + ' 字' : '保留原版本 · ' + value.length + ' / 2000'
+  function bookmark(field) {
+    if (field) cursor.current = [field.selectionStart, field.selectionEnd, field.selectionDirection]
+  }
+  function restore(field) {
+    if (field && cursor.current) {
+      field.setSelectionRange(...cursor.current)
+      if (field.selectionStart === field.value.length) field.scrollTop = field.scrollHeight
+    }
+    return field
+  }
+  function collapse() {
+    bookmark(large.current)
+    setExpanded(false)
+  }
+  const { canTransfer, canRevise } = editorActions(chat, value, entry.content)
+  function dismiss() {
+    if (value === entry.content) cancel()
+    else setDiscarding(true)
+  }
+  function confirm() {
+    if (canRevise) chat.revise(index, value.trim())
+  }
+  useLayoutEffect(() => openQuestionEditor(input.current, chat.stopScroll), [])
   return (
     <div className="pt-edit">
       <TextArea
@@ -1028,7 +1093,7 @@ function QuestionEditor({ entry, index, cancel, finish }) {
           if (e.key === 'Escape') {
             e.preventDefault()
             e.stopPropagation()
-            cancel()
+            dismiss()
           }
           if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
             e.preventDefault()
@@ -1038,33 +1103,94 @@ function QuestionEditor({ entry, index, cancel, finish }) {
         }}
       />
       <div className="pt-edit-footer">
-        <span id={hint}>
-          {value.length > 2000
-            ? '超出 ' + (value.length - 2000) + ' 字'
-            : '保留原版本 · ' + value.length + ' / 2000'}
-        </span>
+        <div className="pt-edit-meta">
+          <span id={hint} role="status">
+            {chat.staged && value.length <= 2000 ? '先处理下方附件才能发送' : counter}
+          </span>
+          <ActionIcon
+            size="small"
+            icon={LobeModal === false ? RefreshCwIcon : Maximize2}
+            aria-label={expandLabel}
+            title={expandLabel}
+            loading={LobeModal === null}
+            onClick={() => {
+              if (LobeModal === false) return retryModal()
+              if (!LobeModal) return
+              bookmark(input.current)
+              setExpanded(true)
+            }}
+          />
+        </div>
         <LobeButton
           variant="ghost"
-          disabled={!!chat.busy || !value.trim() || value.length > 2000 || chat.staged}
+          disabled={!canTransfer}
           onClick={() => {
-            chat.edit({ ...entry, content: value.trim() })
-            finish()
+            chat.edit({ ...entry, content: value.trim() }, finish)
           }}
         >
           转到输入框
         </LobeButton>
-        <LobeButton variant="secondary" onClick={cancel}>
+        <LobeButton variant="secondary" onClick={dismiss}>
           取消
         </LobeButton>
         <LobeButton
           variant="primary"
           aria-keyshortcuts="Control+Enter Meta+Enter"
-          disabled={disabled}
+          disabled={!canRevise}
           onClick={confirm}
         >
           确认修改
         </LobeButton>
       </div>
+      <Dialog open={discarding} onOpenChange={setDiscarding}>
+        <DialogPopup finalFocus={input}>
+          <DialogHeader>
+            <DialogTitle>放弃这次修改？</DialogTitle>
+            <DialogDescription>原问题和下一问都会保留，刚才的改动将丢失。</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button variant="outline" />}>继续编辑</DialogClose>
+            <Button onClick={cancel}>放弃修改</Button>
+          </DialogFooter>
+        </DialogPopup>
+      </Dialog>
+      {LobeModal && (
+        <LobeModal
+          className="pt-question-modal"
+          title="编辑问题"
+          allowFullscreen
+          draggable={false}
+          open={expanded}
+          width={736}
+          height="min(76dvh, 680px)"
+          styles={{ body: { padding: '4px 16px', minHeight: 0 }, footer: { padding: '12px 16px' } }}
+          initialFocus={() => restore(large.current)}
+          onCancel={collapse}
+          afterClose={() => restore(input.current)?.focus({ preventScroll: true })}
+          footer={
+            <div className="pt-modal-actions">
+              <span id={wideHint}>{counter}</span>
+              <LobeButton variant="primary" onClick={collapse}>
+                保留修改并返回
+              </LobeButton>
+            </div>
+          }
+        >
+          <TextArea
+            ref={expandedField}
+            aria-label="放大编辑区"
+            aria-describedby={wideHint}
+            value={value}
+            variant="borderless"
+            style={{ height: '100%', alignItems: 'stretch' }}
+            styles={{ input: { fontSize: 16, lineHeight: 1.65, height: '100%', maxHeight: 'none' } }}
+            onChange={(e) => setValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) e.stopPropagation()
+            }}
+          />
+        </LobeModal>
+      )}
     </div>
   )
 }

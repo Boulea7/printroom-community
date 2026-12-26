@@ -29,7 +29,7 @@
 | [chat/History.jsx](../../chat/History.jsx) | `es/EntityCard/EntityCard`、`es/SearchBar/SearchBar` |
 | [chat/SharedConversation.jsx](../../chat/SharedConversation.jsx) | `es/Flex/FlexBasic`、`es/Text/Text` |
 | [chat/Sidebar.jsx](../../chat/Sidebar.jsx) | `es/ActionIcon/index`、`es/Avatar/Avatar`、`es/Hotkey/Hotkey`、`es/Layout/components/LayoutSidebar`、`es/Layout/components/LayoutSidebarInner`、`es/List/ListRow`、`es/List/index` |
-| [chat/Thread.jsx](../../chat/Thread.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/ComparisonTable/ComparisonTable`、`es/FollowUp/FollowUp`、`es/Input/TextArea`、`es/Tooltip/TooltipGroup`、`es/chat/ChatItem/ChatItem`、`es/chat/LoadingDots/LoadingDots` |
+| [chat/Thread.jsx](../../chat/Thread.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/ComparisonTable/ComparisonTable`、`es/FollowUp/FollowUp`、`es/Input/TextArea`、`es/Modal/Modal`、`es/Tooltip/TooltipGroup`、`es/chat/ChatItem/ChatItem`、`es/chat/LoadingDots/LoadingDots` |
 | [chat/Toolbar.jsx](../../chat/Toolbar.jsx) | `es/ActionIcon/ActionIcon`、`es/Flex/FlexBasic`、`es/Segmented/Segmented`、`es/Text/Text`、`es/chat/ChatHeader/ChatHeader`、`es/chat/ChatHeader/ChatHeaderTitle` |
 | [chat/Uploads.jsx](../../chat/Uploads.jsx) | `es/ActionIcon/ActionIcon`、`es/SearchBar/SearchBar`、`es/Upload/Upload` |
 | [chat/Welcome.jsx](../../chat/Welcome.jsx) | `es/ActionIcon/ActionIcon`、`es/Button/Button`、`es/ConfigProvider/index`、`es/Flex/index`、`es/List/List`、`es/Tabs/Tabs`、`es/Text/Text` |
@@ -39,6 +39,8 @@
 | [ui/PrintMark.jsx](../../ui/PrintMark.jsx) | `es/AgentAvatar/AgentAvatar` |
 | [workshop/OpenCatalog.jsx](../../workshop/OpenCatalog.jsx) | `es/Block/index`、`es/Button/Button`、`es/EntityCard/index`、`es/Grid/index` |
 | [workshop/SourceDetails.jsx](../../workshop/SourceDetails.jsx) | `es/Tag/Tag` |
+
+编辑问题时按需载入 `Modal`。放大窗口参考 [MessageModal](https://github.com/lobehub/lobe-ui/blob/27afdbfcd35a1537b792718391471e9cd5d545a2/src/chat/MessageModal/MessageModal.tsx)，直接使用包内的 `Modal`、`TextArea` 和 `Button`。两处编辑区共用同一段文字。窄屏也由用户主动放大，关闭窗口只回到行内编辑。这里未引入代码编辑器，也不在放大窗口内发送消息。
 
 在工作树执行 `rg -n "@lobehub/ui/" src -g '*.jsx'` 可复核导入。打包报告中的 `packages` 将同包代码合并，无法逐项证明控件已经显示。运行验收还需要进入对应页面并触发编辑、预览或上传等状态。
 

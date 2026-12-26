@@ -1,26 +1,5 @@
 /* Design tokens mirror the chat shell. Menus are portaled outside the thread. */
 .pc2,
-@container (max-width: 327px) {
-  .pc2 .pc2-file-preview:has(+ .pc2-go) .pc2-follow-action {
-    font-size: 0;
-    gap: 0;
-  }
-  .pc2 .pc2-file-preview:has(+ .pc2-go) .pc2-follow-action svg {
-    display: block;
-    width: 18px;
-    height: 18px;
-  }
-  .pc2 .pc2-follow-measure {
-    font-size: 13px;
-    text-wrap: balance;
-  }
-}
-.pc2-filename {
-  display: inline-block;
-  max-inline-size: 100%;
-  vertical-align: bottom;
-  overflow-wrap: anywhere;
-}
 .pc2-layer {
   --pc2-bg: #fff;
   --pc2-panel: #fff;
@@ -583,6 +562,27 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   .pc2 .pc2-file-preview .pr-attachment-file-type-icon {
     display: none;
   }
+}
+@container (max-width: 327px) {
+  .pc2 .pc2-file-preview:has(+ .pc2-go) .pc2-follow-action {
+    font-size: 0;
+    gap: 0;
+  }
+  .pc2 .pc2-file-preview:has(+ .pc2-go) .pc2-follow-action svg {
+    display: block;
+    width: 18px;
+    height: 18px;
+  }
+  .pc2 .pc2-follow-measure {
+    font-size: 13px;
+    text-wrap: balance;
+  }
+}
+.pc2-filename {
+  display: inline-block;
+  max-inline-size: 100%;
+  vertical-align: bottom;
+  overflow-wrap: anywhere;
 }
 .pc2-layer {
   z-index: 160;

@@ -37,6 +37,7 @@ jobs:
           tests/chat-reply.test.mjs
           tests/chat-versions.test.mjs
           tests/version-diff.test.mjs
+          tests/question-editor.test.mjs
           tests/queue-review.test.mjs
           tests/room-search.test.mjs
           tests/submit-draft.test.mjs

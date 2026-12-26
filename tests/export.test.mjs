@@ -100,6 +100,8 @@ test('only named source files may cross the release boundary', () => {
     'src/chat/versions.mjs',
     'src/chat/version-diff.mjs',
     'tests/version-diff.test.mjs',
+    'src/chat/question-editor.mjs',
+    'tests/question-editor.test.mjs',
     'src/model-updates.mjs',
     'tests/model-updates.test.mjs',
     'src/ui/LobeRoot.jsx',

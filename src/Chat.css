@@ -359,6 +359,11 @@
   .prc-scroll {
     scroll-padding-block: 8px;
   }
+  /* The main column can scroll. Leave room for two lines and wrapped edit actions
+     even when the dock already holds a draft, an attachment and a warning. */
+  .prc-scroll:has(.pt-edit) {
+    min-height: min(168px, 100cqh - 64px);
+  }
   .prc-chat[data-empty='false'] .prc-dock {
     padding-block: 3px;
   }

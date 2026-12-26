@@ -70,6 +70,7 @@ import {
   restoredChoice,
   resolvedChoice,
 } from './chat/draft.mjs'
+import { revisionAttachment } from './chat/question-editor.mjs'
 import { resultChoice } from './chat/reply.mjs'
 import './Chat.css'
 
@@ -361,7 +362,7 @@ function useMessageList(chat) {
       speechReady,
       notify: (...args) => actions.current.notify(...args),
       apply: (entry) => actions.current.apply(entry),
-      edit: (entry) => actions.current.edit(entry),
+      edit: (entry, applied) => actions.current.edit(entry, applied),
       revise: (...args) => actions.current.revise(...args),
       versionAt(index) {
         const v = chat.versionAt(index)
@@ -871,6 +872,7 @@ function Conversation(props) {
   )
   const [regenerate, setRegenerate] = useState(null)
   const [replace, setReplace] = useState(null)
+  const transferred = useRef(false)
   useEffect(() => {
     if (!hasUnsaved) return
     function warn(event) {
@@ -1244,9 +1246,15 @@ function Conversation(props) {
     setText(prompt)
     composer.current?.focus()
   }
-  function edit(turn, confirmed = false) {
+  function edit(turn, applied) {
     if (!turn) return
-    if (!confirmed && (text.trim() || hasFiles)) return setReplace(turn)
+    const draft = { turn, applied }
+    const target = turn.model?.id ?? turn.modelId
+    const selected = model?.id ?? unresolved
+    if (text.trim() || hasFiles || (selected && selected !== target)) return setReplace(draft)
+    applyEdit(draft)
+  }
+  function applyEdit({ turn, applied }) {
     batch.restore()
     setFailedEdit(null)
     setText(turn.content)
@@ -1256,7 +1264,17 @@ function Conversation(props) {
     const localEdit = provider !== turn.provider || (provider === 'codex' && turn.codexMode !== codexMode)
     setNotice(localEdit ? '已复制到本地规则，原消息会保留。' : '已复制到输入框。修改后发送，原消息会保留。')
     setSelection(localEdit ? 'local' : turn.provider)
-    composer.current?.focus()
+    applied?.()
+    if (replace) {
+      transferred.current = true
+      setReplace(null)
+    } else composer.current?.focus()
+    requestAnimationFrame(() => {
+      const input = composer.current
+      if (input && input.value === turn.content && input.selectionStart === input.value.length) {
+        input.scrollTop = input.scrollHeight
+      }
+    })
   }
   function stage(f) {
     if (f) batch.stageFiles([f])
@@ -1958,34 +1976,47 @@ function Conversation(props) {
           }
         }}
       >
-        <DialogPopup>
+        <DialogPopup
+          className="overflow-y-auto overscroll-contain"
+          finalFocus={() => {
+            if (!transferred.current) return true
+            transferred.current = false
+            return composer.current || true
+          }}
+        >
           <DialogHeader>
             <DialogTitle>
               {replace ? '替换当前草稿？' : regenerate?.revision ? '发送修改后的提问？' : '重新生成回复？'}
             </DialogTitle>
             <DialogDescription>
               {replace
-                ? '将替换未发送的文字和待上传文件，已入库的模型不受影响。'
+                ? '将替换输入框里的文字、附件和模型选择。取消后可以继续编辑，模型库里的文件会保留。'
                 : '向 ' +
                   (labels[regenerate?.channel] || '原助手') +
-                  (regenerate?.revision ? ' 发送修改后的问题' : ' 发送原问题') +
-                  '、模型尺寸和此前最多 8 条同一助手的消息。' +
+                  (regenerate?.revision ? '发送修改后的问题' : '发送原问题') +
+                  (regenerate?.original.model ? '、模型格式、尺寸和面数' : '') +
+                  '和此前最多 8 条同一助手的消息。' +
                   (regenerate?.channel === 'codex' && codexMode === 'cli'
                     ? '文字交由官方 Codex 处理，不传模型文件。'
                     : regenerate?.channel === 'local'
                       ? ''
                       : '文字将联网处理，不上传模型文件。') +
-                  '可在消息上切回原对话。' +
+                  '下一问的文字和附件会保留。' +
                   (versions.alternatives.length >= 8 ? '版本已满，将移除最早留存的非当前版本。' : '')}
             </DialogDescription>
+            {(replace || regenerate) && (
+              <p className="mt-1 text-sm [overflow-wrap:anywhere]">
+                {replace ? '换入后' : '本轮引用'} ·{' '}
+                <bdi>{revisionAttachment(replace?.turn ?? regenerate?.original, model)}</bdi>
+              </p>
+            )}
           </DialogHeader>
           <DialogFooter>
             <DialogClose render={<Button variant="outline" />}>取消</DialogClose>
             <Button
               onClick={() => {
                 if (replace) {
-                  edit(replace, true)
-                  setReplace(null)
+                  applyEdit(replace)
                 } else if (regenerate) {
                   setRegenerate(null)
                   send(undefined, regenerate.revision ?? regenerate.original.content, regenerate)

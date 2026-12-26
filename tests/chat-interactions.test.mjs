@@ -54,7 +54,7 @@ const code = [
   functions(uploads, ['validateFile', 'uploadModel', 'useUploads']),
   functions(conversation, ['latestPreview', 'printContext', 'useLocalSpeech', 'speakLocally']),
   conversation.slice(component.start, end.start),
-  'return {...chat,side,committed:messages,failedEdit,batch,regenerate,setRegenerate,replace,leaving,openDraft,append,context,choose,parked,recoverDraft}}',
+  'return {...chat,side,committed:messages,failedEdit,batch,regenerate,setRegenerate,replace,setReplace,applyEdit,leaving,openDraft,append,context,choose,parked,recoverDraft}}',
   '({Conversation, clearChatSession})',
 ].join('\n')
 const noop = () => {}
@@ -1161,7 +1161,7 @@ test('failed edit restores its original local channel and model only after confi
   ui.edit(ui.failedEdit)
   assert.equal(f.render().text, 'separate draft')
   assert.equal(f.render().model.id, 'B')
-  f.render().edit(f.render().replace, true)
+  f.render().applyEdit(f.render().replace)
   assert.equal(f.render().provider, 'local')
   assert.equal(f.render().text, 'recoverable')
   assert.equal(f.render().model.id, 'A')
@@ -1914,4 +1914,83 @@ test('an old batch confirmation cannot attach a removed item', async () => {
   assert.equal(f.render().batch.items.length, 2)
   f.render().batch.finish(B)
   assert.equal(f.render().model.id, B.id)
+})
+
+test('cancel replacement keeps the in-place edit, unsent question and original file separate', async () => {
+  const f = await boot({ model: A })
+  await f.send('first')
+  const turn = { ...f.render().messages[0], content: 'corrected' }
+  const pending = file()
+  f.render().attach(null)
+  f.render().stage(pending)
+  f.render().setText('next question')
+  let finished = 0
+  const transfer = () => f.render().edit(turn, () => finished++)
+  transfer()
+  assert.equal(f.render().replace.turn.content, turn.content)
+  f.render().setReplace(null)
+  assert.equal(finished, 0)
+  assert.equal(f.render().text, 'next question')
+  assert.equal(f.render().file, pending)
+  transfer()
+  f.render().applyEdit(f.render().replace)
+  assert.equal(finished, 1)
+  assert.equal(f.render().replace, null)
+  assert.equal(f.render().text, 'corrected')
+  assert.equal(f.render().model.id, A.id)
+  assert.equal(f.render().file, null)
+  assert.equal(f.render().messages[0].content, 'first')
+  assert.equal(f.apiLog.length, 1)
+})
+test('a model selected on its own requires confirmation to change, including a missing reference', async () => {
+  const f = await boot({ model: A })
+  await f.send('first')
+  const turn = { ...f.render().messages[0], content: 'new text' }
+  f.render().attach(B)
+  f.render().edit(turn)
+  assert.equal(f.render().replace.turn.model.id, A.id)
+  assert.equal(f.render().model.id, B.id)
+  f.render().setReplace(null)
+  f.list([A])
+  assert.equal(f.render().unresolved, B.id)
+  f.render().edit(turn)
+  assert.equal(f.render().replace.turn.content, turn.content)
+  assert.equal(f.render().unresolved, B.id)
+  f.render().applyEdit(f.render().replace)
+  assert.equal(f.render().unresolved, null)
+  assert.equal(f.render().model.id, A.id)
+  assert.equal(f.apiLog.length, 1)
+})
+test('an unchanged model and empty composer allow immediate transfer without a request', async () => {
+  const f = await boot({ model: A })
+  await f.send('first')
+  const turn = { ...f.render().messages[0], content: 'new text' }
+  let finished = 0
+  f.render().edit(turn, () => finished++)
+  assert.equal(finished, 1)
+  assert.equal(f.render().replace, null)
+  assert.equal(f.render().text, 'new text')
+  assert.equal(f.render().model.id, A.id)
+  assert.equal(f.apiLog.length, 1)
+})
+test('pending files with a model stay in the batch until the replacement is accepted', async () => {
+  const f = await boot({ model: A })
+  await f.send('first')
+  const turn = { ...f.render().messages[0], content: 'edited' }
+  const pending = [file('left'), file('right')]
+  f.render().stageFiles(pending)
+  f.render().batch.show(false)
+  f.render().edit(turn)
+  assert.ok(f.render().replace)
+  f.render().setReplace(null)
+  assert.equal(f.render().model.id, A.id)
+  assert.deepEqual(
+    Array.from(f.render().batch.items, (item) => item.file),
+    pending,
+  )
+  f.render().edit(turn)
+  f.render().applyEdit(f.render().replace)
+  assert.equal(f.render().batch.items.length, 0)
+  assert.equal(f.render().text, 'edited')
+  assert.equal(f.apiLog.length, 1)
 })
