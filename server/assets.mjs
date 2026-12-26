@@ -1,3 +1,4 @@
+import { h3cDiameterWarning } from '../src/preview-settings.mjs'
 import { h3c } from '../src/catalog.mjs'
 import { stockOf } from '../src/material-stock.mjs'
 import { receiptError } from '../src/material-receipt.mjs'
@@ -41,7 +42,7 @@ const slotNumber = (n, device) => Number.isInteger(n) && n >= 1 && n <= device.s
 const fits = (n, item, device) =>
   device.support !== 'display' &&
   item?.diameter === device.slotDiameters[n - 1] &&
-  (!isH3C(device) || item.diameter !== 2.85 || /\bTPU(?=\b|\d)/i.test(item.material))
+  (!isH3C(device) || !h3cDiameterWarning(item))
 const fail = (statusCode, message) => {
   throw Object.assign(new Error(message), { statusCode })
 }

@@ -643,3 +643,28 @@ test('standalone restocking preserves existing receipts and validates partial an
   assert.equal((await read()).verifiedRolls, 0)
   assert.equal((await read()).maxVerifiedRollG, 0)
 })
+
+test('H3C keeps a conflicting TPU label visible but out of automatic and manual slot matches', async (t) => {
+  const { ctx, set, save, printer } = await fixture(t)
+  for (const [material, diameter] of [
+    ['TPU75A', 1.75],
+    ['TPU‑75A', 1.75],
+    ['拓竹 TPU 75A', 1.75],
+    ['TPU for AMS', 2.85],
+    ['TPU95A HF', 2.85],
+  ]) {
+    printer.connected = false
+    const data = source()
+    Object.assign(data.rolls[2], { material, diameter })
+    set(data)
+    const item = ctx.assets().materials.find((m) => m.material === material)
+    assert.equal(item.diameter, diameter)
+    assert.equal(item.available, false)
+    assert.equal(item.grams, 1000)
+    const slot = diameter === 2.85 ? 8 : 1
+    assert.equal((await save([{ slot, materialId: item.id }])).statusCode, 400)
+    printer.connected = true
+    printer.slots = [{ slot, material, diameter, hex: item.hex }]
+    assert.deepEqual(ctx.assets().materials.find((m) => m.id === item.id).loaded, [])
+  }
+})

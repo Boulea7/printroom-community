@@ -122,6 +122,26 @@ export function materialSeries(name) {
 }
 const series = (item) => materialSeries(item.material)
 
+// Keep the inventory as entered. An incompatible label must not select a
+// different feed path or silently borrow another material's slicer preset.
+export function h3cDiameterWarning(item) {
+  if (!item || item.diameter == null) return ''
+  const name = series(item).replace(/^(?:BAMBU(?: LAB)?|拓竹) */u, '')
+  const filament = /\bTPU(?=\b|\d)/.test(name)
+  if (item.diameter === 2.85 && !filament) return 'H3C 的 2.85 mm 直入口仅用于适配的 TPU 软料。'
+  if (!filament) return ''
+  const expected = /^TPU ?75A\b/.test(name) ? 2.85 : /^TPU ?(?:95A\b|FOR ?AMS\b)/.test(name) ? 1.75 : null
+  if (!expected || item.diameter === expected) return ''
+  return (
+    item.material +
+    ' 登记为 ' +
+    item.diameter +
+    ' mm，本站 H3C 对应的线径为 ' +
+    expected +
+    ' mm。请先核对卷标与库存。'
+  )
+}
+
 // The default preflight assumes a standard hotend, or the dedicated 2.85 mm
 // hotend for direct feed. It does not infer an installed nozzle or an HF head.
 export function h3cNozzleLevel(item, nozzle) {
@@ -145,14 +165,14 @@ function softTpu(m) {
 }
 
 export function tpuSlotHint(m, slot, active, multicolor = true) {
-  if (!h3cOnly(active) || !softTpu(m)) return ''
+  if (!h3cOnly(active) || !softTpu(m) || h3cDiameterWarning(m)) return ''
   if (slot === 2 || slot === 4) return slot + ' 号没有直通口，请为软质 TPU 换用直通口。'
   if (slot === 6 && multicolor) return '6 号直通口只建议单色打印，多色或多材料换头时 TPU 可能脱出。'
   return ''
 }
 
 export function materialAdvisories(selected, settings, active, manualSlots = [], online = true) {
-  const items = selected.filter(Boolean)
+  const items = selected.filter((m) => m && (!h3cOnly(active) || !h3cDiameterWarning(m)))
   const notices = []
   const soft75 = items.some((m) => m.diameter === 2.85 && /\bTPU[ -]?75A\b/.test(series(m)))
   if (soft75 && items.some((m) => /^(?:PLA|PETG)\b/.test(series(m)))) {
@@ -204,6 +224,10 @@ export function materialAdvisories(selected, settings, active, manualSlots = [],
 }
 
 export function materialWarning(selected, settings, active) {
+  if (h3cOnly(active)) {
+    const mismatch = selected.map(h3cDiameterWarning).find(Boolean)
+    if (mismatch) return mismatch
+  }
   if (selected.some((m) => !m?.available || !(m.grams > 0))) return '有材料已不可用，请重新选择。'
   const slots = active?.slotDiameters
   for (const m of selected) {
@@ -215,7 +239,6 @@ export function materialWarning(selected, settings, active) {
     if (!h3cOnly(active)) continue
     if (m.diameter === 2.85) {
       if (settings.nozzle === 0.2) return '软料专用路径不支持 0.2 mm 喷嘴。'
-      if (!tpu.test(series(m))) return 'H3C 的 2.85 mm 直入口仅用于适配的 TPU 软料。'
     }
     if (h3cNozzleLevel(m, settings.nozzle) === 'blocked')
       return m.material + ' 不支持 H3C 的 0.2 mm 喷嘴，请调整喷嘴或选材。'

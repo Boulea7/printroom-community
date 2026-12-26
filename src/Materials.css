@@ -206,6 +206,17 @@
     transform 0.25s;
   overflow-wrap: anywhere;
 }
+.mat-card[data-ineligible]:disabled {
+  opacity: 1;
+  border-style: dashed;
+}
+.mat-card[data-ineligible] .mat-unavailable {
+  color: var(--danger);
+  font-weight: 550;
+}
+.mat-card[data-ineligible] .mat-check {
+  visibility: hidden;
+}
 .mat-card .mat-between {
   width: 100%;
   gap: 6px;

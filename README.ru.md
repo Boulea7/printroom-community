@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · **Русский**
 
-**v0.8.0** · [Развёртывание](docs/operations.md) · [Каталог принтеров](docs/catalog.md) · [CLI и Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Разработка](docs/architecture.md)
+**v0.8.1** · [Развёртывание](docs/operations.md) · [Каталог принтеров](docs/catalog.md) · [CLI и Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Разработка](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Трёхмерная схема H3C с AMS 3H" width="32%">
 
@@ -112,7 +112,7 @@ mkdir -p -m 700 "$PRINTROOM_DATA"
 
 ## Терминал и агенты
 
-В разделе «账号设置 → CLI 与技能» скачайте пакеты CLI и MCP версии 0.3.3. Выполните команды в каталоге загрузок, заменив имя пользователя и адрес сайта своими. Для работы только в терминале достаточно установить `printroom.tgz`.
+В разделе «账号设置 → CLI 与技能» скачайте пакеты CLI и MCP версии 0.3.4. Выполните команды в каталоге загрузок, заменив имя пользователя и адрес сайта своими. Для работы только в терминале достаточно установить `printroom.tgz`.
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz

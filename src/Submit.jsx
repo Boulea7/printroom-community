@@ -77,6 +77,7 @@ import {
   settingsFrom,
   formatTime,
   estimate,
+  h3cDiameterWarning,
   materialWarning,
   materialAdvisories,
   fitWarning,
@@ -881,8 +882,11 @@ function Materials({
   const [expanded, setExpanded] = useState(false)
   const [query, setQuery] = useState('')
   const options = useRef(null)
-  const fits = (m) => active.slotDiameters.includes(m.diameter)
-  const disabled = (m) => !ids.includes(m.id) && (!fits(m) || !m.available || !m.grams)
+  const conflict = (m) => active.id === 'h3c' && active.support === 'h3c' && h3cDiameterWarning(m)
+  const diameterIssue = (m) =>
+    conflict(m) ? '牌号与线径不符' : !active.slotDiameters.includes(m.diameter) ? '线径不匹配' : ''
+  const unavailable = (m) => diameterIssue(m) || (!m.available || !m.grams ? '暂不可用' : '')
+  const disabled = (m) => !ids.includes(m.id) && Boolean(unavailable(m))
   const toggle = (id) => choose(ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id])
   const ordered = online
     ? [...list].sort((a, b) => Boolean(b.loaded?.length) - Boolean(a.loaded?.length))
@@ -928,70 +932,82 @@ function Materials({
         <>
           {!compact && (
             <>
-              {Array.from(groups, ([name, items]) => (
-                <div className="ps-chips" key={name}>
-                  <span>
-                    {name}
-                    {items.every((m) => !stockOf(m).verifiedG) && (
-                      <small className="ps-unverified">待验收</small>
-                    )}
-                  </span>
-                  <div>
-                    {items.map((m) => {
-                      const title = [
-                        m.brand,
-                        label(m),
-                        stockLine(m),
-                        slotLine(m, manualSlots, online),
-                        m.diameter + ' mm',
-                        !fits(m) ? '线径不匹配' : '',
-                      ]
-                        .filter(Boolean)
-                        .join(' · ')
-                      return (
-                        <Tooltip key={m.id}>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                aria-label={title}
-                                aria-pressed={ids.includes(m.id)}
-                                disabled={disabled(m)}
-                                onClick={() => toggle(m.id)}
-                              />
-                            }
-                          >
-                            <i className="ps-dot" style={{ backgroundColor: m.hex }} />
-                            {ids.includes(m.id) && <b>{ids.indexOf(m.id) + 1}</b>}
-                            {online && !!m.loaded?.length && <em />}
-                          </TooltipTrigger>
-                          <TooltipPopup>{title}</TooltipPopup>
-                        </Tooltip>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
               <div className="ps-head">
                 <span className="ps-caption">
-                  {online && list.some((m) => m.loaded?.length)
+                  {!expanded && online && list.some((m) => m.loaded?.length)
                     ? '可多选 · 绿点表示实机已上盘'
-                    : list.every((m) => !stockOf(m).verifiedG && stockOf(m).pendingG > 0)
-                      ? '全部待验收 · 可先选色排队'
-                      : '可多选 · 暂无实机上盘记录'}
+                    : expanded && online
+                      ? '可多选 · 列表显示实机槽位'
+                      : list.every((m) => !stockOf(m).verifiedG && stockOf(m).pendingG > 0)
+                        ? '全部待验收 · 可先选色排队'
+                        : '可多选 · 暂无实机上盘记录'}
                 </span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  type="button"
-                  aria-expanded={expanded}
-                  onClick={() => setExpanded((v) => !v)}
-                >
-                  {expanded ? '收起明细' : '按名称选择'}
-                  <ChevronDown />
-                </Button>
+                <SegmentedControl role="group" aria-label="选料方式" className="ps-pick-mode">
+                  {[false, true].map((byName) => (
+                    <SegmentedControlItem
+                      key={String(byName)}
+                      type="button"
+                      data-pressed={expanded === byName ? '' : undefined}
+                      aria-pressed={expanded === byName}
+                      aria-label={byName ? '按名称选择' : '按色块选择'}
+                      onClick={() => setExpanded(byName)}
+                    >
+                      {byName ? '名称' : '色块'}
+                    </SegmentedControlItem>
+                  ))}
+                </SegmentedControl>
               </div>
+              {!expanded &&
+                Array.from(groups, ([name, items]) => (
+                  <div className="ps-chips" key={name}>
+                    <span>
+                      {name}
+                      {items.every((m) => !stockOf(m).verifiedG) && (
+                        <small className="ps-unverified">待验收</small>
+                      )}
+                    </span>
+                    <div>
+                      {items.map((m) => {
+                        const title = [
+                          m.brand,
+                          label(m),
+                          stockLine(m),
+                          slotLine(m, manualSlots, online),
+                          m.diameter + ' mm',
+                          unavailable(m),
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')
+                        return (
+                          <Tooltip key={m.id}>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={title}
+                                  aria-pressed={ids.includes(m.id)}
+                                  disabled={disabled(m)}
+                                  onClick={() => toggle(m.id)}
+                                />
+                              }
+                            >
+                              <i className="ps-dot" style={{ backgroundColor: m.hex }} />
+                              {ids.includes(m.id) && <b>{ids.indexOf(m.id) + 1}</b>}
+                              {online && !!m.loaded?.length && <em />}
+                            </TooltipTrigger>
+                            <TooltipPopup>{title}</TooltipPopup>
+                          </Tooltip>
+                        )
+                      })}
+                    </div>
+                    {items.filter(diameterIssue).map((m) => (
+                      <small key={m.id} className="ps-diameter">
+                        {m.color} · {m.diameter} mm · {unavailable(m)}
+                      </small>
+                    ))}
+                  </div>
+                ))}
             </>
           )}
           {search && (
@@ -1025,6 +1041,7 @@ function Materials({
                     </Button>
                   )
                 }
+                const reason = unavailable(m)
                 return (
                   <Button
                     variant="ghost"
@@ -1043,10 +1060,20 @@ function Materials({
                       </small>
                       <small>
                         {stockLine(m)}
-                        {!fits(m) ? ' · 线径不匹配' : !m.available || !m.grams ? ' · 暂不可用' : ''}
+                        {reason && <span className="ps-diameter"> · {reason}</span>}
                       </small>
                     </span>
-                    {ids.includes(m.id) ? showNames ? <Check /> : <X /> : <Plus />}
+                    {ids.includes(m.id) ? (
+                      showNames ? (
+                        <Check />
+                      ) : (
+                        <X />
+                      )
+                    ) : reason ? (
+                      <TriangleAlert className="ps-diameter" />
+                    ) : (
+                      <Plus />
+                    )}
                   </Button>
                 )
               })}

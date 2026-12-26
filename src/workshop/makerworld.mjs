@@ -674,6 +674,101 @@ export function setWorkshopRetention(historyId, state, enabled, options = {}) {
   }
 }
 
+// Only merge actions for the account and retention mode that were visible
+// when the user acted. Never publish another tab's session-only library.
+export function workshopStorageChanged(historyId, key) {
+  return Boolean(keyFor(historyId)) && (key == null || key === keyFor(historyId))
+}
+
+const promote = (list, id, max) => [id, ...list.filter((key) => key !== id)].slice(0, max)
+
+function workshopChange(library, action) {
+  const { type, id } = action
+  const { links, favorites, recent } = library
+  const known = makerModels.some((m) => m.id === id)
+  const saved = links.some((m) => m.id === id)
+  if (type === 'clear') return { library: { ...library, recent: [] } }
+  if (type === 'save') {
+    const item = parseMakerLink(action.item?.url, action.item?.title)
+    if (!item || item.id !== id) return { error: '请重新核对模型链接。' }
+    if (links.length >= 100 && !saved) return { error: '已保存 100 条链接。请先移除不再需要的链接。' }
+    return {
+      library: {
+        ...library,
+        links: [item, ...links.filter((m) => m.id !== id)],
+        recent: promote(recent, id, 30),
+      },
+    }
+  }
+  if (type === 'remove') {
+    const without = (list) => list.filter((key) => key !== id)
+    return {
+      library: {
+        links: links.filter((m) => m.id !== id),
+        favorites: known ? favorites : without(favorites),
+        recent: known ? recent : without(recent),
+      },
+    }
+  }
+  if (!id || (id.startsWith('mw-') && !known && !saved)) return { error: '链接未保存或已移除。请重新选择。' }
+  if (type === 'visit')
+    return { library: recent[0] === id ? library : { ...library, recent: promote(recent, id, 30) } }
+  if (type !== 'star') return { error: '请重新选择作品。' }
+  if (favorites.includes(id) === action.enabled) return { library }
+  if (action.enabled && favorites.length >= 128) return { error: '已收藏 128 件作品。请先取消部分收藏。' }
+  return {
+    library: {
+      ...library,
+      favorites: action.enabled ? promote(favorites, id, 128) : favorites.filter((x) => x !== id),
+    },
+  }
+}
+
+// The entire read / apply / save step runs inside one per-account Web Lock
+// on supporting browsers. Other browsers still read fresh data before edits.
+export async function editWorkshop(historyId, snapshot, action, options = {}) {
+  const { remember } = snapshot
+  function run() {
+    const active = remembersWorkshop(historyId, options)
+    const current = active || active !== remember ? loadWorkshop(historyId, options) : snapshot.library
+    const state = { library: current, remember: active, persisted: active || snapshot.persisted !== false }
+    if (active !== remember) return { ...state, error: '保留设置已变化。请确认当前记录后重试。' }
+    if (action.type === 'retain') {
+      const ok = setWorkshopRetention(historyId, current, action.enabled, options)
+      if (!ok)
+        return {
+          ...state,
+          remember: remembersWorkshop(historyId, options),
+          persisted: false,
+          error: '无法更改保留设置，请检查浏览器的存储权限。',
+        }
+      return { ...state, remember: action.enabled, persisted: true }
+    }
+    const { library, error } = workshopChange(current, action)
+    if (error || library === current) return { ...state, error }
+    const persisted = saveWorkshop(historyId, library, remember, options)
+    if (!persisted && remember)
+      return { ...state, error: '未能保存更改。请检查设备存储空间或保留设置后重试。' }
+    return { ...state, library, persisted }
+  }
+  if (remember || action.type === 'retain') {
+    const key = keyFor(historyId)
+    let started = false
+    try {
+      const locks = options.locks ?? globalThis.navigator?.locks
+      if (key && locks?.request)
+        return await locks.request(key, () => {
+          started = true
+          return run()
+        })
+    } catch (error) {
+      if (started) throw error
+      // Web Locks may be unavailable in an embedded or restricted context.
+    }
+  }
+  return run()
+}
+
 // Preserve one handoff across a tab reload. No local file, free-text query,
 // license declaration or confirmation is retained. Require an existing recent
 // entry, so clearing history or removing a link also invalidates the handoff.

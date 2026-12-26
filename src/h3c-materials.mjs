@@ -1,4 +1,4 @@
-import { h3cNozzleLevel, materialSeries } from './preview-settings.mjs'
+import { h3cDiameterWarning, h3cNozzleLevel, materialSeries } from './preview-settings.mjs'
 
 // Bambu Lab H3C, 2026-12-26. These names define the scope of the table.
 // Keep nozzle restrictions in the shared submission rules, not the matcher.
@@ -61,6 +61,8 @@ export function h3cName(name) {
 // 2.85 mm in both grades, with the Generic TPU (2.85 mm) row instead.
 export function h3cPreset(name, diameter) {
   const material = h3cName(name)
+  if (h3cDiameterWarning({ material: name, diameter })) return
+  if (material === 'Generic TPU' && diameter !== 2.85) return
   if (diameter === 2.85 && ['TPU 85A', 'TPU 90A'].includes(material)) return 'Generic TPU'
   return material
 }

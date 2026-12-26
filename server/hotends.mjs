@@ -1,5 +1,6 @@
 import { presets } from '../src/catalog.mjs'
 import { h3cOnly, h3cSeries, h3cName, h3cPreset, h3cProfile, hotendPath } from '../src/h3c-materials.mjs'
+import { h3cDiameterWarning } from '../src/preview-settings.mjs'
 
 const pattern = h3cSeries
   .map((s) => s.replace('+', '\\+').replace(/[- ]/g, '[-\\s]*'))
@@ -9,11 +10,28 @@ const known = new RegExp('(?<![a-z])(?:' + pattern + ')(?![a-z+]|[- ](?:CF|GF)\\
 const machines = new Set(
   presets.flatMap(({ id, model }) => [id, model]).map((name) => name.toLowerCase().replace(/[- ]/g, '')),
 )
-const seriesClue = /PLA|ABS|PETG|ASA|\bPC\b|PA\d|PVA|树脂|TPU|软料|柔性|(?:^|[^\d])\d{2,3}\s*[ad]\b/i
+const seriesClue =
+  /PLA|调色盘|Palette|ABS|PETG|ASA|\bPC\b|PA\d|PVA|树脂|TPU|软料|柔性|(?:^|[^\d])\d{2,3}\s*[ad]\b/i
 const reinforcement = /碳纤|玻纤|玻璃纤维|(?:^|[^a-z])(?:CF|GF)\b/i
-const feederQuestion = /AMS|料路|进料|开哪个口|直通口|直入口|送[丝料]|上料|走哪|穿哪|外挂|线径|几号位|几号槽/i
-const slot8 =
-  /(?:^|[^\d])(?:8|八)\s*号(?:位|槽|头|热端)?|2\.850*\s*(?:mm|毫米)?\s*(?:线径\s*)?(?:TPU\s*)?(?:的\s*)?(?:专用)?热端/i
+const feederQuestion =
+  /AMS|料路|进料|开哪个口|直通口|直入口|送[丝料]|上料|走哪|穿哪|外挂|线径|几号(?:位|槽|口|直通口)|哪(?:一)?个(?:槽|直通口|进料口)/i
+const dedicated = /2\.850*\s*(?:mm|毫米)?\s*(?:线径\s*)?(?:TPU\s*)?(?:的\s*)?(?:专用)?热端/i
+// Slot numbers must have a unit. Do not turn "0.6", "75A" or a job number into a feed path.
+function feedSlots(text) {
+  const q = text.replace(/\s/g, '').replaceAll('两', '二')
+  if (!/直通|直入|进料|上料|送[丝料]|[槽位]|走|穿|插|接|喷嘴|热端|号口|AMS/i.test(q) && !seriesClue.test(q))
+    return []
+  const numbers = new Set()
+  const numbered = q.replace(/(?:槽位|直通口|进料口)(\d+|[零一二三四五六七八九十])(?![.\d号])/g, '$1号槽位')
+  if (/(?<![.\d])(?:0|\d{2,}|零|十)号(?:槽|位|直通|进料|口)/.test(numbered)) return [0]
+  for (const [, list] of numbered.matchAll(
+    /(?<![.\d零一二三四五六七八九十])([1-9一二三四五六七八九](?:(?:、|,|和|或|还是|\/)[1-9一二三四五六七八九])*)(?:号(?!任务|订单|模型|零件|排队|队列|工单|文件|颜色|色)|个?(?:槽位?|直通口|进料口|直入口))/g,
+  )) {
+    for (const n of list.split(/、|,|和|或|还是|\//))
+      numbers.add(Number(n) || '零一二三四五六七八九'.indexOf(n))
+  }
+  return [...numbers]
+}
 const check = '请按卷标提供具体耗材系列和线径，再核对热端。'
 const confirm = '本站无法确认实际装的是哪支喷嘴。请机主核对热端标识和切片预设。'
 const separate = '不同材料的热端和进料限制可能不同。请逐个说明要核对的耗材系列和线径。'
@@ -57,7 +75,8 @@ export function nozzleIssue(text, printer) {
       return prefix + checkSize + generic + directFeed(printer) + guide('Generic TPU')
     if (
       value === '2.85' &&
-      ((series.length && !tpu75 && !/Generic\s*TPU/i.test(text)) || /(?:95|90|85)\s*A/i.test(text))
+      ((series.length && !tpu75 && !/Generic\s*TPU/i.test(text)) ||
+        /(?:95|90|85)\s*A|调色盘|Palette/i.test(text))
     )
       return prefix + '请核对卷标。H3C 的 2.85 mm 直通口只适用于指定的柔性耗材。'
     if (value === '2.85' || tpu75) {
@@ -90,7 +109,7 @@ export function nozzleInquiry(text) {
     feederQuestion.test(q.replace(/TPUforAMS/i, '')) &&
     (seriesClue.test(q) || /直通口|进料|外挂|线径|料路|75A|TPUforAMS/i.test(q))
   const line = /TPU|软料/i.test(q) && /(?:1\.75|2\.85)(?:mm|毫米)?的?线(?!条)/i.test(q)
-  if (!hardware && !feed && !line) return false
+  if (!hardware && !feed && !line && !feedSlots(q).length) return false
   if (
     /层高|填充|厚度|壁厚|参数|设置为|改成|改为|换成|调到|生成|新建|建模|模型|做个|做一|打印个|打一个|打一份|缩放|减面|库存|单卷|余量|几份|几件|对比|区别|\d+[份件]|[×%]|搜[索一]|推荐.*(?:件|工坊)|开支撑|关支撑/.test(
       q,
@@ -118,15 +137,56 @@ function hotendAnswer(data, flow, requested) {
     (discouraged ? '原厂不推荐' + name + '的 ' + discouraged + '。' : '')
   )
 }
+const statuses = { ok: '可用', blocked: '不支持', caution: '不推荐' }
 function feedAnswer(data) {
-  const statuses = { ok: '可用', blocked: '不支持', caution: '不推荐' }
   const list = data.feeds.map((f) => f.label + statuses[f.level]).join('，')
   return (list ? list + '。' : '') + data.notes.join('')
 }
 
+// AMS 3H has seven direct inlets. The actual head still has to match the spool.
+// https://wiki.bambulab.com/zh/h3c/manual/tpu-printing-guide
+function slotReply(slots, printer, material, diameter) {
+  const noPort = slots.filter((n) => n === 2 || n === 4)
+  const path = noPort.length ? noPort.join('、') + ' 号没有直通口。' : ''
+  const six = slots.includes(6) ? '6 号直通口打 1.75 mm 软质 TPU 只建议单色，多色换头时可能脱出。' : ''
+  const needs285 =
+    diameter === 2.85 || material === 'TPU 75A' || (material === 'Generic TPU' && diameter == null)
+  if (needs285) {
+    const other = slots.filter((n) => n !== 8).join('、')
+    return path + other + ' 号按本站配置为 1.75 mm，不能走 2.85 mm 料。' + six + directFeed(printer)
+  }
+  if (slots.length > 1)
+    return path + six + '本站 8 号为 2.85 mm 专用位，其他位置为 1.75 mm。请逐个指定槽位、材料和线径。'
+  const n = slots[0]
+  const location = path || n + ' 号有直通口。'
+  if (printer.slotDiameters?.[n - 1] !== 1.75) return location + '请先核对该位置的打印头和线径。'
+  const soft = /^TPU (?:85A|90A|95A)/.test(material)
+  if (soft)
+    return (
+      location +
+      '1.75 mm 软质 TPU 不能走自动进料口。本站优先选 3、5、6、7 号直通口。' +
+      (six || '6 号仅建议单色。') +
+      (twoSizes(material) && !diameter ? '2.85 mm 版请核对 8 号专用热端。' : '')
+    )
+  const data = h3cProfile(material, printer)
+  const auto = data?.feeds.find((f) => f.key === 'auto')
+  if (!auto) return location + six + '本站该位置为 1.75 mm，请核对卷标和对应进料要求。'
+  return (
+    location +
+    '本站该位置为 1.75 mm。' +
+    material +
+    ' 的 AMS 自动进料' +
+    statuses[auto.level] +
+    '。' +
+    data.notes.join('')
+  )
+}
+
 export function nozzleAnswer(input, filament, printer, selected = []) {
   if (!printer || filament.compare) return
-  const text = input.replace(/[\p{Dash_Punctuation}\u2212_]/gu, '-')
+  let text = input.replace(/[\p{Dash_Punctuation}\u2212_]/gu, '-')
+  if (!/TPU|PLA|调色盘|Palette|ABS|PETG|ASA|PA\d|\bPC\b/i.test(text))
+    text = text.replace(/(?<![a-z\d.])(?:75|85|90|95)\s*A(?:\s*HF)?\b/gi, (part) => 'TPU ' + part)
   if (otherDevice(text, printer))
     return '问题中的机型与当前站点不同。请按目标机型的原厂兼容性表核对，不能沿用本站的料路和喷嘴。'
   const current = /装的|装着|安装了|装了|现在装|在用|当前用的|现在用的|实际|机上|机身上/.test(text)
@@ -146,16 +206,35 @@ export function nozzleAnswer(input, filament, printer, selected = []) {
   if (explicit[0]?.includes('TPU')) rest = rest.replace(/柔性(?:线材|材料|耗材)?|软料/g, ' ')
   if (explicit.length > 1 || (explicit.length && seriesClue.test(rest))) return separate
   const flow = /高流量|高流速|\bHF\b/i.test(rest)
-  const slot = slot8.test(text)
+  const slots = feedSlots(text)
+  if (slots.includes(0)) return '请核对槽位。本站 H3C 的 AMS 3H 槽位为 1 至 9 号。'
+  const slot = slots.includes(8) || dedicated.test(text)
+  const hardware = /喷嘴|喷头|口径|热端/.test(text)
   const whole = /整机|机型|所有喷嘴|全部喷嘴/.test(text)
-  const fallback = !explicit.length && !seriesClue.test(text) && !slot && !filament.diameter && !whole
+  const spool = /这卷|这款|已选|选中|我选的/.test(text)
+  const fallback =
+    !explicit.length &&
+    !seriesClue.test(text) &&
+    (!(slot && hardware) || spool) &&
+    !filament.diameter &&
+    !whole
+  if (fallback && spool && slots.length && !selected.length) return check
   if (fallback && selected.some((m) => !m)) return '有选中的耗材已经失效，请重新选材后核对喷嘴。'
   const chosen = fallback ? new Set(selected.map((m) => [m.material, m.diameter].join('/'))) : new Set()
   if (chosen.size > 1) return separate
   const linked = chosen.size === 1 ? selected[0] : undefined
+  const matched = explicit.length ? selected.filter((m) => h3cName(m?.material) === explicit[0]) : [linked]
+  const warning = matched.map(h3cDiameterWarning).find(Boolean)
+  if (warning) return warning
+  const palette = /调色盘|Palette/i.test(text) || /Palette|调色盘/i.test(linked?.material)
+  if (palette)
+    return (
+      'PLA Palette 调色盘用 1.75 mm 常规料路，不能走本站 8 号的 2.85 mm 专用头。' +
+      '请核对各卷标签和 Studio 的 PLA Palette 预设。'
+    )
   let material = explicit[0] || h3cName(linked?.material)
   const stated = text.match(
-    /TPU\s*[- ]?\s*(?:85|90)\s*A\s*(?:用|的|,)?\s*((?:1\.75|2\.85)0*)(?!\d)\s*(?:mm|毫米)?\s*(?:的)?\s*(?=能|用|走|可以|线|[,。;、?!]|$)/i,
+    /TPU\s*[- ]?\s*(?:(?:75|85|90|95)\s*A\s*(?:HF\s*)?)?(?:用|的|,|\()?\s*((?:1\.75|2\.85)0*)(?!\d)\s*(?:mm|毫米)?\s*(?:的)?\s*(?=能|用|走|可以|线|[,。;、?!)，]|$)/i,
   )
   const diameter = filament.diameter || linked?.diameter || (stated ? Number(stated[1]) : undefined)
   if (reinforcement.test(rest) && !/(?:CF|GF)$/.test(material))
@@ -165,7 +244,8 @@ export function nozzleAnswer(input, filament, printer, selected = []) {
   const tpu = /TPU|柔性|软料/i.test(material || linked?.material || text)
   if (tpu && !material && filament.grade) material = 'TPU ' + filament.grade
   const dual = twoSizes(material)
-  const preset = h3cPreset(material, diameter)
+  // The guide's Generic TPU row only covers the dedicated 2.85 mm profile.
+  const preset = diameter == null ? h3cName(material) : h3cPreset(material, diameter)
   const direct = slot || diameter === 2.85 || material === 'TPU 75A' || material === 'Generic TPU'
   const requested =
     Number(text.match(/(?:^|[^\d.])(0\.\d+)/)?.[1]) ||
@@ -174,7 +254,21 @@ export function nozzleAnswer(input, filament, printer, selected = []) {
     (current ? confirm + '\n\n' : '') +
     (dual && !diameter ? checkSize : '') +
     (dual && diameter === 2.85 ? generic : '')
-  const note = current || !/喷嘴|热端|喷头|口径/.test(text) ? '' : '\n\n' + confirm
+  const note = current || !hardware ? '' : '\n\n' + confirm
+  if (diameter && ![1.75, 2.85].includes(diameter)) return intro + check
+  if (material === 'Generic TPU' && diameter === 1.75)
+    return (
+      '1.75 mm 线材不适用表中的 Generic TPU (2.85 mm) 专用热端。请核对卷标上的硬度和具体牌号。' +
+      (slots.includes(2) || slots.includes(4) ? '2、4 号没有直通口。' : '')
+    )
+  if (diameter === 2.85 && material && !preset)
+    return intro + '8 号直通口仅用于适配的 2.85 mm 柔性耗材。请按卷标核对材料和线径。'
+  const positioned = slots.some((n) => n !== 8)
+  const placement = positioned ? slotReply(slots, printer, material, diameter) : ''
+  if (positioned && (!hardware || slots.length > 1 || direct)) {
+    const fine = direct && requested === 0.2 ? '2.85 mm 专用热端不支持 0.2 mm 喷嘴。' : ''
+    return intro + placement + fine + (preset ? guide(preset) : '')
+  }
   if (dual && !diameter && /线径/.test(text) && !/喷嘴|喷头|口径|热端/.test(text))
     return intro + '1.75 mm 版走直通口，2.85 mm 版用专用热端。' + generic + guide(material)
   if (dual && !diameter && slot)
@@ -189,8 +283,7 @@ export function nozzleAnswer(input, filament, printer, selected = []) {
       (!material && seriesClue.test(text) && !tpu))
   )
     return intro + '8 号直通口仅用于适配的 2.85 mm 柔性耗材。请先核对卷标、专用热端和料路。'
-  if (diameter && ![1.75, 2.85].includes(diameter)) return intro + check
-  const feed = feederQuestion.test(text.replace(/TPU\s*for\s*AMS/i, ''))
+  const feed = feederQuestion.test(text.replace(/TPU\s*for\s*AMS/i, '')) || (slots.length > 0 && !hardware)
   const lineQuery = /线径/.test(text) && !/喷嘴|热端|口径|进料|AMS|直通口/i.test(text)
   if (direct) {
     const wrongFlow = flow || /标准热端|普通热端/.test(text)
@@ -216,7 +309,6 @@ export function nozzleAnswer(input, filament, printer, selected = []) {
   }
   const data = h3cProfile(material, printer)
   if (data && data.diameter === 1.75) {
-    const hardware = /喷嘴|喷头|口径|热端/.test(text)
     const headline =
       feed && !hardware ? data.material + ' 的线径为 1.75 mm。' : hotendAnswer(data, flow, requested)
     const wear = /材质|硬化|硬钢|不锈钢/.test(text)
@@ -227,7 +319,7 @@ export function nozzleAnswer(input, filament, printer, selected = []) {
       headline +
       wear +
       (dual && !diameter ? generic : '') +
-      (feed ? '\n\n' + feedAnswer(data) : '') +
+      (placement ? '\n\n' + placement : feed ? '\n\n' + feedAnswer(data) : '') +
       note +
       guide(material)
     )

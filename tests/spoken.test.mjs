@@ -8,6 +8,7 @@ import { attachmentQuestion, readSpoken, rollQuestion } from '../server/spoken.m
 import { workshopRoute } from '../src/workshop/search.mjs'
 import { makerModels } from '../src/workshop/makerworld.mjs'
 import { localModels } from '../src/workshop/catalog.mjs'
+import { h3c, presets } from '../src/catalog.mjs'
 
 // Exercise the real request, inventory, parameter and draft paths without a physical printer.
 async function session(t, extraStock = [], proposed = {}, file = {}) {
@@ -1678,6 +1679,78 @@ test('Read-only lookup separates installed hardware, other machines and actual m
   }
 })
 
+test('A named AMS 3H slot takes precedence over general feed compatibility', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const [q, yes, no] of [
+    ['TPU 75A 能走 2 号直通口吗？', /2 号没有直通口.*1\.75.*8 号/, /直通口可用/],
+    ['TPU 75A 走四号槽吗？', /4 号没有直通口.*专用热端/, /直通口可用/],
+    ['TPU 75A 能走六号吗？', /6 号.*不能走 2\.85.*单色.*8 号/, /6 号直通口可用/],
+    ['TPU 85A 2.85 可以走 2、4 号直通口吗？', /Generic TPU.*2、4 号没有直通口.*8 号/, /直通口可用/],
+    ['TPU 90A 走第六个进料口行吗？', /两种线径.*6 号有直通口.*单色.*2\.85 mm 版/, /自动进料可用/],
+    ['TPU 95A HF 走槽位 6 可以吗？', /6 号有直通口.*多色换头.*脱出/, /自动进料可用/],
+    ['TPU 95A HF 用八号位进料行吗？', /8 号直通口仅用于.*2\.85/, /直通口可用/],
+    ['调色盘能走八号直通口吗？', /PLA Palette.*1\.75.*不能走.*8 号/, /TPU|直通口可用/],
+    ['TPU for AMS 能走二号槽自动进料吗？', /2 号没有直通口.*自动进料可用/, /直通口可用/],
+    ['2 和 4 号、6 号还是 8 号可以直通进料？', /2、4 号没有直通口.*6 号.*单色.*8 号.*逐个/, /直通口可用/],
+    ['P1S 的 2 号直通口能用吗？', /机型与当前站点不同/, /没有直通口|8 号/],
+    ['TPU 75A 能走 10 号直通口吗？', /槽位为 1 至 9 号/, /直通口可用/],
+  ]) {
+    const result = await ask(q, { provider: 'codex' })
+    assert.equal(result.provider, 'local', q)
+    assert.match(result.reply, yes, q)
+    assert.doesNotMatch(result.reply, no, q)
+    assert.equal(result.settings, undefined, q)
+  }
+  for (const [alias, slot] of [
+    ['一', 1],
+    ['3', 3],
+    ['五', 5],
+    ['七', 7],
+    ['9', 9],
+  ]) {
+    const { nozzleReply } = readSpoken('TPU 95A HF 能走' + alias + '号吗？', h3c)
+    assert.ok(nozzleReply.startsWith(slot + ' 号有直通口。'))
+    assert.match(nozzleReply, /1\.75 mm.*3、5、6、7 号直通口/)
+  }
+  const p1s = presets.find((p) => p.id === 'p1s')
+  assert.ok(p1s)
+  assert.doesNotMatch(readSpoken('TPU 75A 能走 2 号直通口吗？', p1s).nozzleReply, /2 号没有|8 号/)
+  for (const q of ['TPU 第 2 号任务排到哪了？', '第 4 号订单排队多久？', '用 TPU 75A 做个 6 号模型可以吗？'])
+    assert.equal(readSpoken(q, h3c).nozzleQuestion, false, q)
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})
+
+test('Slot advice honors registered diameters and does not lend a conflicting spool another preset', async (t) => {
+  const rolls = [
+    ['wrong75', 'TPU 75A', 1.75],
+    ['wrongAMS', 'TPU for AMS', 2.85],
+    ['soft', 'TPU 85A', 2.85],
+    ['thin', 'TPU 85A', 1.75],
+  ].map(([id, material, diameter]) => ({ id, material, diameter, color: '黑', grams: 900, available: true }))
+  const { ask, prompts, models } = await session(t, rolls)
+  for (const [ids, q, expect] of [
+    [['wrong75'], '这卷能走 8 号直通口吗？', /1\.75.*2\.85.*核对卷标/],
+    [['wrong75'], '这卷能用 8 号热端吗？', /1\.75.*2\.85.*核对卷标/],
+    [[], '我选的能走八号直通口吗？', /请按卷标/],
+    [['wrong75'], 'TPU 75A 怎么选喷嘴？', /1\.75.*2\.85.*核对卷标/],
+    [['wrongAMS'], '这卷怎么选喷嘴？', /2\.85.*1\.75.*核对卷标/],
+    [['thin'], '这卷能走 6 号槽吗？', /6 号有直通口.*1\.75.*单色/],
+    [['soft'], '这卷能走 8 号直通口吗？', /Generic TPU.*8 号.*专用热端/],
+    [['thin', 'soft'], '这卷能走 8 号直通口吗？', /逐个/],
+    [['missing'], '这卷能走 8 号直通口吗？', /失效/],
+    [['wrong75'], 'PLA Basic 怎么选喷嘴？', /PLA Basic.*可选/],
+  ]) {
+    const result = await ask(q, { provider: 'codex', settings: { materialIds: ids } })
+    assert.match(result.reply, expect, q)
+    if (ids[0]?.startsWith('wrong') && !q.includes('PLA'))
+      assert.doesNotMatch(result.reply, /可用|可选|#guide/)
+    assert.equal(result.settings, undefined)
+  }
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})
+
 test('TPU hardness alone does not identify the filament diameter or the correct preset', async (t) => {
   const { ask, models, prompts } = await session(t)
   for (const [q, yes, no] of [
@@ -1699,4 +1772,18 @@ test('TPU hardness alone does not identify the filament diameter or the correct 
   }
   assert.deepEqual(models, [])
   assert.deepEqual(prompts, [])
+})
+
+test('Only a named grade and matching diameter determine the guide for a feed question', () => {
+  for (const [q, positive, negative] of [
+    ['95A HF 在 6 号口能混色吗？', /只建议单色.*#guide\?hotend=tpu-95a-hf/s, /8 号/],
+    ['85A 可以走 8 号直通口吗？', /先看卷标.*1\.75 mm 版不适用/s, /这卷可以/],
+    ['TPU 75A 进几号口', /8 号直通口/, /1\.75 mm 可选/],
+    ['TPU 95A HF 在直通口 2 可以用吗', /2 号没有直通口/, /2 号有直通口/],
+    ['Generic TPU 1.75 走哪个口？', /1\.75 mm 线材不适用.*具体牌号/, /默认走 8 号|#guide/],
+  ]) {
+    const { nozzleReply } = readSpoken(q, h3c)
+    assert.match(nozzleReply, positive, q)
+    assert.doesNotMatch(nozzleReply, negative, q)
+  }
 })

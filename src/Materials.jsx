@@ -1,3 +1,4 @@
+import { h3cDiameterWarning } from './preview-settings.mjs'
 import { h3cOnly, h3cPreset, hotendPath } from './h3c-materials.mjs'
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from './upstream/coss/ui/collapsible'
 import { useState, useEffect, useRef } from 'react'
@@ -1425,6 +1426,7 @@ export default function Materials(props) {
                 variant="quiet"
                 type="button"
                 className="mat-card"
+                data-ineligible={!m.available || undefined}
                 aria-pressed={picked}
                 onClick={() => select(m.id)}
                 disabled={!m.available || m.grams <= 0 || m.rolls <= 0}
@@ -1461,7 +1463,13 @@ export default function Materials(props) {
                     </span>
                   )}
                   {!m.available ? (
-                    <span>{device.support === 'display' ? '设备仅展示' : '线径不适配'}</span>
+                    <span className="mat-unavailable">
+                      {device.support === 'display'
+                        ? '设备仅展示'
+                        : h3cOnly(device) && h3cDiameterWarning(m)
+                          ? '牌号与线径不符'
+                          : '线径不适配'}
+                    </span>
                   ) : (
                     <>
                       {!verifiedG && <span>仅供预排</span>}

@@ -394,6 +394,41 @@
 .ps-materials {
   gap: 12px;
 }
+.ps-pick-mode {
+  flex: none;
+  margin-inline-start: auto;
+}
+.ps-pick-mode button {
+  min-width: 46px;
+  min-height: 30px;
+  font-size: 13px;
+}
+.ps-materials .ps-diameter {
+  color: var(--danger);
+  font-weight: 500;
+}
+.ps-chips .ps-diameter {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.55;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.ps-chips button:disabled .ps-dot::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: linear-gradient(
+    -45deg,
+    transparent 43%,
+    white 44% 48%,
+    black 49% 52%,
+    white 53% 56%,
+    transparent 57%
+  );
+}
 .ps-chips > span {
   display: block;
   font-size: 13px;
@@ -460,6 +495,13 @@
   padding: 8px;
   white-space: normal;
   min-width: 0;
+}
+.ps-options button:disabled {
+  opacity: 1;
+  border-style: dashed;
+}
+.ps-options button:disabled small {
+  color: var(--text-secondary);
 }
 .ps-options button.ps-remove-missing {
   grid-template-columns: minmax(0, 1fr) auto;

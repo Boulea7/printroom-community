@@ -77,12 +77,12 @@ import {
   makerSearch,
   parseMakerLink,
   loadWorkshop,
-  saveWorkshop,
+  editWorkshop,
+  workshopStorageChanged,
   pendingMaker,
   setPendingMaker,
   sourceRecord,
   remembersWorkshop,
-  setWorkshopRetention,
 } from './workshop/makerworld.mjs'
 import './Workshop.css'
 
@@ -181,7 +181,6 @@ function attribution(item) {
   )
 }
 const measure = (item) => item.dimensions.map((n) => Number(n.toFixed(1))).join(' × ') + ' mm'
-const promote = (list, id, max) => [id, ...list.filter((key) => key !== id)].slice(0, max)
 
 function HeartButton({ item, library, toggle }) {
   const saved = library.favorites.includes(item.id)
@@ -811,7 +810,7 @@ function WorkshopSession(props) {
     }
   }, [restore, setInitial])
   const [filterOpen, setFilterOpen] = useState(false)
-  const [detail, setDetail] = useState(() =>
+  const [preview, setDetail] = useState(() =>
     [...localModels, ...makerModels].find((model) => model.id === route.id),
   )
   const catalog = props.data.catalog
@@ -820,12 +819,35 @@ function WorkshopSession(props) {
   const [persisted, setPersisted] = useState(true)
   const [forget, setForget] = useState(false)
   const { all, maker, stars, recent } = workshopCollection(localModels, makerModels, library)
+  // A public ID in the address can resolve to a personal title only after
+  // validation against the public catalog. Never pass the title in a URL.
+  const detail = preview && (all.get(preview.id) || (!preview.savedLink && preview))
+  useEffect(() => {
+    const sync = (event) => {
+      if (event.type === 'storage' && !workshopStorageChanged(user.historyId, event.key)) return
+      const active = remembersWorkshop(user.historyId)
+      if (!active && !remember) return
+      const next = loadWorkshop(user.historyId)
+      setLibrary(next)
+      setRemember(active)
+      setPersisted(true)
+      setPendingId(pendingMaker(user.historyId, next.recent))
+      if (preview?.savedLink && !next.links.some((m) => m.id === preview.id)) setForget(false)
+    }
+    window.addEventListener('storage', sync)
+    window.addEventListener('pageshow', sync)
+    window.addEventListener('focus', sync)
+    return () => {
+      window.removeEventListener('storage', sync)
+      window.removeEventListener('pageshow', sync)
+      window.removeEventListener('focus', sync)
+    }
+  }, [user.historyId, remember, preview])
   const returning = library.recent.includes(pendingId) && all.get(pendingId)
   function markPending(item, completedId) {
     if (completedId && completedId !== pendingId) return
     if (item && !all.has(item.id)) return // Unsaved pasted URLs stay private.
-    if (item && !library.recent.includes(item.id))
-      store({ ...library, recent: promote(library.recent, item.id, 30) })
+    if (item) store({ type: 'visit', id: item.id })
     setPendingMaker(user.historyId, item)
     setPendingId(item?.id ?? null)
   }
@@ -840,33 +862,32 @@ function WorkshopSession(props) {
   const parsed = readMakerPaste(query)
   const pastedAddress = /https?:\/\//i.test(query)
   const selected = searchModels(base, { ...limits, query, category, region, volume: device?.volume })
-  function store(next) {
-    setLibrary(next)
-    const ok = saveWorkshop(user.historyId, next, remember)
-    setPersisted(ok)
-    if (!ok) setRemember(remembersWorkshop(user.historyId))
-  }
-  function retain(enabled) {
-    const ok = setWorkshopRetention(user.historyId, library, enabled)
-    setRemember(ok ? enabled : remembersWorkshop(user.historyId))
-    if (!ok) notify('无法更改保留设置，请检查浏览器的存储权限。', 'error')
-    else setPersisted(true)
-  }
-  function toggle(id) {
-    if (!library.favorites.includes(id) && library.favorites.length >= 128) {
-      notify('已收藏 128 件作品。请先取消部分收藏。', 'error')
+  async function store(action) {
+    const next = await editWorkshop(user.historyId, { library, remember, persisted }, action)
+    setLibrary(next.library)
+    setRemember(next.remember)
+    setPersisted(next.persisted)
+    if (next.error) {
+      notify(next.error, 'error')
       return
     }
-    const favorites = library.favorites.includes(id)
-      ? library.favorites.filter((x) => x !== id)
-      : promote(library.favorites, id, 128)
-    store({ ...library, favorites })
-    if (!library.favorites.includes(id)) notify('已加入收藏')
+    return next.library
   }
-  function open(item, current = library) {
+  function retain(enabled) {
+    store({ type: 'retain', enabled })
+  }
+  async function toggle(id) {
+    const enabled = !library.favorites.includes(id)
+    const next = await store({ type: 'star', id, enabled })
+    if (next && enabled) notify('已加入收藏')
+  }
+  function open(item) {
     setDetail(item)
-    store({ ...current, recent: promote(current.recent, item.id, 30) })
+    if (all.has(item.id)) store({ type: 'visit', id: item.id })
   }
+  useEffect(() => {
+    if (route.id && preview?.id === route.id) store({ type: 'visit', id: route.id })
+  }, [route.id])
   useEffect(() => {
     const id = initial?.workshopModelId
     if (!id) return
@@ -896,29 +917,17 @@ function WorkshopSession(props) {
     setLimits({})
     if (!keepQuery) setQuery('')
   }
-  function save(item) {
-    if (library.links.length >= 100 && !library.links.some((x) => x.id === item.id)) {
-      notify('已保存 100 条链接。请先移除不再需要的链接。', 'error')
-      return
-    }
-    const links = [item, ...library.links.filter((x) => x.id !== item.id)]
+  async function save(item) {
+    const next = await store({ type: 'save', id: item.id, item })
+    if (!next) return
     setAdd(false)
     reset('maker')
-    const next = { ...library, links }
-    open(workshopCollection(localModels, makerModels, next).all.get(item.id), next)
+    setDetail(workshopCollection(localModels, makerModels, next).all.get(item.id))
   }
-  function remove() {
+  async function remove() {
     const id = detail.id
+    if (!(await store({ type: 'remove', id }))) return
     markPending(null, id)
-    const known = makerModels.some((m) => m.id === id)
-    store({
-      ...library,
-      links: library.links.filter((x) => x.id !== id),
-      ...(!known && {
-        favorites: library.favorites.filter((x) => x !== id),
-        recent: library.recent.filter((x) => x !== id),
-      }),
-    })
     setDetail(null)
     setForget(false)
     notify('已移除链接')
@@ -977,7 +986,7 @@ function WorkshopSession(props) {
             if (event.key === 'Escape' && !event.nativeEvent.isComposing) setQuery('')
           }}
           onPressEnter={(event) => {
-            if (!event.nativeEvent.isComposing && !archive && previewLink) setDetail(previewLink)
+            if (!event.nativeEvent.isComposing && !archive && previewLink) open(previewLink)
           }}
         />
         <Button icon={CirclePlus} onClick={() => setAdd(true)}>
@@ -1013,7 +1022,7 @@ function WorkshopSession(props) {
                 <small>{site(previewLink)}</small>
               </div>
               <div className="ws-line">
-                <Button variant="primary" onClick={() => setDetail(previewLink)}>
+                <Button variant="primary" onClick={() => open(previewLink)}>
                   查看与导入
                 </Button>
                 {!isSaved(previewLink.id) && <Button onClick={() => setAdd(true)}>保存链接</Button>}
@@ -1039,9 +1048,8 @@ function WorkshopSession(props) {
                 <Button
                   size="small"
                   variant="ghost"
-                  onClick={() => {
-                    store({ ...library, recent: [] })
-                    markPending(null)
+                  onClick={async () => {
+                    if (await store({ type: 'clear' })) markPending(null)
                   }}
                 >
                   清空记录
@@ -1225,7 +1233,7 @@ function WorkshopSession(props) {
           open={open}
         />
       )}
-      {forget && (
+      {forget && detail && isSaved(detail.id) && (
         <Dialog open onOpenChange={setForget}>
           <DialogPopup className="ws-popup ws-link">
             <DialogTitle>移除此链接？</DialogTitle>

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   loadWorkshop,
+  editWorkshop,
+  workshopStorageChanged,
   remembersWorkshop,
   setWorkshopRetention,
   makerModels,
@@ -354,4 +356,91 @@ test('H3C parts list only describes the linked showcase and shared stock, never 
     ])[0],
     '1 色待验收',
   )
+})
+
+test('多页交错收藏、浏览和清空，按账号串行应用，重复收藏不反转', async () => {
+  const [a, b] = makerModels
+  const keys = []
+  let queue = Promise.resolve()
+  const locks = {
+    request(key, run) {
+      keys.push(key)
+      return (queue = queue.then(run))
+    },
+  }
+  const options = { local: memory(), session: memory(), now: 100, locks }
+  const before = { library: { favorites: [], recent: ['old'], links: [] }, remember: true }
+  assert.ok(setWorkshopRetention(user, before.library, true, options))
+  const write = (type, id, enabled) => editWorkshop(user, before, { type, id, enabled }, options)
+  await Promise.all([
+    write('star', a.id, true),
+    write('star', b.id, true),
+    write('visit', a.id),
+    write('visit', b.id),
+  ])
+  assert.equal(keys.length, 4)
+  assert.equal(new Set(keys).size, 1)
+  assert.equal(workshopStorageChanged(user, keys[0]), true)
+  assert.equal(workshopStorageChanged('b'.repeat(32), keys[0]), false)
+  assert.equal(workshopStorageChanged(user, null), true)
+  assert.equal(workshopStorageChanged(user, 'other'), false)
+  assert.deepEqual(loadWorkshop(user, options), {
+    favorites: [b.id, a.id],
+    recent: [b.id, a.id, 'old'],
+    links: [],
+  })
+  await write('visit', a.id)
+  assert.deepEqual(loadWorkshop(user, options).recent, [a.id, b.id, 'old'])
+  await write('star', a.id, true)
+  await write('clear')
+  await write('star', b.id, false)
+  assert.deepEqual(loadWorkshop(user, options), { favorites: [a.id], recent: [], links: [] })
+})
+test('保留精选别名，移除私链后旧页不会重新置顶', async () => {
+  const a = makerModels[0],
+    options = { local: memory(), session: memory(), now: 99 }
+  const before = { library: { favorites: [a.id], links: [], recent: [] }, remember: true }
+  assert.ok(setWorkshopRetention(user, before.library, true, options))
+  const apply = (type, item) => editWorkshop(user, before, { type, id: item.id, item }, options)
+  const alias = parseMakerLink(a.url, '书房样件')
+  const b = parseMakerLink('https://makerworld.com.cn/zh/models/2222444#profileId-361223', '蓝样')
+  await apply('save', alias)
+  await apply('save', b)
+  await apply('visit', a)
+  const after = loadWorkshop(user, options)
+  assert.deepEqual(after.recent, [a.id, b.id])
+  assert.deepEqual(
+    after.links.map((x) => x.title),
+    ['蓝样', '书房样件'],
+  )
+  await apply('remove', alias)
+  assert.deepEqual(loadWorkshop(user, options).links, [b])
+  await apply('remove', b)
+  assert.match((await apply('visit', b)).error, /移除/)
+  assert.deepEqual(loadWorkshop(user, options), { favorites: [a.id], links: [], recent: [a.id] })
+})
+test('旧标签页不重启设备保留、不外带临时链接、不恢复过期记录', async () => {
+  const local = memory(),
+    a = { local, session: memory(), now: 100 },
+    b = { ...a, session: memory() }
+  const privateTab = {
+    library: { favorites: [], links: [parseMakerLink(model, '只留本页')], recent: [] },
+    remember: false,
+  }
+  const empty = { library: { favorites: [], links: [], recent: [] }, remember: false }
+  const on = await editWorkshop(user, empty, { type: 'retain', enabled: true }, a)
+  const visit = { type: 'visit', id: makerModels[2].id }
+  assert.match((await editWorkshop(user, privateTab, visit, b)).error, /变化/)
+  assert.equal(JSON.stringify([...local.entries]).includes('只留本页'), false)
+  await editWorkshop(user, on, visit, a)
+  const off = await editWorkshop(user, on, { type: 'retain', enabled: false }, b)
+  assert.equal(off.remember, false)
+  assert.deepEqual(off.library.recent, [visit.id])
+  assert.match((await editWorkshop(user, on, visit, a)).error, /变化/)
+  assert.equal(local.entries.size, 0)
+  assert.equal(loadWorkshop(user, a).recent.length, 0)
+  assert.deepEqual(loadWorkshop(user, b).recent, [visit.id])
+  await editWorkshop(user, empty, { type: 'retain', enabled: true }, a)
+  assert.match((await editWorkshop(user, on, visit, { ...b, now: 100 + 30 * 86400000 })).error, /变化/)
+  assert.equal(local.entries.size, 0)
 })

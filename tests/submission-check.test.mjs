@@ -339,3 +339,28 @@ test('Each material guide row agrees with the nozzle menu and the submitted job,
     }
   }
 })
+
+test('H3C checks spool diameter before recommending a hotend without rewriting the recorded spool', async () => {
+  const { h3cPreset } = await import('../src/h3c-materials.mjs')
+  for (const [material, diameter] of [
+    ['TPU 75A', 1.75],
+    ['TPU‑75A', 1.75],
+    ['TPU for AMS', 2.85],
+    ['TPU95A HF', 2.85],
+  ]) {
+    const item = Object.freeze({ ...verified, material, diameter })
+    assert.match(materialWarning([item], sliced, h3c), /登记为.*线径.*核对卷标/)
+    assert.match(materialWarning([{ ...item, available: false }], sliced, h3c), /核对卷标/)
+    assert.equal(h3cPreset(material, diameter), undefined)
+    assert.deepEqual(materialAdvisories([item], sliced, h3c), [])
+    assert.equal(materialWarning([item], sliced, { ...h3c, id: 'custom', support: 'manual' }), '')
+  }
+  for (const grade of ['TPU 85A', 'TPU 90A']) {
+    for (const diameter of [1.75, 2.85]) {
+      assert.equal(materialWarning([{ ...verified, material: grade, diameter }], sliced, h3c), '')
+      assert.equal(h3cPreset(grade, diameter), diameter === 2.85 ? 'Generic TPU' : grade)
+    }
+  }
+  assert.equal(h3cPreset('Generic TPU', 1.75), undefined)
+  assert.equal(h3cPreset('Generic TPU', 2.85), 'Generic TPU')
+})
