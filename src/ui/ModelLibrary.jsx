@@ -1,3 +1,4 @@
+import LocalFilePreview from './LocalFilePreview'
 import { formatFileSize as bytes } from '../model-size.mjs'
 // SearchList and RecordsTable (Tag, sort controller) adapted from Beautiful UI.
 // See src/upstream/beautiful/raw/components/primitives and LICENSE.beautiful-ui.
@@ -17,6 +18,7 @@ import {
 } from 'react'
 import {
   ArrowUp,
+  Eye,
   ChevronLeft,
   LayoutGrid,
   Shapes,
@@ -695,6 +697,9 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, ini
   const [dragging, setDragging] = useState(false)
   const [pickerKey, setPickerKey] = useState(0)
   const [pasted, setPasted] = useState(null)
+  const localInput = useRef(null)
+  const previewTrigger = useRef(null)
+  const [localFile, setLocalFile] = useState(null)
   const dropTarget = useRef(null)
   const hoveredZone = useRef(null)
   const flight = useRef(null)
@@ -849,7 +854,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, ini
       event,
       zone,
       hoveredZone.current === zone,
-      !!(asking || busy || pasted),
+      !!(asking || busy || pasted || localFile),
       upload,
       setPasted,
     )
@@ -863,33 +868,56 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, ini
     busy === 'upload' ? (
       <LoadingState label="正在检查模型" variant="Orbit" />
     ) : (
-      <div
-        className="ml-drop arc-theme"
-        ref={dropTarget}
-        onPointerEnter={(event) => {
-          hoveredZone.current = event.currentTarget
-        }}
-        onPointerLeave={() => {
-          hoveredZone.current = null
-        }}
-        inert={!!busy}
-        onChangeCapture={(event) => {
-          if (event.target.type !== 'file') return
-          event.stopPropagation()
-          upload(event.target.files)
-          event.target.value = ''
-        }}
-      >
-        <FileDropzone
-          key={pickerKey}
+      <div className="ml-file-entry">
+        <div
+          className="ml-drop arc-theme"
+          ref={dropTarget}
+          onPointerEnter={(event) => {
+            hoveredZone.current = event.currentTarget
+          }}
+          onPointerLeave={() => {
+            hoveredZone.current = null
+          }}
+          inert={!!busy}
+          onChangeCapture={(event) => {
+            if (event.target.type !== 'file') return
+            event.stopPropagation()
+            upload(event.target.files)
+            event.target.value = ''
+          }}
+        >
+          <FileDropzone
+            key={pickerKey}
+            accept={formats}
+            multiple
+            maxFiles={usage?.maxEntries || 200}
+            label="拖入模型或点击选择"
+            description="直接上传到个人模型库，支持多选"
+            note="STL、OBJ、纯几何 3MF · 每份最多 80 MiB"
+            dropLabel="松开以导入"
+          />
+        </div>
+        <Input
+          type="file"
+          aria-label="选择本机预览文件"
+          nativeInput
+          ref={localInput}
+          className="hidden"
           accept={formats}
-          multiple
-          maxFiles={usage?.maxEntries || 200}
-          label="拖入模型或点击选择"
-          description="支持多选，也可在此粘贴文件"
-          note="STL、OBJ、纯几何 3MF · 每份最多 80 MiB"
-          dropLabel="松开以导入"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file && !busy) setLocalFile(file)
+          }}
         />
+        <Button
+          ref={previewTrigger}
+          variant="ghost"
+          disabled={!!busy}
+          onClick={() => localInput.current?.click()}
+        >
+          <Eye aria-hidden="true" /> 本机预览
+        </Button>
       </div>
     )
   return (
@@ -911,7 +939,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, ini
         event.preventDefault()
         event.stopPropagation()
         setDragging(false)
-        if (!pasted && !asking) upload(event.dataTransfer.files)
+        if (!pasted && !asking && !localFile) upload(event.dataTransfer.files)
       }}
     >
       <header className="ml-intro" hidden={compact && !!model}>
@@ -1056,7 +1084,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, ini
             ref={preview}
             className="ml-preview"
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && !e.defaultPrevented && model && !asking && !pasted) {
+              if (e.key === 'Escape' && !e.defaultPrevented && model && !asking && !pasted && !localFile) {
                 e.preventDefault()
                 closePreview()
               }
@@ -1195,7 +1223,7 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, ini
                 </div>
                 {compact ? (
                   <details className="ml-mobile-drop">
-                    <summary>拖放或粘贴导入</summary>
+                    <summary>导入或本机预览</summary>
                     {dropzone}
                   </details>
                 ) : (
@@ -1244,6 +1272,18 @@ export default function ModelLibrary({ data, notify, api, refresh, navigate, ini
             )}
           </div>
         </div>
+      )}
+      {localFile && (
+        <LocalFilePreview
+          file={localFile}
+          trigger={previewTrigger}
+          volume={data.catalog?.active?.volume}
+          onClose={() => setLocalFile(null)}
+          onUpload={() => {
+            setLocalFile(null)
+            upload([localFile])
+          }}
+        />
       )}
       <PastePrompt
         files={pasted}

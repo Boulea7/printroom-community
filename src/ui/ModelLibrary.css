@@ -246,8 +246,19 @@
   min-height: clamp(380px, 49svh, 580px);
 }
 .ml-center .ml-usage,
+.ml-file-entry,
 .ml-drop {
   width: 100%;
+}
+.ml-file-entry {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.ml-file-entry > button {
+  justify-self: center;
+  min-height: 40px;
+  gap: 6px;
 }
 .ml-preview {
   min-width: 0;

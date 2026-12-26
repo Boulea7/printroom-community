@@ -1,3 +1,4 @@
+import LocalFilePreview from './ui/LocalFilePreview'
 import { formatFileSize as fileSize } from './model-size.mjs'
 import Steps from '@lobehub/ui/es/Steps/index'
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from './upstream/coss/ui/collapsible'
@@ -385,6 +386,8 @@ function ModelDetail({ item, close, heart, forget, props, open, returning, markP
   const drop = useRef(null)
   const [preview, setPreview] = useState(false)
   const [file, setFile] = useState(null)
+  const [localFile, setLocalFile] = useState(null)
+  const previewTrigger = useRef(null)
   const [allowed, setAllowed] = useState(false)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
@@ -412,7 +415,7 @@ function ModelDetail({ item, close, heart, forget, props, open, returning, markP
   )
   useEffect(() => () => pending.current?.abort(), [])
   function chooseFiles(files) {
-    if (!files?.length || pending.current) return
+    if (!files?.length || pending.current || localFile) return
     if (files.length !== 1) {
       setFile(null)
       setAllowed(false)
@@ -585,6 +588,17 @@ function ModelDetail({ item, close, heart, forget, props, open, returning, markP
                               </small>
                               <Button
                                 size="small"
+                                variant="secondary"
+                                disabled={!!busy}
+                                onClick={(event) => {
+                                  previewTrigger.current = event.currentTarget
+                                  setLocalFile(file)
+                                }}
+                              >
+                                本机预览
+                              </Button>
+                              <Button
+                                size="small"
                                 variant="ghost"
                                 icon={X}
                                 disabled={!!busy}
@@ -597,6 +611,14 @@ function ModelDetail({ item, close, heart, forget, props, open, returning, markP
                                 移除文件
                               </Button>
                             </div>
+                          )}
+                          {file && localFile === file && (
+                            <LocalFilePreview
+                              file={file}
+                              trigger={previewTrigger}
+                              volume={volume}
+                              onClose={() => setLocalFile(null)}
+                            />
                           )}
                           {file && <FileSourceDetails file={file} />}
                           {file && <SourceNote key={selection} item={item} file={file} />}

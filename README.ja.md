@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · **日本語** · [Русский](README.ru.md)
 
-**v0.7.3** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
+**v0.7.4** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C と AMS 3H の立体イメージ" width="32%">
 
@@ -50,6 +50,8 @@ mkdir -p -m 700 "$PRINTROOM_DATA"
 | [スミソニアンのオープンアクセスコレクション](docs/open-catalog.md) | 「获取开放目录」を選び、「望远镜」や「Chandra」を検索します。条件を満たすファイルはサイト上でプレビューし、STL を 1 点ずつダウンロードできます。複数のパーツが入った ZIP からは 1 点ずつ選びます。ダウンロードだけではライブラリに追加されません。 |
 
 [工房から取り込んだ](docs/workshop.md)モデルは、自分のライブラリで[元の作品とプロファイルの ID](docs/model-origin.md)を確認できます。同じファイルを再度取り込んでも、記録済みの出典は保持されます。出典の記録だけでは利用許諾の証明にはなりません。
+
+アップロードする前に確認するには、モデルライブラリの「本机预览」を選ぶか、チャットで送信前の添付ファイルを開きます。32 MiB までのモデルはブラウザー内で確認できます。ライブラリの通常のファイル選択やドラッグ＆ドロップでは、すぐにアップロードが始まります。
 
 「上传模型」から自分の [STL、OBJ、スライス前の 3MF](docs/models.md) をアップロードすることもできます。上限は 1 ファイルあたり 80 MiB です。アップロードを確定すると元のファイルが丸ごと保存され、管理者も閲覧できます。事前にメタデータなどの個人情報を取り除き、G-code を含むスライス済みのプロジェクトはアップロードしないでください。プレビューには形状データだけを使い、元の印刷設定は引き継ぎません。
 

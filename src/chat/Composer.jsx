@@ -670,7 +670,7 @@ export default function Composer({ chat }) {
               listening
                 ? ''
                 : fileOnly
-                  ? '直接发送以检查尺寸，或描述调整需求'
+                  ? '点附件预览尺寸，或描述调整需求'
                   : model || file
                     ? '想怎样调整这个模型？'
                     : chat.mobile

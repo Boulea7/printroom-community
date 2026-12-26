@@ -1,3 +1,4 @@
+import LocalFilePreview from '../ui/LocalFilePreview'
 import { formatFileSize } from '../model-size.mjs'
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Eye, LoaderCircle, Plus, RefreshCw, X, TriangleAlert } from 'lucide-react'
@@ -111,7 +112,7 @@ export function useUploads({
       setBusy('')
     }
   }
-  async function run(id) {
+  async function run(id, pickOne = false) {
     if (request.current) return
     const pending = items.filter((item) => item.file && !item.model && (id == null || item.id === id))
     if (!pending.length) return
@@ -130,7 +131,8 @@ export function useUploads({
           controller.signal.throwIfAborted()
           addModel(value)
           // Drop successful file handles. The server deduplicates matching geometry files per user.
-          update(item, { status: 'ready', model: value, file: null })
+          const selected = pickOne && id === item.id && !items.some((i) => i.selected)
+          update(item, { status: 'ready', model: value, file: null, selected })
         } catch (error) {
           const aborted = controller.signal.aborted
           update(item, {
@@ -169,6 +171,13 @@ export function useUploads({
     volume,
     items,
     visible,
+    measured: (id, file, dimensions) => {
+      setItems((old) =>
+        old.map((item) =>
+          item.id === id && item.file === file && item.status === 'queued' ? { ...item, dimensions } : item,
+        ),
+      )
+    },
     select: (id) => {
       if (request.current) return
       setItems((old) =>
@@ -215,7 +224,7 @@ function FileRow({ item, batch, duplicate, showModified, reused, togglePreview, 
   const { id, name, status, size, model, error, selected } = item
   const ready = status === 'ready'
   const label = duplicate ? name + ' · 文件 ' + id : name
-  const geometry = geometryOf(model)
+  const geometry = geometryOf(model || item)
   const Row = ready ? 'label' : 'div'
   const actions = []
   if (error && item.file)
@@ -251,7 +260,12 @@ function FileRow({ item, batch, duplicate, showModified, reused, togglePreview, 
             {duplicate && <span className="upl-duplicate">#{id}</span>}
             {name}
           </strong>
-          {geometry && <span className="upl-geometry">{geometry}</span>}
+          {geometry && (
+            <span className="upl-geometry">
+              {!model && '本机 · '}
+              {geometry}
+            </span>
+          )}
           <small className="upl-status">
             <span>
               {status === 'uploading' ? (
@@ -277,16 +291,17 @@ function FileRow({ item, batch, duplicate, showModified, reused, togglePreview, 
         </span>
       </Row>
       <div className="upl-tools">
-        {ready && (
+        {(ready || status === 'queued') && (
           <Button
             variant="ghost"
             className="upl-inspect"
             aria-expanded={opened}
-            aria-label={'预览 ' + label}
+            aria-label={(ready ? '预览 ' : '本机预览 ') + label}
+            disabled={!ready && batch.running}
             onClick={togglePreview}
           >
             <Eye />
-            预览
+            {ready ? '预览' : '本机预览'}
           </Button>
         )}
         <div className="upl-row-actions" role="group" aria-label={label + ' 的操作'}>
@@ -301,7 +316,10 @@ function FileRow({ item, batch, duplicate, showModified, reused, togglePreview, 
 
 export function Uploads({ batch, previous, clearPreview }) {
   const [previewId, setPreviewId] = useState(null)
-  const preview = batch.items.find((i) => i.id === previewId)?.model
+  const previewTrigger = useRef(null)
+  const previewItem = batch.items.find((i) => i.id === previewId)
+  const preview = previewItem?.model
+  const local = previewItem?.status === 'queued' && previewItem.file
   const [query, setQuery] = useState('')
   const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean)
   const counts = new Map()
@@ -319,7 +337,7 @@ export function Uploads({ batch, previous, clearPreview }) {
   const select = batch.select
   const [confirm, setConfirm] = useState(null)
   const { items, running } = batch
-  const canAdd = !running && !confirm && !preview
+  const canAdd = !running && !confirm && !preview && !local
   const [dragging, setDragging] = useState(false)
   function add(files) {
     if (!canAdd || !files?.length) return
@@ -335,8 +353,8 @@ export function Uploads({ batch, previous, clearPreview }) {
           '#' + item.id,
           item.model?.name,
           item.model?.id,
-          geometryOf(item.model),
-          item.model?.dimensions?.join('x'),
+          geometryOf(item.model || item),
+          (item.model || item).dimensions?.join('x'),
           labels[item.status],
           item.error,
         ]
@@ -398,9 +416,11 @@ export function Uploads({ batch, previous, clearPreview }) {
           <DialogDescription>
             {confirm
               ? '将从本次列表移除 ' + (items.length - saved.length) + ' 个未入库文件。已入库的模型不会删除。'
-              : sameName
-                ? '有同名文件，已按添加顺序编号。入库后请核对尺寸或预览，选一个用于本次对话。'
-                : '模型将逐个上传到个人模型库。选一个用于本次对话，不会自动加入打印队列。'}
+              : saved.length === items.length
+                ? '文件已入库。核对尺寸后选一件用于本次对话。'
+                : sameName
+                  ? '有同名文件，已按添加顺序编号。可先在本机预览，核对尺寸后再上传。'
+                  : '模型将逐个上传到个人模型库。选一个用于本次对话，不会自动加入打印队列。'}
           </DialogDescription>
         </DialogHeader>
         {confirm ? (
@@ -451,7 +471,7 @@ export function Uploads({ batch, previous, clearPreview }) {
               {terms.length > 0 && (
                 <p className="upl-hint" role="status">
                   {shown.length ? '匹配 ' + shown.length + ' 个文件' : '没有匹配的文件'}
-                  {pending.length > 0 ? '，上传将包含全部待上传文件。' : ''}
+                  {pending.length > 0 ? '，批量上传包含未显示的待上传文件。' : ''}
                 </p>
               )}
               <RadioGroup
@@ -473,16 +493,36 @@ export function Uploads({ batch, previous, clearPreview }) {
                         : null
                     }
                     opened={previewId === item.id}
-                    togglePreview={() => {
+                    togglePreview={(event) => {
+                      previewTrigger.current = event.currentTarget
                       clearPreview()
                       setPreviewId(previewId === item.id ? null : item.id)
                     }}
                   />
                 ))}
               </RadioGroup>
+              {local && (
+                <LocalFilePreview
+                  file={local}
+                  trigger={previewTrigger}
+                  uploadLabel={'仅上传 #' + previewId}
+                  onMeasure={(dimensions) => batch.measured(previewId, local, dimensions)}
+                  onUpload={() => {
+                    setPreviewId(null)
+                    batch.run(previewId, true)
+                  }}
+                  label={'#' + previewId + ' · ' + local.name}
+                  volume={batch.volume}
+                  onClose={() => setPreviewId(null)}
+                />
+              )}
               {preview && (
                 <Dialog open onOpenChange={(open) => !open && setPreviewId(null)}>
-                  <DialogPopup className="upl-preview" bottomStickOnMobile={false}>
+                  <DialogPopup
+                    className="upl-preview"
+                    finalFocus={previewTrigger}
+                    bottomStickOnMobile={false}
+                  >
                     <DialogHeader>
                       <DialogTitle>
                         预览 #{previewId} · {preview.name}

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.7.3** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
+**v0.7.4** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C 搭配 AMS 3H 的 3D 示意圖" width="32%">
 
@@ -50,6 +50,8 @@ mkdir -p -m 700 "$PRINTROOM_DATA"
 | [史密森學會開放館藏](docs/open-catalog.md) | 點選「获取开放目录」，試搜「望远镜」或「Chandra」。符合條件的檔案可在站內預覽並下載單件 STL。壓縮檔若含多個零件，一次選一件。只下載不會存入模型庫。 |
 
 從[工坊匯入](docs/workshop.md)後，可在自己的模型庫查看[原作和列印設定檔編號](docs/model-origin.md)。重複匯入同一檔案會保留既有來源。來源紀錄無法證明你已取得授權。
+
+如要先核對檔案，請在模型庫點選「本机预览」，或在對話中點選待上傳的附件。瀏覽器可在本機讀取最大 32 MiB 的模型。預覽時不會上傳檔案，使用模型庫的一般選取或拖放功能則會直接上傳。
 
 也可以點選「上传模型」，上傳自己的 [STL、OBJ 或未切片的 3MF 原始模型](docs/models.md)，每個檔案上限為 80 MiB。確認上傳後，網站會儲存完整原檔，管理員可讀取。請先移除私人資訊，勿上傳含 G-code 的已切片專案。本站只預覽幾何形狀，不會沿用原專案的列印設定。
 

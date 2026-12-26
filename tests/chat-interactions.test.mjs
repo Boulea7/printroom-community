@@ -1794,3 +1794,30 @@ test('a long local reply starts at the question and keeps an earlier reader in p
   assert.deepEqual(await plainReply(1800), { calls: [], y: 632 })
   assert.deepEqual(await plainReply(997, { detached: true }), { calls: [], y: 0 })
 })
+
+test('same-name local dimensions belong to a single queued file until explicitly uploaded', async () => {
+  const f = await boot()
+  f.render().stageFiles([file(), file('def')])
+  const [a, b] = f.render().batch.items
+  f.render().batch.measured(a.id, a.file, [16, 22, 8])
+  f.render().batch.measured(b.id, b.file, [32, 22, 8])
+  f.render().batch.measured(a.id, b.file, [44, 22, 8])
+  assert.equal(f.apiLog.length, 0)
+  assert.deepEqual(
+    Array.from(f.render().batch.items, (i) => i.dimensions),
+    [
+      [16, 22, 8],
+      [32, 22, 8],
+    ],
+  )
+  await f.render().batch.run(b.id, true)
+  const [first, second] = f.render().batch.items
+  assert.equal(first.status, 'queued')
+  assert.equal(second.status, 'ready')
+  assert.equal(second.selected, true)
+  assert.equal(f.apiLog.length, 1)
+  f.render().batch.remove(a.id)
+  f.render().batch.measured(a.id, a.file, [44, 22, 8])
+  assert.equal(f.render().batch.items.length, 1)
+  assert.equal(f.render().batch.items[0].id, b.id)
+})

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · **English** · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.7.3** · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
+**v0.7.4** · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Illustration of the H3C with AMS 3H" width="32%">
 
@@ -50,6 +50,8 @@ Open 创意工坊 and search for 手机架 (phone stand). Choose 斜倚手机架
 | [Smithsonian Open Access](docs/open-catalog.md) | Choose 获取开放目录 and search for “Chandra”. Preview eligible files and download an STL directly. Pick one part at a time from a ZIP. A download alone leaves your library unchanged. |
 
 After a [workshop import](docs/workshop.md), look up the [original design and any profile ID](docs/model-origin.md) in your own library. Reimporting the same file preserves its recorded source. A source link cannot establish permission to use a model.
+
+To check a file before uploading, click 本机预览 in the model library or open a pending chat attachment. The browser previews models up to 32 MiB locally. The regular file picker and drop zone in the library upload files immediately.
 
 You can also choose 上传模型 to upload an [STL, OBJ or source 3MF](docs/models.md) up to 80 MiB per file. The site stores the complete original, which administrators can read. Remove private metadata first and exclude sliced projects containing G-code. The preview uses geometry only and ignores the source project’s print settings.
 

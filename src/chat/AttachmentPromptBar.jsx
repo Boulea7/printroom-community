@@ -1,3 +1,4 @@
+import LocalFilePreview from '../ui/LocalFilePreview'
 /*! Adapted from Beautiful UI PromptBar.tsx, MIT © 2026 Shane Levine.
  * See ../upstream/beautiful/{LICENSE,raw/components/primitives/PromptBar.tsx}.
  * Use its token parser, icon, plus control and attachment chip. Real files
@@ -295,7 +296,7 @@ export function AttachmentChip({ chat, disabled, preview }) {
   const sizeLabel = dimensions ? ' · ' + dimensions.join(' × ') + ' mm' : ''
   const tag = attachmentTag(selected, chat.models)
   const description = (inlineModel ? '沿用的' : '') + kind + ' ' + name + sizeLabel + (tag ? ' · ' + tag : '')
-  const previewLabel = file ? '入库预览' : '预览'
+  const previewLabel = file ? '本机预览' : '预览'
   const geometry = geometryLabel(dimensions, before)
   const caption = catalog
     ? uploading
@@ -385,9 +386,19 @@ export function useAttachmentPreview(chat) {
     if (chat.file) setReplacement(item)
     else chat.attach(item)
   }
-  async function preview() {
+  const [localFile, setLocalFile] = useState(null)
+  const previewTrigger = useRef(null)
+  function preview(event) {
     if (chat.busy) return
-    const item = chat.file ? await chat.previewFile() : chat.model
+    previewTrigger.current = event.currentTarget
+    chat.setPreview(null)
+    if (chat.file) setLocalFile(chat.file)
+    else if (chat.model) setTarget(chat.model)
+  }
+  async function uploadPreview() {
+    if (chat.busy || chat.file !== localFile) return
+    setLocalFile(null)
+    const item = await chat.previewFile()
     if (!item) return
     chat.setPreview(null)
     setTarget(item)
@@ -422,10 +433,18 @@ export function useAttachmentPreview(chat) {
             </AlertDialogFooter>
           </AlertDialogPopup>
         </AlertDialog>
+      ) : localFile && localFile === chat.file ? (
+        <LocalFilePreview
+          file={localFile}
+          trigger={previewTrigger}
+          volume={chat.data?.catalog?.active?.volume}
+          onClose={() => setLocalFile(null)}
+          onUpload={uploadPreview}
+        />
       ) : (
         active && (
           <Dialog open onOpenChange={(open) => !open && setTarget(null)}>
-            <DialogPopup className="pc2-preview" bottomStickOnMobile={false}>
+            <DialogPopup className="pc2-preview" finalFocus={previewTrigger} bottomStickOnMobile={false}>
               <DialogHeader>
                 <DialogTitle>{target.name}</DialogTitle>
                 <DialogDescription>
