@@ -879,6 +879,113 @@ test('Drafting without dispatch covers creation, editing and parameter-only requ
   assert.equal(rendered.length, 6)
 })
 
+test('A short spoken resize uses the chosen attachment and keeps its print settings', async (t) => {
+  const cli = mockCli()
+  const execute = cli.agentCli.codexExec
+  let resize = { width: 48 }
+  cli.agentCli.codexExec = async (...args) => ({
+    ...(await execute(...args)),
+    kind: 'edit',
+    ...resize,
+  })
+  const settings = {
+    materialIds: ['w'],
+    layerHeight: 0.16,
+    nozzle: 0.4,
+    walls: 3,
+    infill: 20,
+    copies: 2,
+    supports: false,
+    scale: 100,
+  }
+  const request = '请把当前附件等比缩到宽四十八毫米，沿用它的颜色和全部打印设置。只出模型和参数，先别排队。'
+  const cases = [
+    [request, { width: 48 }],
+    ['宽度等比例缩至四十八毫米，先不入队。', { width: 48 }],
+    ['先别排队，把模型缩成四十八毫米宽。', { width: 48 }],
+    ['先不提交打印，调整附件，把深度缩到八毫米。', { depth: 8 }],
+    ['把附件缩为高五毫米。', { height: 5 }],
+    ['把它等比缩到百分之五十，先别排队。', { scale: 0.5 }],
+    ['缩至 75%，暂不入队。', { scale: 0.75 }],
+    ['把模型等比缩成一半。先别排队。', { scale: 0.5 }],
+    ['把它缩小 75%，先别排队。', { scale: 0.25 }],
+  ]
+  for (const provider of ['local', 'codex']) {
+    const { post, rendered } = await setup(t, cli)
+    for (const [message, target] of cases) {
+      resize = target
+      const result = (await post(message, { provider, modelId: 'm1', settings })).json()
+      assert.equal(result.provider, provider, message + ' · ' + (result.error ?? result.reply))
+      assert.equal(result.modelOperation, 'edit', result.reply)
+      assert.deepEqual(rendered.at(-1).spec, { kind: 'edit', ...target })
+      assert.deepEqual(result.settings, settings, message)
+      assert.doesNotMatch(result.reply, /前方工作量|你的队列位置/)
+      if (provider === 'codex') assert.equal(JSON.parse(cli.calls.at(-1).prompt).message, message)
+    }
+    if (provider === 'codex') {
+      assert.equal(cli.calls.length, cases.length)
+      resize = { width: 49 }
+      const mismatch = (await post(request, { provider, modelId: 'm1', settings })).json()
+      assert.match(mismatch.reply, /尺寸与本次要求不符/)
+    }
+    assert.equal(rendered.length, cases.length)
+  }
+})
+
+test('Short resize words cannot override a question, negative, example or queue request', async (t) => {
+  const cli = mockCli()
+  const execute = cli.agentCli.codexExec
+  cli.agentCli.codexExec = async (...args) => ({
+    ...(await execute(...args)),
+    kind: 'edit',
+    width: 48,
+  })
+  const { post, rendered } = await setup(t, cli)
+  for (const message of [
+    '不要把宽缩到四十八毫米，先别排队。',
+    '别把它缩到百分之五十，先别排队。',
+    '如果缩为宽48毫米，先不排队。',
+    '「等比缩到宽48毫米」，先别排队。',
+    '先别排队，打印后会收缩到宽48毫米。',
+    '填充缩到百分之五十，先别排队。',
+    '先别排队，材料冷却后会收缩到 98%。',
+    '先别排队，放到宽48毫米的盒子里。',
+    '先别排队，等比缩到宽四十八毫米还要等多久？',
+    '缩至 75%，先别排队。现在排到第几了？',
+    '先别排队，现在队列有几个任务？',
+  ]) {
+    const result = (await post(message, { provider: 'codex', modelId: 'm1' })).json()
+    assert.equal(result.provider, 'local', message)
+    assert.equal(result.model, undefined, message)
+  }
+  assert.equal(cli.calls.length, 0)
+  assert.equal(rendered.length, 0)
+  const direct = await setup(t, cli)
+  for (const message of ['不要把高度缩成五毫米。', '别缩到宽48毫米。', '打印后收缩为宽48毫米。']) {
+    for (const provider of ['local', 'codex']) {
+      const response = await direct.post(message, { provider, modelId: 'm1' })
+      assert.equal(response.statusCode, 200, message)
+      assert.equal(response.json().model, undefined, message)
+    }
+  }
+  assert.equal(direct.rendered.length, 0)
+})
+
+test('Short resize instructions keep the unit and conflicting-axis checks', async (t) => {
+  const { post, rendered } = await setup(t)
+  for (const message of [
+    '把它等比缩到宽四十八厘米，先别排队。',
+    '宽缩到48mm，宽缩成49mm。',
+    '等比缩到宽48mm，高缩到8mm，先不入队。',
+    '宽缩为48mm，缩到50%。',
+    '缩到宽-20mm。',
+  ]) {
+    const result = await post(message, { modelId: 'm1' })
+    assert.equal(result.statusCode, 400, message)
+  }
+  assert.equal(rendered.length, 0)
+})
+
 test('Deferral is not authorization to model, disclose private data or send queue questions', async (t) => {
   const cli = mockCli()
   const { post, rendered } = await setup(t, cli)

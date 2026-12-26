@@ -650,7 +650,12 @@ export function readSpoken(message, printer, selected = []) {
     )
   const parsed = quantities(terminology(input))
   const size = repairSize(corrections(parsed.text))
-  const fixed = filamentCorrections(size.text)
+  // 缩到 75% sets the final size. 缩小 75% removes 75%. Do not turn
+  // an infill change or a statement about shrinkage into a model edit.
+  const fixed = filamentCorrections(size.text).replace(
+    /(^|[,。;!]|等比例?|整体|模型|附件|原件|零件|盒子|它|请|帮我)\s*缩\s*(?:到|至|成|为)\s*(一半|(?=\d+(?:\.\d+)?\s*(?:%|倍|x)))/gi,
+    (_, subject, half) => subject + '缩放到' + (half ? '50%' : ''),
+  )
   const intent = settingsIntent(fixed)
   const supports = supportChoice(fixed)
   const { text, exclude, question } = colors(fixed)
