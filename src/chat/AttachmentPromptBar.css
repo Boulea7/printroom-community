@@ -129,3 +129,34 @@
     min-height: 36px;
   }
 }
+
+.pc2-picker .pc2-sources {
+  display: grid;
+  flex: none;
+  margin: 0 12px 8px;
+}
+.pc2-picker .pc2-sources > button {
+  padding-inline: 2px;
+  white-space: nowrap;
+}
+@media (max-width: 400px) {
+  .pc2-picker .pc2-site,
+  .pc2-picker [data-slot='command-item'] .pc2-outbound {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
+.pc2-picker .pc2-site-fact {
+  display: inline-block;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.pc2-picker .pc2-model-row small {
+  text-wrap: pretty;
+}

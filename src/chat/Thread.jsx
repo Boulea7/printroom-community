@@ -103,6 +103,7 @@ import {
   TooltipIconButton as SharedTooltipIconButton,
 } from '../ui/ChatParts'
 import { FileTypeIcon } from './AttachmentPromptBar'
+import { hotendRoute } from '../h3c-materials.mjs'
 import { formatTime } from '../preview-settings.mjs'
 import { modelEstimate, splitChatMessagePreview, workshopLink } from './reply.mjs'
 import { LiveText, EntityChip } from '../upstream/beautiful/Chat'
@@ -381,14 +382,15 @@ const defaultComponents = memoizeMarkdownComponents({
     <p className={cn('aui-md-p my-3 leading-relaxed first:mt-0 last:mb-0', className)} {...props} />
   ),
   a: ({ className, href, children }) =>
-    /^https?:\/\//i.test(href || '') || workshopLink(href) ? (
+    /^https?:\/\//i.test(href || '') || workshopLink(href) || hotendRoute(href) ? (
       <a
         className={cn('aui-md-a underline underline-offset-2', className)}
-        href={workshopLink(href) ? '/' + href : href}
+        href={workshopLink(href) || hotendRoute(href) ? '/' + href : href}
         target="_blank"
         rel="noopener noreferrer"
       >
         {children}
+        {hotendRoute(href) && <span className="sr-only">（在新标签页打开指南）</span>}
         {workshopLink(href) && <span className="sr-only">（在新标签页打开工坊）</span>}
       </a>
     ) : (

@@ -103,12 +103,36 @@ const h3cOnly = (device) => device?.id === 'h3c' && device.support === 'h3c'
 const tpu = /\bTPU(?=\b|\d)/i
 const noFineNozzle =
   /^(?:PLA (?:MARBLE|SPARKLE|GLOW|WOOD)|(?:PLA|PETG|ASA|PA6|PAHT|PET|PPA|PPS)[- ]CF|(?:ABS|PA6)[- ]GF|(?:PLA|ASA) AERO|SUPPORT FOR (?:ABS|PA\/PET)|PVA|TPU ?(?:95A(?: HF)?|90A|85A|75A|FOR AMS))$/
-const series = (m) =>
-  String(m.material ?? '')
+export function materialSeries(name) {
+  return String(name ?? '')
     .normalize('NFKC')
-    .trim()
-    .replace(/\s+/g, ' ')
     .toUpperCase()
+    .replace(/[\s_\p{Dash_Punctuation}\u2212]+/gu, ' ')
+    .trim()
+    .replace(/^GENERICTPU$/, 'GENERIC TPU')
+    .replace(/^TPU ?FOR ?AMS$/, 'TPU FOR AMS')
+    .replace(/^(PLA)(MARBLE|SPARKLE|GLOW|WOOD|GALAXY|SILK.*)$/, '$1 $2')
+    .replace(/^(PLA|PETG)(TRANSLUCENT)$/, '$1 $2')
+    .replace(/^(?:SUPPORT ?FOR ?)(PA ?\/ ?PET|ABS)$/, (_, name) => 'SUPPORT FOR ' + name.replaceAll(' ', ''))
+    .replace(/^(PLA|ASA)(AERO)$/, '$1 $2')
+    .replace(/^(TPU)(?=\d)/, '$1 ')
+    .replace(/^(TPU \d{2,3}) ([AD])/, '$1$2')
+    .replace(/^(TPU \d{2,3}[AD])HF$/, '$1 HF')
+    .replace(/^(PLA|PETG|ASA|ABS|PA6|PAHT|PET|PPA|PPS) ?(CF|GF)$/, '$1-$2')
+}
+const series = (item) => materialSeries(item.material)
+
+// The default preflight assumes a standard hotend, or the dedicated 2.85 mm
+// hotend for direct feed. It does not infer an installed nozzle or an HF head.
+export function h3cNozzleLevel(item, nozzle) {
+  const name = series(item)
+  if (nozzle === 0.2) {
+    if (item.diameter === 2.85 || noFineNozzle.test(name)) return 'blocked'
+    if (/^(?:PLA GALAXY|PLA TRANSLUCENT|PETG TRANSLUCENT)$/.test(name)) return 'caution'
+  }
+  if (nozzle >= 0.6 && /^(?:PLA SILK|(?:PLA|ASA) AERO)/.test(name)) return 'caution'
+  return 'ok'
+}
 
 // Keep nozzle compatibility, feed paths and inter-material adhesion separate.
 // https://wiki.bambulab.com/zh/h3c/manual/tpu-printing-guide
@@ -170,12 +194,9 @@ export function materialAdvisories(selected, settings, active, manualSlots = [],
     notices.push('增强或夜光耗材请核对耐磨喷嘴和进料阻力，优先考虑外挂料盘。')
   if (items.some((m) => /^(?:PC|PC FR)$/.test(series(m))))
     notices.push('PC 在 AMS 3H 进退料时容易断裂，请核对外挂进料方案。')
-  if (
-    settings.nozzle === 0.2 &&
-    items.some((m) => /^(?:PLA GALAXY|PLA TRANSLUCENT|PETG TRANSLUCENT)$/.test(series(m)))
-  )
+  if (settings.nozzle === 0.2 && items.some((m) => h3cNozzleLevel(m, settings.nozzle) === 'caution'))
     notices.push('该系列不推荐 0.2 mm 喷嘴，建议改用 0.4 mm 并重新切片。')
-  if (settings.nozzle >= 0.6 && items.some((m) => /^(?:PLA SILK|(?:PLA|ASA) AERO)/.test(series(m))))
+  if (settings.nozzle >= 0.6 && items.some((m) => h3cNozzleLevel(m, settings.nozzle) === 'caution'))
     notices.push('丝绸或发泡系列不推荐当前大口径喷嘴，建议核对 0.4 mm 方案。')
   if (items.length > 1 && items.some((m) => series(m) === 'PLA SILK DUAL COLOR'))
     notices.push('双拼丝绸料在换色时可能翻转串色，建议单色试打。')
@@ -194,9 +215,9 @@ export function materialWarning(selected, settings, active) {
     if (!h3cOnly(active)) continue
     if (m.diameter === 2.85) {
       if (settings.nozzle === 0.2) return '软料专用路径不支持 0.2 mm 喷嘴。'
-      if (!tpu.test(m.material)) return 'H3C 的 2.85 mm 直入口仅用于适配的 TPU 软料。'
+      if (!tpu.test(series(m))) return 'H3C 的 2.85 mm 直入口仅用于适配的 TPU 软料。'
     }
-    if (settings.nozzle === 0.2 && noFineNozzle.test(series(m)))
+    if (h3cNozzleLevel(m, settings.nozzle) === 'blocked')
       return m.material + ' 不支持 H3C 的 0.2 mm 喷嘴，请调整喷嘴或选材。'
   }
   if (settings.layerHeight > settings.nozzle * 0.8 + 1e-6) return '层高不得超过喷嘴直径的 80%。'

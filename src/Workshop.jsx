@@ -59,7 +59,15 @@ import { Checkbox } from './upstream/coss/ui/checkbox'
 import { Input } from './upstream/coss/ui/input'
 import { Select, SelectItem, SelectTrigger, SelectPopup, SelectValue } from './upstream/coss/ui/select'
 import { useCopyToClipboard } from './upstream/coss/hooks/use-copy-to-clipboard'
-import { fitsVolume, readMakerPaste, relatedModels, searchModels, workshopRoute } from './workshop/search.mjs'
+import {
+  fitsVolume,
+  makerKeyword,
+  readMakerPaste,
+  relatedModels,
+  searchModels,
+  workshopCollection,
+  workshopRoute,
+} from './workshop/search.mjs'
 import { showcaseChecklist } from './workshop/showcase.mjs'
 import { localModels } from './workshop/catalog.mjs'
 import { FileSourceDetails } from './workshop/SourceDetails'
@@ -513,6 +521,7 @@ function ModelDetail({ item, close, heart, forget, props, open, returning, markP
             </span>
             <DialogTitle>{item.title}</DialogTitle>
             <DialogDescription>
+              {item.originalTitle && <>原作《{item.originalTitle}》 · </>}
               {item.author && linked ? '@' + item.author + ' · ' : ''}
               {item.description}
             </DialogDescription>
@@ -810,15 +819,7 @@ function WorkshopSession(props) {
   const [add, setAdd] = useState(false)
   const [persisted, setPersisted] = useState(true)
   const [forget, setForget] = useState(false)
-  const all = new Map([...makerModels, ...localModels].map((item) => [item.id, item]))
-  for (const link of library.links) {
-    const item = all.get(link.id)
-    all.set(link.id, {
-      ...(item || link),
-      title: link.title === 'MakerWorld #' + link.modelId && item ? item.title : link.title,
-      category: '我的链接',
-    })
-  }
+  const { all, maker, stars, recent } = workshopCollection(localModels, makerModels, library)
   const returning = library.recent.includes(pendingId) && all.get(pendingId)
   function markPending(item, completedId) {
     if (completedId && completedId !== pendingId) return
@@ -828,19 +829,17 @@ function WorkshopSession(props) {
     setPendingMaker(user.historyId, item)
     setPendingId(item?.id ?? null)
   }
-  const byId = (ids) => ids.map((id) => all.get(id)).filter(Boolean)
-  const maker = [...new Set([...library.links, ...makerModels].map((x) => x.id))]
-  const base = {
-    all: [...localModels, ...byId(maker)],
-    open: [],
-    local: localModels,
-    maker: byId(maker),
-    stars: byId(library.favorites),
-    recent: byId(library.recent),
-  }[section]
+  const base = { all: [...localModels, ...maker], open: [], local: localModels, maker, stars, recent }[
+    section
+  ]
+  const categories = [
+    '',
+    ...new Set(base.flatMap((item) => (item.savedLink ? ['我的链接', item.category] : [item.category]))),
+  ]
+  const category = categories.includes(filter) ? filter : ''
   const parsed = readMakerPaste(query)
   const pastedAddress = /https?:\/\//i.test(query)
-  const selected = searchModels(base, { ...limits, query, category: filter, region, volume: device?.volume })
+  const selected = searchModels(base, { ...limits, query, category, region, volume: device?.volume })
   function store(next) {
     setLibrary(next)
     const ok = saveWorkshop(user.historyId, next, remember)
@@ -905,11 +904,8 @@ function WorkshopSession(props) {
     const links = [item, ...library.links.filter((x) => x.id !== item.id)]
     setAdd(false)
     reset('maker')
-    const listed = all.get(item.id)
-    const chosen = listed
-      ? { ...listed, title: item.title === 'MakerWorld #' + item.modelId ? listed.title : item.title }
-      : item
-    open(chosen, { ...library, links })
+    const next = { ...library, links }
+    open(workshopCollection(localModels, makerModels, next).all.get(item.id), next)
   }
   function remove() {
     const id = detail.id
@@ -938,17 +934,22 @@ function WorkshopSession(props) {
     limits.order === 'smallest' && '尺寸从小到大',
   ].filter(Boolean)
   const featured =
-    (overview || section === 'local') && !filter && !query.trim() && !labels.length && localModels.length > 1
+    (overview || section === 'local') &&
+    !category &&
+    !query.trim() &&
+    !labels.length &&
+    localModels.length > 1
   const list = featured ? selected.filter((item) => item !== localModels[index]) : selected
   const references = overview ? list.filter((item) => item.url) : []
   const primary = overview ? list.filter((item) => !item.url) : list
   const heart = (item) => <HeartButton item={item} library={library} toggle={toggle} />
-  const categories = ['', ...new Set(base.map((m) => m.category))]
   const categoryOptions = categories.map((key) => ({ value: key, label: key || '全部用途' }))
   const previewLink = parsed && (all.get(parsed.id) || parsed)
   const isSaved = (id) => library.links.some((x) => x.id === id)
+  const externalWord = makerKeyword(query, library.links, category)
   const showExternal = !pastedAddress && (online || (query.trim() && (overview || section === 'local')))
-  const grid = (items) => (items.length ? <Cards {...{ items, open, heart }} /> : null)
+  const grid = (items) =>
+    items.length ? <Cards {...{ items, open, heart }} materials={props.data.materials} /> : null
   return (
     <div className="ws">
       <header className="ws-top">
@@ -1025,7 +1026,7 @@ function WorkshopSession(props) {
               <Button onClick={() => setQuery('')}>清除链接</Button>
             </div>
           )}
-          {online && showExternal && <MakerSearch query={query} />}
+          {online && showExternal && <MakerSearch keyword={externalWord} filtered={!!query.trim()} />}
           {featured && <Featured open={open} index={index} setIndex={setIndex} />}
           {(personal || online) && (
             <div className="ws-line">
@@ -1056,15 +1057,15 @@ function WorkshopSession(props) {
                     key={key}
                     size="small"
                     shape="round"
-                    aria-pressed={filter === key}
-                    variant={filter === key ? 'primary' : 'ghost'}
+                    aria-pressed={category === key}
+                    variant={category === key ? 'primary' : 'ghost'}
                     onClick={() => setFilter(key)}
                   >
                     {key || '全部用途'}
                   </Button>
                 ))}
               </div>
-              <Select items={categoryOptions} value={filter} onValueChange={setFilter}>
+              <Select items={categoryOptions} value={category} onValueChange={setFilter}>
                 <SelectTrigger className="ws-category" aria-label="按用途筛选">
                   <SelectValue />
                 </SelectTrigger>
@@ -1077,7 +1078,15 @@ function WorkshopSession(props) {
                 </SelectPopup>
               </Select>
               {online ? (
-                <div className="ws-region">
+                <div className="ws-region" role="group" aria-label="筛选 MakerWorld 作品">
+                  <Button
+                    size="small"
+                    variant={limits.withProfile ? 'primary' : 'ghost'}
+                    aria-pressed={!!limits.withProfile}
+                    onClick={() => setLimits({ ...limits, withProfile: !limits.withProfile })}
+                  >
+                    附配置链接
+                  </Button>
                   {Object.entries(regions).map(([id, label]) => (
                     <Button
                       key={id}
@@ -1100,6 +1109,14 @@ function WorkshopSession(props) {
                   尺寸筛选{labels.length ? ' · ' + labels.length : ''}
                 </Button>
               )}
+            </div>
+          )}
+          {online && limits.withProfile && !pastedAddress && (
+            <div className="ws-line ws-profile-note">
+              <small>共 {selected.length} 件附打印配置链接，请到原站核对机型和材料。</small>
+              <Button size="small" variant="text" icon={X} onClick={() => setLimits({})}>
+                清除配置筛选
+              </Button>
             </div>
           )}
           {labels.length > 0 && (
@@ -1168,7 +1185,7 @@ function WorkshopSession(props) {
               </div>
             </div>
           )}
-          {!online && showExternal && <MakerSearch query={query} />}
+          {!online && showExternal && <MakerSearch keyword={externalWord} filtered={!!query.trim()} />}
         </>
       )}
       {filterOpen && (
@@ -1239,19 +1256,31 @@ function Heading({ title, count, note, children }) {
   )
 }
 
-function MakerSearch({ query }) {
+function MakerSearch({ keyword, filtered }) {
   return (
     <Block className="ws-sites" variant="filled">
       <div>
         <strong>
           <Globe size={17} />
-          {query.trim() ? '到 MakerWorld 继续搜索' : 'MakerWorld 精选'}
+          {keyword ? '到 MakerWorld 继续搜索' : filtered ? '在 MakerWorld 浏览更多作品' : 'MakerWorld 精选'}
         </strong>
-        <small>本站只搜已收录作品。打开原站会带上搜索词，下载模型后可在这里导入。</small>
+        <small>
+          {keyword
+            ? '本站只搜已收录作品。下方按钮会把搜索词带到原站。'
+            : filtered
+              ? '本次搜索只在站内进行。下方按钮不带搜索词。'
+              : '本站只展示精选作品。到原站下载后，可在这里导入。'}
+        </small>
       </div>
       <div className="ws-line">
         {Object.entries(regions).map(([id, label]) => (
-          <Button key={id} href={makerSearch(query, id)} {...external} icon={ArrowUpRight} iconPosition="end">
+          <Button
+            key={id}
+            href={makerSearch(keyword, id)}
+            {...external}
+            icon={ArrowUpRight}
+            iconPosition="end"
+          >
             {label}搜索
           </Button>
         ))}
@@ -1260,7 +1289,25 @@ function MakerSearch({ query }) {
   )
 }
 
-function Cards({ items, open, heart }) {
+function ReferenceMeta({ item, materials }) {
+  const kit = showcaseChecklist(item, materials)
+  const pending = kit?.rows.filter((row) => !['有已验收余量', '五色有余量'].includes(row.status)).length
+  return (
+    <span className="ws-reference-meta">
+      {item.profileId && <span>配置 #{item.profileId}</span>}
+      {kit && (
+        <span>
+          H3C · {!kit.rows.length ? '核对配件' : pending ? pending + ' 项备料待核' : '核对单卷余量'}
+        </span>
+      )}
+      <span className="ws-open">
+        查看与导入 <ChevronRight size={14} aria-hidden />
+      </span>
+    </span>
+  )
+}
+
+function Cards({ items, open, heart, materials }) {
   const compact = items.some((item) => item.url)
   return (
     <Grid className={compact ? 'ws-grid ws-market' : 'ws-grid'} gap={18} rows={4}>
@@ -1284,9 +1331,11 @@ function Cards({ items, open, heart }) {
               classNames={{ image: 'ws-cover', body: 'ws-body', title: 'ws-title' }}
               className="ws-tile"
               meta={
-                compact ? (
+                item.url ? (
+                  <ReferenceMeta item={item} materials={materials} />
+                ) : compact ? (
                   <span className="ws-open">
-                    {item.url ? '查看与导入' : '查看模型'} <ChevronRight size={14} />
+                    查看模型 <ChevronRight size={14} />
                   </span>
                 ) : (
                   <span className="ws-spec">

@@ -2,7 +2,7 @@
 
 **简体中文** · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.7.8** · [自托管](docs/operations.md) · [机型目录](docs/catalog.md) · [CLI 与 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [开发](docs/architecture.md)
+**v0.8.0** · [自托管](docs/operations.md) · [机型目录](docs/catalog.md) · [CLI 与 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [开发](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C 与 AMS 3H 的三维示意图" width="32%">
 
@@ -11,6 +11,8 @@
 **一个站点只给一台机器排队。** 默认机型是 Bambu Lab H3C + AMS 3H。没有接入设备状态也能收单。设备离线时，即使前面没人排队，开打时间也要等机主确认。网页不会启动打印机。
 
 启动本机服务后打开 [工作台](http://127.0.0.1:38164/) · [创意工坊](http://127.0.0.1:38164/#workshop) · [模型库](http://127.0.0.1:38164/#models) · [对话](http://127.0.0.1:38164/#chat)
+
+在 H3C 上使用 [喷嘴与进料速查](http://127.0.0.1:38164/#guide?hotend=tpu-75a) 核对线径、热端与进料方式。对话里的[工坊搜索](docs/workshop.md)也能找回个人链接和收藏。
 
 <br clear="right">
 
@@ -108,7 +110,7 @@ mkdir -p -m 700 "$PRINTROOM_DATA"
 
 ## 终端与 Agent
 
-从「账号设置 → CLI 与技能」下载 CLI 和 MCP，两个包均为 0.3.2。在下载目录运行下列命令，替换示例用户名和站点。只用终端时可以只安装 `printroom.tgz`。
+从「账号设置 → CLI 与技能」下载 CLI 和 MCP，两个包均为 0.3.3。在下载目录运行下列命令，替换示例用户名和站点。只用终端时可以只安装 `printroom.tgz`。
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz

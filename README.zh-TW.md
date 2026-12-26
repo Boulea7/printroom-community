@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.7.8** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
+**v0.8.0** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C 搭配 AMS 3H 的 3D 示意圖" width="32%">
 
@@ -11,6 +11,8 @@
 **每個網站只為一台印表機安排列印順序。** 預設機型為 Bambu Lab H3C 搭配 AMS 3H。即使未連接印表機取得狀態，網站仍可接單。印表機離線時，即使沒人排隊，也要等機主確認開始時間。網頁不會啟動列印。
 
 啟動本機服務後，即可開啟[工作台](http://127.0.0.1:38164/)、[創意工坊](http://127.0.0.1:38164/#workshop)、[模型庫](http://127.0.0.1:38164/#models)或[對話](http://127.0.0.1:38164/#chat)。介面和多數指南使用簡體中文，以下保留介面原文和搜尋範例。
+
+H3C 可用[噴嘴與進料速查](http://127.0.0.1:38164/#guide?hotend=tpu-75a)確認線徑、熱端和進料方式。在對話中[搜尋工坊](docs/workshop.md)也能找回自己儲存的連結和收藏。
 
 <br clear="right">
 
@@ -110,7 +112,7 @@ mkdir -p -m 700 "$PRINTROOM_DATA"
 
 ## 終端機與 Agent
 
-從「账号设置 → CLI 与技能」下載 CLI 和 MCP，兩個套件的版本皆為 0.3.2。在下載目錄執行以下指令，請替換範例中的使用者名稱和網站網址。只用終端機時，安裝 `printroom.tgz` 即可。
+從「账号设置 → CLI 与技能」下載 CLI 和 MCP，兩個套件的版本皆為 0.3.3。在下載目錄執行以下指令，請替換範例中的使用者名稱和網站網址。只用終端機時，安裝 `printroom.tgz` 即可。
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz

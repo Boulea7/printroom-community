@@ -1,4 +1,7 @@
 import { importWorkshop } from '../workshop/import.mjs'
+import { localModels } from '../workshop/catalog.mjs'
+import { makerModels, loadWorkshop } from '../workshop/makerworld.mjs'
+import { readMakerPaste, searchModels, workshopCollection } from '../workshop/search.mjs'
 
 // Keep the original file available for local preview and suspended drafts. Only an
 // exact file selected here may use server-side import, never a matching filename.
@@ -90,6 +93,52 @@ export function splitWorkshopQuery(query) {
   const terms = query.trim().replace(/\s+/g, ' ')
   const clean = terms.replace(/(?:^|\s)(?:maker ?worl?d|mw)(?=\s|$|\p{Script=Han})/giu, '')
   return { makerOnly: clean !== terms, query: clean.trim() }
+}
+
+const published = [...localModels, ...makerModels]
+const publishedIds = new Set(published.map((item) => item.id))
+const publicTerms = new Map()
+for (const item of published) {
+  for (const term of [item.title, item.category, item.material, ...(item.keywords || '').split(/\s+/)]) {
+    if (term) publicTerms.set(term.toLowerCase(), term)
+  }
+}
+
+export function workshopSources(historyId, options) {
+  const { maker, stars, recent } = workshopCollection(
+    localModels,
+    makerModels,
+    loadWorkshop(historyId, options),
+  )
+  return {
+    全部: [...localModels, ...maker],
+    我的链接: maker.filter((item) => item.savedLink),
+    收藏: stars,
+    最近: recent,
+  }
+}
+
+// Derive the outbound keyword from the public catalogue itself. No free-form
+// input, bookmark name or private search is copied to a new tab.
+export function pickWorkshop(sources, section, query) {
+  const { makerOnly, query: terms } = splitWorkshopQuery(query)
+  const pasted = readMakerPaste(query)
+  const items = sources[section]
+  const results = searchModels(makerOnly ? items.filter((item) => item.url) : items, { query: terms })
+  const publicWord =
+    section === '全部' && !results.some((item) => item.savedLink) && publicTerms.get(terms.toLowerCase())
+  const tab = workshopTab({
+    maker: pasted,
+    query: publicWord || '',
+    makerOnly: section === '全部' && makerOnly,
+  })
+  return { results, pasted, tab }
+}
+
+export function workshopItemTab(item) {
+  if (publishedIds.has(item.id)) return workshopTab({ itemId: item.id })
+  const maker = readMakerPaste(item.url)
+  return workshopTab({ maker: maker?.id === item.id ? maker : null })
 }
 
 // An edited STL often has the same filename (and even the same dimensions)

@@ -1,3 +1,4 @@
+import { h3cOnly, h3cPreset, hotendPath } from './h3c-materials.mjs'
 import { Collapsible, CollapsibleTrigger, CollapsiblePanel } from './upstream/coss/ui/collapsible'
 import { useState, useEffect, useRef } from 'react'
 import {
@@ -544,6 +545,15 @@ function FilamentGuide({ device, item, onApply, navigate, ask }) {
       )}
       {!onApply && (
         <div className="mat-quick">
+          {h3cOnly(device) && h3cPreset(template?.material, template?.diameter) && (
+            <a
+              href={hotendPath(h3cPreset(template.material, template.diameter))}
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              喷嘴与进料 <ArrowUpRight />
+            </a>
+          )}
           {template?.source?.startsWith('https://') && (
             <a href={template.source} rel="noreferrer" target="_blank">
               参考来源 <ArrowUpRight />

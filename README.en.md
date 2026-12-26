@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · **English** · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.7.8** · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
+**v0.8.0** · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Illustration of the H3C with AMS 3H" width="32%">
 
@@ -11,6 +11,8 @@ Share a 3D printer with friends, a club or a small workshop. Members can pick a 
 **Each site queues jobs for one active printer.** The default is a Bambu Lab H3C with AMS 3H. The queue works without telemetry. When the printer is offline, even an empty queue requires the operator to confirm a start time. The website never starts the printer.
 
 After starting the local server, open the [dashboard](http://127.0.0.1:38164/), [workshop](http://127.0.0.1:38164/#workshop), [model library](http://127.0.0.1:38164/#models) or [chat](http://127.0.0.1:38164/#chat). The interface and most guides are in Chinese.
+
+On H3C, check filament diameter, hotend and feed path in the [compatibility guide](http://127.0.0.1:38164/#guide?hotend=tpu-75a). In chat, [search the workshop](docs/workshop.md) to reopen saved links and favorites.
 
 <br clear="right">
 
@@ -110,7 +112,7 @@ Use `prepare` to export a geometry-only STL with copies, scale and relative plac
 
 ## Terminal and agents
 
-Download the CLI and MCP packages (both version 0.3.2) from 账号设置 → CLI 与技能. Run these commands in your download directory and replace the sample username and site. Terminal-only use requires just `printroom.tgz`.
+Download the CLI and MCP packages (both version 0.3.3) from 账号设置 → CLI 与技能. Run these commands in your download directory and replace the sample username and site. Terminal-only use requires just `printroom.tgz`.
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz

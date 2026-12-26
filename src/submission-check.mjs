@@ -1,9 +1,22 @@
 import { stockOf } from './material-stock.mjs'
-import { settingsFrom, usesGeometry } from './preview-settings.mjs'
+import { h3cNozzleLevel, materialWarning, settingsFrom, usesGeometry } from './preview-settings.mjs'
 
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2 })
 export const mass = (n) =>
   n >= 1000 && n % 10 === 0 ? number.format(n / 1000) + ' kg' : number.format(n) + ' g'
+
+// Check one material at a time. An unavailable spool or a slot conflict
+// should not disable every diameter while the user is correcting a draft.
+export function nozzleOptions(selected, active) {
+  const materials = selected.filter((item) => item && !materialWarning([item], {}, active))
+  const h3c = active.id === 'h3c' && active.support === 'h3c'
+  return active.nozzles.map((value) => {
+    const nozzle = { nozzle: value }
+    const disabled = materials.some((item) => !!materialWarning([item], nozzle, active))
+    const caution = h3c && !disabled && materials.some((item) => h3cNozzleLevel(item, value) === 'caution')
+    return { value, disabled, caution }
+  })
+}
 
 export function stockLine(material) {
   const { verifiedG, pendingG, maxVerifiedRollG } = stockOf(material)

@@ -799,9 +799,15 @@
   transform: rotate(180deg);
 }
 .ps-advanced {
+  container: ps-settings / inline-size;
   display: grid;
   gap: 12px;
   padding: 14px 4px 4px;
+}
+@container ps-settings (max-width: 338px) {
+  .ps-advanced .ps-grid > :nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .ps-advanced-toggle svg {
@@ -1120,4 +1126,19 @@
   .ps-mobile button svg {
     display: none;
   }
+}
+
+.ps-hotend-link {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  min-height: 32px;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+.ps-hotend-link:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }

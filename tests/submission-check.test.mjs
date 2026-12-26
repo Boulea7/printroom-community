@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
+import { h3cProfile, h3cSeries } from '../src/h3c-materials.mjs'
 import { h3c } from '../src/catalog.mjs'
 import {
   tpuSlotHint,
@@ -12,6 +13,7 @@ import {
 } from '../src/preview-settings.mjs'
 import {
   mass,
+  nozzleOptions,
   packagingTips,
   stockLine,
   stockCheck,
@@ -276,4 +278,64 @@ test('Server enforces the same nozzle checks but accepts a TPU job with a PLA su
   const res = await post({ ...sliced, materialIds: [soft.id, verified.id], supports: true })
   assert.equal(res.statusCode, 200, res.body)
   assert.equal(res.json().job.status, 'queued')
+})
+
+test('Nozzle picker follows the submission rules without changing the draft or hiding its previous value', () => {
+  const choices = (...items) =>
+    nozzleOptions(items, h3c)
+      .filter((n) => n.disabled)
+      .map((n) => n.value)
+  const before = structuredClone(soft)
+  assert.deepEqual(choices(), [])
+  assert.deepEqual(choices(verified), [])
+  assert.deepEqual(choices(soft), [0.2])
+  assert.deepEqual(choices(verified, soft), [0.2])
+  assert.deepEqual(choices(soft, undefined), [0.2])
+  assert.deepEqual(choices(soft, { ...soft, id: 'second' }), [0.2])
+  assert.deepEqual(choices({ ...verified, material: 'TPU 95A HF' }), [0.2])
+  assert.deepEqual(choices({ ...verified, material: 'PLA Glow' }), [0.2])
+  assert.deepEqual(choices({ ...verified, material: 'PLA Galaxy' }), [])
+  assert.deepEqual(choices({ ...soft, available: false }), [])
+  const other = { ...h3c, id: 'manual', support: 'manual', nozzles: [0.2, 0.4] }
+  assert.deepEqual(nozzleOptions([soft], other), [
+    { value: 0.2, disabled: false, caution: false },
+    { value: 0.4, disabled: false, caution: false },
+  ])
+  assert.deepEqual(soft, before)
+})
+
+test('The menu distinguishes discouraged choices from blocked ones even in a mix', () => {
+  const choices = (...names) =>
+    nozzleOptions(
+      names.map((material, i) => ({ ...verified, id: String(i), material })),
+      h3c,
+    )
+  const caution = (...names) =>
+    choices(...names)
+      .filter((n) => n.caution)
+      .map((n) => n.value)
+  assert.deepEqual(caution('PLA Basic'), [])
+  assert.deepEqual(caution('PLA Galaxy'), [0.2])
+  assert.deepEqual(caution('PETG Translucent', 'PLA Silk+'), [0.2, 0.6, 0.8])
+  assert.deepEqual(caution('PLA Aero'), [0.6, 0.8])
+  assert.deepEqual(choices('PLA Galaxy', 'PLA Glow')[0], { value: 0.2, disabled: true, caution: false })
+  assert.deepEqual(caution('PC', 'PLA Glow'), [])
+})
+
+test('Each material guide row agrees with the nozzle menu and the submitted job, including compact labels', () => {
+  for (const name of h3cSeries) {
+    const profile = h3cProfile(name, h3c)
+    const ref = profile.hotends[profile.diameter === 2.85 ? 2 : 0].choices
+    for (const material of [name, name.replaceAll('-', '‑'), name.replace(/[- ]/g, ''), name.toLowerCase()]) {
+      const roll = { ...verified, material, diameter: profile.diameter }
+      for (const choice of nozzleOptions([roll], h3c)) {
+        const level = ref.find((n) => n.value === choice.value).level
+        const disabled = level === 'absent' || level === 'blocked'
+        const tag = material + ' · ' + choice.value
+        assert.equal(choice.disabled, disabled, tag)
+        assert.equal(choice.caution, level === 'caution', tag)
+        assert.equal(!!materialWarning([roll], { nozzle: choice.value }, h3c), disabled, tag)
+      }
+    }
+  }
 })

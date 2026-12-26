@@ -22,17 +22,16 @@ import {
   CommandList,
   CommandPanel,
 } from '../upstream/coss/ui/command'
-import { localModels } from '../workshop/catalog.mjs'
-import { makerModels } from '../workshop/makerworld.mjs'
-import { readMakerPaste, searchModels } from '../workshop/search.mjs'
+import { SegmentedControl } from '../ui/SegmentedControl'
 import { workshopBytes } from '../workshop/import.mjs'
 import {
   catalogFile,
   catalogItem,
   attachmentTag,
   pickLibrary,
-  splitWorkshopQuery,
-  workshopTab,
+  pickWorkshop,
+  workshopItemTab,
+  workshopSources,
 } from './picker.mjs'
 import { formatFileSize } from '../model-size.mjs'
 import { Button } from '../upstream/coss/ui/button'
@@ -125,7 +124,14 @@ export function summary(item) {
     .join(' · ')
 }
 
-const allModels = [...localModels, ...makerModels]
+function emptyWorkshop(section, query, pasted) {
+  if (pasted) return '此处未找到该链接，可在工坊核对来源。'
+  if (section === '全部') return '没有匹配的模型。可到工坊继续搜索。'
+  if (query) return '这里没有匹配的作品，试试「全部」。'
+  if (section === '我的链接') return '还没有保存链接。可在工坊保存 MakerWorld 作品。'
+  if (section === '收藏') return '还没有收藏。可在工坊点击作品旁的爱心。'
+  return '暂无最近浏览的作品。'
+}
 
 // coss Command owns keyboard navigation, focus trapping, and the active item.
 // Keep library searches private, even when users switch to the public catalogue.
@@ -149,17 +155,28 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
   const [error, setError] = useState('')
   const request = useRef(null)
   useLayoutEffect(() => () => request.current?.abort(), [])
-  const { makerOnly, query: terms } = splitWorkshopQuery(query)
-  const pasted = workshop && readMakerPaste(query)
-  const results = useMemo(
-    () =>
-      workshop
-        ? searchModels(makerOnly ? makerModels : allModels, { query: terms })
-        : pickLibrary(chat.models, query),
-    [workshop, makerOnly, terms, chat.models, query],
+  const [section, setSection] = useState('全部')
+  const [revision, refresh] = useState(0)
+  const historyId = chat.user?.historyId
+  useLayoutEffect(() => {
+    if (!workshop) return
+    const update = () => refresh((value) => value + 1)
+    window.addEventListener('storage', update)
+    window.addEventListener('focus', update)
+    return () => {
+      window.removeEventListener('storage', update)
+      window.removeEventListener('focus', update)
+    }
+  }, [workshop])
+  const sources = useMemo(
+    () => (workshop ? workshopSources(historyId) : null),
+    [workshop, historyId, revision],
+  )
+  const { results, pasted, tab } = useMemo(
+    () => (sources ? pickWorkshop(sources, section, query) : { results: pickLibrary(chat.models, query) }),
+    [sources, section, query, chat.models],
   )
   const label = workshop ? '搜索创意工坊' : '搜索我的模型'
-  const tab = workshopTab({ maker: pasted, query: terms, makerOnly })
   function dismiss() {
     request.current?.abort()
     close()
@@ -193,7 +210,7 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
     <CommandDialog open onOpenChange={(value) => !value && dismiss()}>
       <CommandDialogPopup aria-label={label} className="pc2-picker" finalFocus={chat.composer}>
         <Command
-          items={workshop ? allModels : chat.models}
+          items={sources ? sources[section] : chat.models}
           filteredItems={results}
           value={query}
           onValueChange={setQuery}
@@ -206,7 +223,7 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
               autoComplete="off"
               spellCheck={false}
               readOnly={!!reading}
-              placeholder={workshop ? '搜索站内模型或 MakerWorld 精选…' : '搜索文件名、尺寸、格式或编号…'}
+              placeholder={workshop ? '搜索作品、链接或配置号…' : '搜索文件名、尺寸、格式或编号…'}
               showClear={!reading}
               clearProps={{ 'aria-label': '清除搜索' }}
             />
@@ -214,12 +231,20 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
               <X />
             </Button>
           </div>
+          {sources && (
+            <SegmentedControl
+              className="pc2-sources"
+              label="工坊来源"
+              options={Object.keys(sources)}
+              value={section}
+              disabled={!!reading}
+              onChange={setSection}
+            />
+          )}
           <CommandPanel data-slot="command-panel">
             <CommandEmpty>
               {workshop
-                ? pasted
-                  ? '这是精选目录外的链接，可在工坊核对来源。'
-                  : '没有匹配的模型。可到工坊继续搜索。'
+                ? emptyWorkshop(section, query, pasted)
                 : query
                   ? '没有匹配的文件，请试试尺寸或编号。'
                   : '暂无模型，请先上传或从创意工坊选择。'}
@@ -233,11 +258,7 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
                     key={item.id}
                     value={item}
                     disabled={!!reading}
-                    render={
-                      external && !reading ? (
-                        <a {...workshopTab({ itemId: item.id })} tabIndex={-1} />
-                      ) : undefined
-                    }
+                    render={external && !reading ? <a {...workshopItemTab(item)} tabIndex={-1} /> : undefined}
                     onClick={external ? undefined : () => select(item)}
                   >
                     {external ? (
@@ -250,21 +271,30 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
                     <span className="pc2-model-row">
                       <span>{workshop ? item.title : item.name}</span>
                       <small>
-                        {external
-                          ? 'MakerWorld · ' +
-                            (item.region === 'cn' ? '中国站' : '国际站') +
-                            ' · #' +
-                            item.modelId
-                          : workshop
-                            ? item.dimensions.join(' × ') + ' mm · ' + item.material
-                            : summary(item) + ' · #' + item.id.slice(0, 8)}
+                        {external ? (
+                          <>
+                            <span className="pc2-site">MakerWorld · </span>
+                            {item.region === 'cn' ? '中国站' : '国际站'}
+                            <span className="pc2-site-fact">{' · #' + item.modelId}</span>
+                            {item.profileId && (
+                              <span className="pc2-site-fact">{' · 配置 #' + item.profileId}</span>
+                            )}
+                            {item.savedLink && section !== '我的链接' && (
+                              <span className="pc2-site-fact"> · 已保存</span>
+                            )}
+                          </>
+                        ) : workshop ? (
+                          item.dimensions.join(' × ') + ' mm · ' + item.material
+                        ) : (
+                          summary(item) + ' · #' + item.id.slice(0, 8)
+                        )}
                       </small>
                     </span>
                     {reading === item.id ? (
                       <Spinner />
                     ) : external ? (
                       <span>
-                        新标签页查看
+                        <span className="pc2-outbound">新标签页查看</span>
                         <ArrowUpRight size={14} aria-hidden />
                       </span>
                     ) : current ? (
@@ -313,11 +343,10 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
                 disabled={!!reading}
                 {...tab}
               >
-                {pasted
-                  ? '新标签页核对链接'
-                  : tab.href === '/#workshop'
-                    ? '新标签页打开工坊'
-                    : '新标签页搜索工坊'}
+                <span>
+                  <span className="pc2-site">新标签页</span>
+                  {pasted ? '核对链接' : !tab.href.includes('q=') ? '打开工坊' : '搜索工坊'}
+                </span>
                 <ArrowUpRight size={14} aria-hidden />
               </LobeButton>
             )}

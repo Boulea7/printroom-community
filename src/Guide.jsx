@@ -1,11 +1,14 @@
 import { searchText } from './search-terms.mjs'
+import HotendGuide from './guides/HotendGuide'
+import { h3cOnly, h3cName, hotendPath, hotendRoute } from './h3c-materials.mjs'
 import GuideCard from '@lobehub/ui/es/GuideCard/GuideCard'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { IconButton } from './upstream/affect/icon-button'
 import { useCopyFeedback } from './upstream/arc/use-copy-feedback'
 import {
   ArrowRight,
+  SlidersHorizontal,
   ArrowUpRight,
   Check,
   ChevronRight,
@@ -44,6 +47,7 @@ const symbols = {
   workshop: Compass,
   handoff: PackageCheck,
   filament: Palette,
+  hotends: SlidersHorizontal,
   design: Cuboid,
   privacy: LockKeyhole,
   operator: Printer,
@@ -167,7 +171,29 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
   const index = indexOfTopics(topics)
   const panel = useRef(null)
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(initial?.guideTopic || 'start')
+  const incoming = () => h3cOnly(device) && hotendRoute(globalThis.location?.hash)
+  const [active, setActive] = useState(incoming()?.topic || initial?.guideTopic || 'start')
+  const [material, setMaterial] = useState(incoming()?.material)
+  useEffect(() => {
+    const visit = () => {
+      const link = incoming()
+      if (!link) return
+      setQuery('')
+      setActive(link.topic)
+      setMaterial(link.material)
+    }
+    globalThis.addEventListener('hashchange', visit)
+    return () => globalThis.removeEventListener('hashchange', visit)
+  }, [device])
+  function changeTopic(id) {
+    setActive(id)
+    if (id === 'hotends') history.replaceState(history.state, '', hotendPath(material))
+    else if (incoming()) history.replaceState(history.state, '', '#guide')
+  }
+  function showMaterial(name) {
+    setMaterial(name)
+    history.replaceState(history.state, '', hotendPath(name))
+  }
   const [checked, setChecked] = useState(() => uploadChecks.get(setInitial) ?? {})
   function updateChecks(t, steps) {
     const key = device.id + t.id
@@ -183,7 +209,8 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
   const matches = topics.filter(
     (topic, i) =>
       terms.every((word) => index[i].includes(word)) ||
-      (topic.id === 'filament' && findFilaments(term).length),
+      (topic.id === 'filament' && findFilaments(term).length) ||
+      (topic.id === 'hotends' && h3cName(term)),
   )
   const topic = matches.find((t) => t.id === active) || matches[0]
   const TopicIcon = symbols[topic?.id] || ClipboardCheck
@@ -191,7 +218,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
   const completed = (t) => t.checks && checked[device.id + t.id]?.length === t.checks.length
   function openTopic(id) {
     setQuery('')
-    setActive(id)
+    changeTopic(id)
     panel.current?.scrollIntoView({ block: 'start' })
     requestAnimationFrame(() => heading.current?.focus({ preventScroll: true }))
   }
@@ -222,7 +249,12 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
             setQuery(text)
             const key = searchText(text).replace(/\s/g, '')
             const exact = key && topics.find((t) => normalize(t.title).includes(key))
-            if (exact) setActive(exact.id)
+            if (exact) changeTopic(exact.id)
+            const material = h3cName(text)
+            if (material && h3cOnly(device)) {
+              setActive('hotends')
+              showMaterial(material)
+            }
           }}
         />
       </div>
@@ -235,7 +267,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
           checked={completed}
           onSelect={(id) => {
             if (!matches.some((t) => t.id === id)) setQuery('')
-            setActive(id)
+            changeTopic(id)
           }}
         />
         <nav aria-label="指南主题">
@@ -251,7 +283,7 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
                   data-menu-row
                   variant="quiet"
                   aria-current={topic.id === t.id ? 'page' : undefined}
-                  onClick={() => setActive(t.id)}
+                  onClick={() => changeTopic(t.id)}
                 >
                   <Icon />
                   {t.title}
@@ -304,6 +336,9 @@ export default function Guide({ user, navigate, initial, setInitial, notify, dat
               }
               desc={<div className="guide-card-desc">{topic.intro}</div>}
             />
+            {topic.id === 'hotends' && (
+              <HotendGuide device={device} initialMaterial={material} onSelect={showMaterial} />
+            )}
             {topic.id === 'filament' && <QuickPick data={data} term={term} go={go} device={device} />}
             {topic.checks && (
               <Steps

@@ -1,3 +1,4 @@
+import { nozzleIssue, nozzleInquiry, nozzleAnswer } from './hotends.mjs'
 import { filaments } from '../src/filaments.mjs'
 import { decimal, normalizeHardness } from '../src/search-terms.mjs'
 import { localModels } from '../src/workshop/catalog.mjs'
@@ -409,7 +410,7 @@ export function filamentRequest(text) {
     sizes.add(Number(m[1] ?? m[2]))
   if (soft)
     for (const m of text.matchAll(
-      /(?:^|[,。;、]|TPU(?:\s*\d{2,3}[ad])?|软料|用|选|换成|改成|或|还是)\s*((?:1\.75|2\.85)0*)(?!\d)\s*(?:mm|毫米)?\s*(?=的?(?:TPU|软料|线材|耗材|版本)|[,。;、?!]|$)/gi,
+      /(?:^|[,。;、]|TPU(?:\s*\d{2,3}[ad])?|软料|用|选|换成|改成|或|还是)\s*((?:1\.75|2\.85)0*)(?!\d)\s*(?:mm|毫米)?\s*(?=的?\s*(?:TPU|软料|线材|耗材|版本)|选哪|用哪|[,。;、?!]|$)/gi,
     ))
       sizes.add(Number(m[1]))
   if (grades.size > 1 || sizes.size > 1) {
@@ -455,20 +456,6 @@ function supportChoice(text) {
   return choice
 }
 
-function nozzleIssue(text, printer) {
-  const match = text.match(
-    /喷嘴(?:的)?(?:直径|口径)?\s*(?:选用|使用|用|选|改为|改成|改到|设为|换成|设置为|为|是|:)?\s*(1\.75|2\.85)0*(?!\d)|(?<![.\d])(1\.75|2\.85)0*\s*(?:mm|毫米)?\s*(?:的)?喷嘴/i,
-  )
-  if (!match) return
-  const value = match[1] || match[2]
-  const notes = printer?.slotDiameters?.includes(Number(value)) ? '是本机的耗材线径' : '通常指耗材线径'
-  const options = printer?.nozzles?.length ? '本机可选喷嘴为 ' + printer.nozzles.join(' / ') + ' mm。' : ''
-  const path = value === '2.85' && printer?.support === 'h3c' ? printer.guidance : ''
-  return (
-    value + ' mm ' + notes + '，不是喷嘴口径。' + options + (path || '') + '请确认线径和喷嘴口径后再设置。'
-  )
-}
-
 // “只要参数，不用创建模型” declines geometry, not the independent settings request.
 // Keep the original words for measurements, colors and the provider. Only a bare
 // modeling clause may be ignored by the cancellation check, never a quantity or object.
@@ -481,18 +468,20 @@ function settingsIntent(text) {
   const compact = text.replace(/\s+/g, '')
   const remainder = compact.replace(declineModel, ' ')
   const declined =
-    /(?:不要|不必|不用|不想|不|别)(?:只|仅)|(?:不要|不用|别)(?:给我?|推荐|提供)?(?:打印|切片)?参数/.test(
+    /(?:不要|不必|不用|不想|不|别)(?:只|仅)|(?:不要|不用|不需要|不想要|别)(?:给我?|推荐|提供|做|出)?(?:打印|切片)?参数/.test(
       compact,
     )
   const requested =
     onlySettings.test(compact) ||
     (remainder !== compact &&
-      /(?:推荐|给出|给我|提供|建议)(?:一下|下)?(?:打印|切片)?(?:参数|设置)/.test(compact))
+      /(?:推荐|给出|给我|提供|建议)(?:一下|下)?(?:打印|切片)?(?:参数|设置)|(?:做|来|出|整理|给)(?:一下|下)?(?:打印|切片)?参数建议/.test(
+        compact,
+      ))
   const settingsOnly = !declined && requested
   return { settingsOnly, directives: settingsOnly ? remainder : compact }
 }
 
-function conflict(text, { settingsOnly, directives }) {
+function conflict(text, { settingsOnly, directives, lookup }) {
   // Never fall back to the old value when a numeric repair could not be resolved.
   if (
     /(?:\d|一)\s*(?:毫米|mm|%|份|件)?[\s,。;!、.]*(?:不对|说错了|口误)/i.test(text) ||
@@ -542,6 +531,7 @@ function conflict(text, { settingsOnly, directives }) {
   )
     return '打印参数不能为负数。请核对单位和目标值。'
   if (
+    !lookup &&
     /(?:层高|填充|喷嘴|壁厚|直径|孔径)\s*\d+(?:\.\d+)?\s*(?:mm|毫米|%)?\s*(?:至|到|或者|或|还是|–|~|—|-)\s*[\d零〇一二两三四五六七八九十百]/i.test(
       text,
     )
@@ -643,7 +633,7 @@ export function attachmentQuestion(message) {
   return remainder === ''
 }
 
-export function readSpoken(message, printer) {
+export function readSpoken(message, printer, selected = []) {
   // A quoted example is not a command. Keep standalone quoted measurements in the request.
   const commands = message.replace(/https?:\/\/[^\s，。！？]+|「[^」]*」|“[^”]*”|"[^"]*"/gi, (literal) => {
     const value = literal.slice(1, -1)
@@ -666,13 +656,30 @@ export function readSpoken(message, printer) {
   const { text, exclude, question } = colors(fixed)
   const opposite = colorNames(text).some((name) => exclude.includes(name))
   const filament = filamentRequest(text)
+  const nozzleQuestion = !intent.settingsOnly && nozzleInquiry(intent.directives.replace(declineModel, ' '))
+  const nozzleReply = nozzleQuestion ? nozzleAnswer(text, filament, printer, selected) : undefined
   const clarify =
     parsed.clarify ||
     size.clarify ||
     nozzleIssue(text, printer) ||
     (unresolvedGrade.test(text) && '已排除这款 TPU。请直接说明要使用的材料、硬度和颜色。') ||
-    filament.issue ||
-    conflict(fixed, intent) ||
+    (filament.issue &&
+      !(
+        nozzleReply &&
+        /线径/.test(text) &&
+        /(?:75|85|90)\s*A/i.test(text) &&
+        (text.match(/\d{2,3}\s*[AD]\b/gi) || []).length === 1 &&
+        /(?:1\.75\s*(?:mm|毫米)?\s*(?:还是|或)\s*2\.85|2\.85\s*(?:mm|毫米)?\s*(?:还是|或)\s*1\.75)/i.test(
+          text,
+        )
+      ) &&
+      filament.issue) ||
+    conflict(
+      fixed,
+      nozzleReply
+        ? { ...intent, lookup: true, directives: intent.directives.replace(declineModel, ' ') }
+        : intent,
+    ) ||
     (question && '请确认这次要用的颜色。') ||
     (supports === null && '支撑设置有冲突。请确认要开启还是关闭支撑。') ||
     (opposite ? '同一个颜色既被选中又被排除。请只说这次想用的颜色。' : undefined)
@@ -683,6 +690,8 @@ export function readSpoken(message, printer) {
     supports,
     filament,
     settingsOnly: intent.settingsOnly,
+    nozzleQuestion,
+    nozzleReply,
     clarify,
     workshop: browse && !clarify ? workshopGuide(text) : undefined,
   }

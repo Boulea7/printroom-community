@@ -1,6 +1,6 @@
 # 前端组件与来源
 
-本文对应 Printroom 0.7.8 的源码。先查页面的导入和 JSX，再看[锁文件](../package-lock.json)、本地副本和许可。快照记录了拿到的文件，构建清单记录了打包的模块，实际交互还要在对应页面和状态下验证。[设计说明](design.md)列出各入口的操作与限制。
+本文对应 Printroom 0.8.0 的源码。先查页面的导入和 JSX，再看[锁文件](../package-lock.json)、本地副本和许可。快照记录了拿到的文件，构建清单记录了打包的模块，实际交互还要在对应页面和状态下验证。[设计说明](design.md)列出各入口的操作与限制。
 
 ## Lobe UI 页面适配
 
@@ -42,6 +42,10 @@
 | [关联文件](../src/chat/Thread.jsx) | — | `streaming-text` 取 SourceChip 和来源展开列表，按模型编号列出输入与结果，只在有可关联文件时显示。未移植演示流或外部引用 |
 
 模型库、聊天附件和工坊共用[本机预览](../src/ui/LocalFilePreview.jsx)。对话框使用 coss UI 的 Dialog 和 Button，预览复用站内 Three.js 查看器。[浏览器解析线程](../src/local-geometry.worker.mjs)和服务器调用[同一套几何解析函数](../src/mesh-reader.mjs)，两端分别限制文件大小和复杂度。
+
+### 工坊和耗材速查
+
+[对话的工坊入口](../src/chat/AttachmentPromptBar.jsx)沿用 coss Command 与已有的分段选择器，在同一处切换作品来源。[喷嘴与进料](../src/guides/HotendGuide.jsx)复用 coss Combobox 与 Beautiful UI Button。口径、热端和判定使用带行列标题的表格。文字和图标同时标出限制，窄屏保留每一列。
 
 ## 如何核对控件和数据
 

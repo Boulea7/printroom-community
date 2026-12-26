@@ -582,7 +582,7 @@ function carry(history) {
   for (const { role, content } of history) {
     if (role !== 'user' || privateStats.test(content) || /[?？]|能否|可以吗/.test(content)) continue
     const spoken = readSpoken(content)
-    if (!spoken.clarify) Object.assign(values, tweaks(spoken.text, spoken.supports))
+    if (!spoken.clarify && !spoken.nozzleQuestion) Object.assign(values, tweaks(spoken.text, spoken.supports))
   }
   return values
 }
@@ -886,7 +886,7 @@ function local(
         p.model +
         '，成型范围 ' +
         p.volume.join(' × ') +
-        ' mm，已配置喷嘴 ' +
+        ' mm，整机可选喷嘴 ' +
         p.nozzles.join(' / ') +
         ' mm。各料位线径为 ' +
         p.slotDiameters.map((d, i) => i + 1 + ' 号 ' + d + ' mm').join('、') +
@@ -1410,7 +1410,8 @@ export default async function register(app, ctx) {
           reply: inspectAttachment(model, parsed.data.settings?.scale),
         })
       const c = context(ctx, user, model)
-      const spoken = readSpoken(message, c.printer)
+      const selected = parsed.data.settings?.materialIds?.map((id) => c.materials.find((m) => m.id === id))
+      const spoken = readSpoken(message, c.printer, selected)
       const clarify = (reply) =>
         output.complete({ provider: 'local', localReason: '参数需要核对，未生成草稿。', reply })
       if (spoken.clarify) return clarify(spoken.clarify)
@@ -1454,6 +1455,15 @@ export default async function register(app, ctx) {
           reply: (queueOnly ? local('排队', c).reply + '\n\n' : '') + answer,
         })
       }
+      if (spoken.nozzleReply)
+        return output.complete({
+          provider: 'local',
+          localReason: '仅核对喷嘴与料路，未修改模型或参数。',
+          reply:
+            (queueOnly && /排队|队列|排期|开打|排到|等待|进度|在线|工作量|状态|多久|时间|queue/i.test(message)
+              ? local('排队', c).reply + '\n\n'
+              : '') + spoken.nozzleReply,
+        })
       const reset = /重新开始|重置参数|恢复默认|从头来/.test(message)
       if (provider === 'local' || queueOnly) {
         const base = reset ? {} : (parsed.data.settings ?? carry(history))

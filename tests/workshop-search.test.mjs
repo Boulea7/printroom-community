@@ -4,9 +4,11 @@ import { localModels } from '../src/workshop/catalog.mjs'
 import { makerModels, parseMakerLink } from '../src/workshop/makerworld.mjs'
 import {
   fitsVolume,
+  makerKeyword,
   readMakerPaste,
   relatedModels,
   searchModels,
+  workshopCollection,
   workshopRoute,
 } from '../src/workshop/search.mjs'
 
@@ -127,4 +129,116 @@ test('Google return keeps the public catalog selection but never the search text
     await publishedSelection('#workshop?source=makerworld&id=mw-cn-999991112222'),
     'source=makerworld',
   )
+})
+
+test('改名后保留精选来源、原标题、H3C 展示和我的链接，移除后只剩公开条目', () => {
+  const listing = makerModels.find((item) => item.id === 'mw-cn-3210394')
+  const title = '客厅墙上的花'
+  const saved = { url: listing.url, title }
+  const favorites = ['missing', listing.id, localModels[0].id]
+  const recent = [localModels[0].id, listing.id]
+  const {
+    all,
+    maker,
+    stars,
+    recent: visited,
+  } = workshopCollection(localModels, makerModels, { links: [saved, saved], favorites, recent })
+  assert.equal(maker.length, makerModels.length)
+  assert.deepEqual(ids(stars), favorites.slice(1))
+  assert.deepEqual(ids(visited), recent)
+  const first = all.get(listing.id)
+  assert.deepEqual(first, { ...listing, title, originalTitle: listing.title, savedLink: true })
+  assert.deepEqual(searchModels(maker, { category: '我的链接' }), [first])
+  assert.deepEqual(searchModels(maker, { query: '我的链接 ' + listing.title }), [first])
+  for (const query of [title, listing.title, 'Zoe ' + title]) {
+    assert.deepEqual(searchModels(maker, { category: 'H3C 展示', query }), [first])
+  }
+  assert.equal(
+    searchModels(maker, { category: 'H3C 展示' }).length,
+    makerModels.filter((m) => m.category === 'H3C 展示').length,
+  )
+  const clean = workshopCollection(localModels, makerModels, { favorites, recent })
+  assert.equal(clean.all.get(listing.id), listing)
+  assert.equal(clean.stars[0].title, '叠色花瓣相框')
+  assert.deepEqual(searchModels(clean.maker, { query: title }), [])
+  assert.deepEqual(searchModels(clean.maker, { category: '我的链接' }), [])
+  assert.equal(listing.savedLink, undefined)
+})
+
+test('私人链接按网址解析，地区、作品和配置号必须同时吻合，不能覆盖目录字段', () => {
+  const listing = makerModels.find((item) => item.id === 'mw-cn-434473-349851')
+  const links = [
+    { url: profile, source: 'not the source', category: '伪造分类' },
+    { url: model, title: '无配置号' },
+    { url: model + '?profileId=9999991', title: '另一个版本' },
+    { url: 'https://makerworld.com/en/models/434473#profileId-349851', title: '国际作品' },
+    { url: 'text', id: listing.id },
+  ]
+  const { maker } = workshopCollection(localModels, makerModels, { links })
+  const saved = searchModels(maker, { category: '我的链接' })
+  assert.deepEqual(ids(saved), [
+    listing.id,
+    'mw-cn-434473',
+    'mw-cn-434473-9999991',
+    'mw-global-434473-349851',
+  ])
+  assert.deepEqual(saved[0], { ...listing, savedLink: true })
+  assert.deepEqual(searchModels(saved, { query: model, withProfile: true }), [saved[0], saved[2]])
+  assert.deepEqual(searchModels(saved, { region: 'global', withProfile: true }), [saved[3]])
+  assert.deepEqual(searchModels(saved, { query: profile }), [saved[0]])
+})
+
+test('附配置筛选只按实际配置号，支持站点和关键词组合，清除后保留所有作品', () => {
+  const configured = makerModels.filter((item) => item.profileId)
+  assert.ok(configured.length > 0 && configured.length < makerModels.length)
+  for (const query of ['有配置', '带配置', '含有打印配置号', '附配置链接']) {
+    assert.deepEqual(searchModels(items, { query }), configured)
+  }
+  assert.deepEqual(searchModels(items, { withProfile: true }), configured)
+  const cn = searchModels(items, { region: 'cn', withProfile: true, query: '手机架' })
+  assert.ok(ids(cn).includes('mw-cn-434473-349851'))
+  assert.deepEqual(searchModels(items, { query: '有配置的手机架', region: 'cn' }), cn)
+  assert.deepEqual(searchModels(items, { query: '手机架 带配置', region: 'cn' }), cn)
+  assert.deepEqual(searchModels(items, { query: '带配置', category: 'H3C 展示' }), [])
+  assert.deepEqual(searchModels(items, { withProfile: false }), items)
+})
+
+test('站外链接不带我的链接筛选、私人别名、链接、配置筛选词，保留站外检索', () => {
+  const links = [{ url: profile, title: '书房花瓣 小样Ａ' }]
+  for (const word of [
+    '书房花瓣小样Ａ',
+    '书房',
+    '书房 花瓣',
+    ' 小样a ',
+    'H3C 书房花瓣小样Ａ',
+    'H3C书房花瓣小样A',
+    '书房花瓣小样Ａ 有配置',
+    '有配置',
+    '我的链接',
+    profile,
+  ]) {
+    assert.equal(makerKeyword(word, links), '', word)
+  }
+  assert.equal(makerKeyword('铰链', links, '我的链接'), '')
+  assert.equal(makerKeyword('有配置的手机架', links), '手机架')
+  assert.equal(makerKeyword('凿子架', links), '凿子架')
+})
+
+test('未附配置号只检索未指向具体配置的外站链接，排除本地模型和正反冲突的条件', () => {
+  const unlinked = makerModels.filter((item) => !item.profileId)
+  assert.ok(unlinked.length)
+  for (const query of [
+    '无配置',
+    '没有配置',
+    '未附打印配置链接',
+    '不带配置号',
+    '不含有配置',
+    '没带配置',
+    '不带 打印 配置',
+  ]) {
+    assert.deepEqual(searchModels(items, { query }), unlinked, query)
+    assert.deepEqual(searchModels(items, { query, withProfile: true }), [])
+  }
+  assert.deepEqual(searchModels(items, { query: '有配置 无配置' }), [])
+  assert.deepEqual(searchModels(items, { query: 'H3C 没有配置' }), searchModels(unlinked, { query: 'H3C' }))
 })

@@ -44,7 +44,7 @@ const allow = new Set(
     'src/workshop/import.mjs src/workshop/makerworld.mjs src/workshop/LocalPreview.jsx src/chat/versions.mjs src/chat/version-diff.mjs src/chat/question-editor.mjs ' +
     'src/ui/ModelLibrary.jsx src/ui/ModelLibrary.css src/model-size.mjs ' +
     'src/ui/LICENSE.beautiful-ui src/ui/LICENSE.affect src/ui/LICENSE.arc ' +
-    'src/guides/SearchField.jsx src/guides/SearchField.css src/guides/FilterTable.jsx src/guides/FilterMenu.tsx src/guides/RecommendationCard.tsx src/guides/SelectionActions.jsx ' +
+    'src/h3c-materials.mjs src/guides/HotendGuide.jsx src/guides/HotendGuide.css src/guides/SearchField.jsx src/guides/SearchField.css src/guides/FilterTable.jsx src/guides/FilterMenu.tsx src/guides/RecommendationCard.tsx src/guides/SelectionActions.jsx ' +
     'src/ui/coss.jsx src/ui/LICENSE.coss src/catalog.mjs src/filaments.mjs src/estimate-cost.mjs src/usage-export.mjs src/api.mjs src/model-updates.mjs src/base.css src/main.jsx src/preview-canvas.mjs src/preview-model.css src/preview-scene.mjs src/preview-settings.mjs src/guides/QuickPick.jsx src/guides/topics.mjs'
   ).split(' '),
 )
@@ -87,7 +87,7 @@ for (const suite of [
 // databases, personal model sources and login configuration stay on the site.
 for (const group of [
   'server/advice-stream.mjs server/conversations.mjs server/shared-conversations.mjs',
-  'server/open-catalog.mjs server/spoken.mjs server/workshop.mjs scripts/codex-stream.mjs scripts/studio-project.mjs',
+  'server/open-catalog.mjs server/hotends.mjs server/spoken.mjs server/workshop.mjs scripts/codex-stream.mjs scripts/studio-project.mjs',
   'src/FilamentViewer.jsx src/FilamentViewer.css src/filament-geometry.mjs src/search-terms.mjs docs/spools.md',
   'src/material-filter.mjs src/material-stock.mjs src/material-receipt.mjs src/submission-check.mjs',
   'src/room-search.mjs src/task-preferences.mjs src/studio-settings.mjs',

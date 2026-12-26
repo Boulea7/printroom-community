@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · **日本語** · [Русский](README.ru.md)
 
-**v0.7.8** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
+**v0.8.0** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C と AMS 3H の立体イメージ" width="32%">
 
@@ -11,6 +11,8 @@ Printroom は、友人やサークル、工房の仲間と 1 台の 3D プリン
 **各サイトは 1 台のプリンターの印刷キューを管理します。** 初期設定は Bambu Lab H3C と AMS 3H の組み合わせです。プリンターの稼働状況を取得できなくても依頼を受け付けられます。オフラインのときは、順番待ちがなくてもオーナーが開始時刻を確認するまで印刷予定は確定しません。Web サイトから印刷が始まることはありません。
 
 ローカルサーバーの起動後は、[ダッシュボード](http://127.0.0.1:38164/) · [工房](http://127.0.0.1:38164/#workshop) · [モデルライブラリ](http://127.0.0.1:38164/#models) · [チャット](http://127.0.0.1:38164/#chat) を開けます。画面表示とガイドの大半は中国語です。
+
+H3C のフィラメント径、ホットエンド、供給経路は[対応表](http://127.0.0.1:38164/#guide?hotend=tpu-75a)で確認できます。チャットの[工房検索](docs/workshop.md)から保存済みのリンクやお気に入りを開けます。
 
 <br clear="right">
 
@@ -110,7 +112,7 @@ Mac では、対応する単色・単一プレートのジョブをオーナー�
 
 ## ターミナルとエージェント
 
-「账号设置 → CLI 与技能」から CLI と MCP のパッケージ（どちらも 0.3.2）をダウンロードします。ダウンロード先のディレクトリで、例のユーザー名とサイト URL を自分のものに置き換えて実行してください。ターミナルだけで使う場合は `printroom.tgz` だけをインストールすれば十分です。
+「账号设置 → CLI 与技能」から CLI と MCP のパッケージ（どちらも 0.3.3）をダウンロードします。ダウンロード先のディレクトリで、例のユーザー名とサイト URL を自分のものに置き換えて実行してください。ターミナルだけで使う場合は `printroom.tgz` だけをインストールすれば十分です。
 
 ```sh
 npm install -g ./printroom.tgz ./printroom-mcp.tgz

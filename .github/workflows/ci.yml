@@ -45,6 +45,8 @@ jobs:
           tests/guide-stock.test.mjs
           tests/queue-review.test.mjs
           tests/room-search.test.mjs
+          tests/submission-check.test.mjs
           tests/submit-draft.test.mjs
           tests/usage-export.test.mjs
+          tests/workshop-links.test.mjs
           tests/workshop-search.test.mjs

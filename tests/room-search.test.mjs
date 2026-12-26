@@ -4,6 +4,7 @@ import { libraryMatches, stockSummary, workspaceMatches } from '../src/room-sear
 import { draftModel, transferPreferences, chatHandoff, submissionMemory } from '../src/task-preferences.mjs'
 import { filaments } from '../src/filaments.mjs'
 import { searchText, materialTerms, materialMatch, filterReferences } from '../src/search-terms.mjs'
+import { h3cName, h3cPreset, h3cProfile, h3cSeries, hotendPath, hotendRoute } from '../src/h3c-materials.mjs'
 import { guideTopics } from '../src/guides/topics.mjs'
 import { h3c } from '../src/catalog.mjs'
 import { matchesStock } from '../src/material-filter.mjs'
@@ -352,4 +353,59 @@ test('参考资料按实际系列与线径筛选，警示文字不当作适用�
     ids('不要 PLA、TPU 和 PETG'),
     filaments.filter((f) => !['PLA', 'TPU', 'PETG'].includes(f.family)).map((f) => f.id),
   )
+})
+
+test('The hotend guide has stable, distinct, public links and stays scoped to the configured H3C', () => {
+  const other = { ...h3c, id: 'manual', support: 'manual' }
+  assert.ok(guideTopics(h3c).some((t) => t.id === 'hotends'))
+  assert.ok(!guideTopics(other).some((t) => t.id === 'hotends'))
+  assert.equal(h3cSeries.length, 46)
+  assert.equal(new Set(h3cSeries.map(hotendPath)).size, h3cSeries.length)
+  for (const name of h3cSeries) {
+    assert.equal(h3cName(name), name)
+    assert.deepEqual(hotendRoute(hotendPath(name)), { topic: 'hotends', material: name })
+    assert.equal(h3cProfile(name, other), undefined)
+  }
+  for (const input of [undefined, null, '未收录的卷标', 'TPU 98A', 'PLA Silk+++']) {
+    assert.equal(h3cName(input), undefined)
+    assert.equal(hotendPath(input), '#guide?hotend=all')
+  }
+  for (const link of [
+    '#guide?hotend=tpu-75a&name=private',
+    '#guide?hotend=pla-silk#other',
+    '#guide?hotend=PLA',
+    '#guide?hotend=',
+    'https://example.com/#guide?hotend=tpu-75a',
+    null,
+  ])
+    assert.equal(hotendRoute(link), undefined)
+  assert.equal(hotendPath('PLA Silk+'), '#guide?hotend=pla-silk-plus')
+  assert.equal(hotendPath('TPU７５ａ'), '#guide?hotend=tpu-75a')
+  assert.equal(h3cPreset('TPU 85A', 1.75), 'TPU 85A')
+  assert.equal(h3cPreset('TPU-90A', 2.85), 'Generic TPU')
+  assert.equal(h3cPreset('TPU-75A', 2.85), 'TPU 75A')
+})
+
+test('Feeding, HF hotends and the dedicated head use separate source columns', () => {
+  const data = (name) => h3cProfile(name, h3c)
+  const levels = (name) => data(name).feeds.map((x) => x.level)
+  assert.deepEqual(levels('PLA Silk Dual Color'), [])
+  assert.deepEqual(levels('TPU for AMS'), ['ok', 'ok', 'ok'])
+  assert.deepEqual(levels('TPU 75A'), ['blocked', 'ok', 'caution'])
+  assert.deepEqual(levels('PPA-CF'), ['blocked', 'caution', 'ok'])
+  assert.deepEqual(levels('PLA Glow'), ['caution', 'caution', 'ok'])
+  for (const name of h3cSeries) {
+    const profile = data(name)
+    assert.equal(profile.hotends.length, 3)
+    assert.equal(profile.feeds.length, name === 'PLA Silk Dual Color' ? 0 : 3)
+    assert.ok(profile.hotends.every((h) => h.choices.length === 4))
+    const [standard, hf, direct] = profile.hotends.map((h) => h.choices.map((n) => n.level))
+    assert.equal(hf[0], 'absent')
+    assert.deepEqual(direct, ['absent', ...Array(3).fill(profile.diameter === 2.85 ? 'ok' : 'blocked')])
+    if (profile.diameter === 2.85) assert.deepEqual(standard, ['blocked', 'blocked', 'blocked', 'blocked'])
+    if (['TPU 90A', 'TPU 85A'].includes(name))
+      assert.deepEqual(hf, ['absent', 'caution', 'caution', 'caution'])
+  }
+  assert.equal(data('ABS‑GF').hotends[1].choices[1].level, 'ok')
+  assert.equal(data('PA6_GF').hotends[1].choices[1].level, 'caution')
 })

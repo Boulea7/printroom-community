@@ -1,3 +1,4 @@
+import { hotendPath, h3cPreset } from './h3c-materials.mjs'
 import { formatFileSize as size } from './model-size.mjs'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import WorkshopButton from '@lobehub/ui/es/Button/Button'
@@ -5,6 +6,7 @@ import Descriptions from '@lobehub/ui/es/Descriptions/Descriptions'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
+  ArrowUpRight,
   Box,
   Printer,
   ClipboardList,
@@ -87,6 +89,7 @@ import { stockOf } from './material-stock.mjs'
 import { draftModel, transferPreferences, submissionMemory } from './task-preferences.mjs'
 import {
   mass,
+  nozzleOptions,
   stockLine,
   stockCheck,
   packagingTips,
@@ -1066,17 +1069,26 @@ function Materials({
   )
 }
 
-function Parameters({ active, isH3c, model, settings, change }) {
+function Parameters({ active, isH3c, model, settings, selected, change }) {
   const { nozzle, layerHeight, infill, scale, copies, walls } = settings
   const dims = scale > 0 ? dimension(model, scale) : null
-  const nozzles = active.nozzles.map((n) => ({
-    value: n,
-    label: n + ' mm' + (isH3c && n === 0.4 ? ' · 标配' : ''),
+  const nozzles = nozzleOptions(selected, active).map(({ value, disabled, caution }) => ({
+    value,
+    disabled,
+    label:
+      value +
+      ' mm' +
+      (disabled ? ' · 不兼容' : caution ? ' · 不推荐' : isH3c && value === 0.4 ? ' · 标配' : ''),
   }))
+  const direct = isH3c && selected.some((item) => item?.diameter === 2.85)
+  const named = [...new Set(selected.map((m) => h3cPreset(m?.material, m?.diameter)))]
+  const lookup = named.length === 1 && named[0]
+  const incompatible = nozzles.some((option) => option.disabled && option.value === nozzle)
   const maxLayer = Math.min(0.48, +(0.8 * nozzle).toFixed(2))
   const [advanced, setAdvanced] = useState(false)
   const missing =
     [layerHeight, infill, walls].some((v) => !Number.isFinite(v)) ||
+    incompatible ||
     !active.nozzles.includes(nozzle) ||
     layerHeight > maxLayer ||
     layerHeight < 0.04 ||
@@ -1152,7 +1164,11 @@ function Parameters({ active, isH3c, model, settings, change }) {
         >
           <span>精细设置</span>
           <span className="ps-caption">
-            {missing ? '请核对参数' : nozzle + ' mm 喷嘴 · ' + infill + '% 填充 · ' + walls + ' 层墙'}
+            {incompatible
+              ? '喷嘴与选料不兼容'
+              : missing
+                ? '请核对参数'
+                : nozzle + ' mm 喷嘴 · ' + infill + '% 填充 · ' + walls + ' 层墙'}
           </span>
           <ChevronDown />
         </CollapsibleTrigger>
@@ -1176,7 +1192,7 @@ function Parameters({ active, isH3c, model, settings, change }) {
                   </SelectTrigger>
                   <SelectPopup>
                     {nozzles.map((n) => (
-                      <SelectItem key={n.value} value={n.value}>
+                      <SelectItem key={n.value} value={n.value} disabled={n.disabled}>
                         {n.label}
                       </SelectItem>
                     ))}
@@ -1219,7 +1235,22 @@ function Parameters({ active, isH3c, model, settings, change }) {
                 : ''}
               {settings.supports ? ' 支撑位置由机主切片复核。' : ''}
             </p>
-            {isH3c && nozzle !== 0.4 && <p className="ps-caption">非标配口径，提交后需机主核对可用喷嘴。</p>}
+            {isH3c && (
+              <a
+                className="ps-hotend-link"
+                href={hotendPath(lookup)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                {lookup ? '查 ' + lookup + ' 的喷嘴与进料' : '查 H3C 喷嘴与进料'}
+                <ArrowUpRight size={14} aria-hidden />
+              </a>
+            )}
+            {direct ? (
+              <p className="ps-caption">2.85 mm 为耗材线径，需用 8 号专用热端。请机主核对实际喷嘴口径。</p>
+            ) : isH3c && nozzle !== 0.4 ? (
+              <p className="ps-caption">非标配口径，提交后需机主核对可用喷嘴。</p>
+            ) : null}
           </div>
         </CollapsiblePanel>
       </Collapsible>
@@ -1905,7 +1936,14 @@ export default function Submit({ data, user, api, refresh, navigate, notify, ini
                   issue={issue}
                 />
               </section>
-              <Parameters active={active} isH3c={isH3c} model={model} settings={settings} change={change} />
+              <Parameters
+                active={active}
+                isH3c={isH3c}
+                model={model}
+                settings={settings}
+                selected={selected}
+                change={change}
+              />
               <section id="ps-task" tabIndex={-1}>
                 <div className="ps-head">
                   <h2>

@@ -2,6 +2,32 @@ import { matchesModel, parseMakerLink } from './makerworld.mjs'
 
 const normalize = (value) => value.normalize('NFKC').toLowerCase().replace(/\s+/g, '')
 
+// A saved title is private to that member. Never mutate a shared listing or
+// replace the published URL, profile, attribution, or category with user input.
+export function workshopCollection(localModels, makerModels, library = {}) {
+  const all = new Map([...makerModels, ...localModels].map((item) => [item.id, item]))
+  const saved = new Set()
+  for (const entry of library.links ?? []) {
+    const link = parseMakerLink(entry?.url, entry?.title)
+    if (!link || saved.has(link.id)) continue
+    saved.add(link.id)
+    const item = all.get(link.id)
+    const custom = item && link.title !== 'MakerWorld #' + link.modelId && link.title !== item.title
+    all.set(link.id, {
+      ...(item || link),
+      ...(custom && { originalTitle: item.title, title: link.title }),
+      savedLink: true,
+    })
+  }
+  const byId = (ids = []) => ids.map((id) => all.get(id)).filter(Boolean)
+  return {
+    all,
+    maker: byId([...new Set([...saved, ...makerModels.map((m) => m.id)])]),
+    stars: byId(library.favorites),
+    recent: byId(library.recent),
+  }
+}
+
 // Accept a share caption around a single full link. Never follow a short URL,
 // combine links, or reinterpret a path rejected by parseMakerLink.
 export function readMakerPaste(input) {
@@ -57,12 +83,52 @@ function rank(item, word) {
   return 0
 }
 
+const profilePhrase =
+  /(?:(?:并不|不|没|未|无)(?:附带?|带有?|含有?|提供|有)?|附带?|带有?|含有?|有)\s*(?:打印\s*)?配置(?:号|链接)?的?/g
+
+// A missing profile here only means the listing links to the model page.
+function profileSearch(query) {
+  let included = false
+  let missing = false
+  const terms = query
+    .replace(profilePhrase, (phrase) => {
+      if (/^(?:并不|不|没|未|无)/.test(phrase)) missing = true
+      else included = true
+      return ' '
+    })
+    .trim()
+  return { terms, included, missing }
+}
+
+// A private title stays local even when filters currently hide its card.
+// The site buttons remain usable with an empty keyword.
+export function makerKeyword(query, links = [], category = '') {
+  if (category === '我的链接' || /(?:https?:\/\/|我的链接)/i.test(query)) return ''
+  const { terms } = profileSearch(query)
+  const words = terms
+    .split(/[\s，,、]+/)
+    .filter(Boolean)
+    .map(normalize)
+  const compact = normalize(terms)
+  if (
+    !compact ||
+    links.some(({ title }) => {
+      const alias = normalize(title || '')
+      if (!alias) return false
+      return compact.includes(alias) || alias.includes(compact) || words.some((w) => alias.includes(w))
+    })
+  )
+    return ''
+  return terms
+}
+
 export function searchModels(
   items,
   {
     query = '',
     category = '',
     region = '',
+    withProfile = false,
     maxEdge = null,
     volume = null,
     material = '',
@@ -72,9 +138,13 @@ export function searchModels(
   const keyword = query.trim()
   const pasted = readMakerPaste(keyword)
   if (!pasted && /https?:\/\//i.test(keyword)) return []
-  const word = normalize(keyword)
+  const { terms, included, missing } = pasted ? { terms: keyword } : profileSearch(keyword)
+  const profileOnly = withProfile || included
+  const word = normalize(terms)
   const result = items.filter((item) => {
-    if (category && category !== item.category) return false
+    if (missing && (!item.url || item.profileId)) return false
+    if (profileOnly && !item.profileId) return false
+    if (category && category !== item.category && !(category === '我的链接' && item.savedLink)) return false
     if (region && region !== item.region) return false
     if (material && normalize(item.material || '') !== normalize(material)) return false
     if (maxEdge != null && !(longest(item) <= maxEdge)) return false
@@ -84,7 +154,10 @@ export function searchModels(
         pasted.id === item.id ||
         (!pasted.profileId && pasted.modelId === item.modelId && pasted.region === item.region)
       )
-    return !word || word === item.id || matchesModel(item, keyword)
+    if (!word || word === item.id || matchesModel(item, terms)) return true
+    if (!item.savedLink) return false
+    const title = item.originalTitle ? item.originalTitle + ' ' + item.title : item.title
+    return matchesModel({ ...item, title, keywords: (item.keywords || '') + ' 我的链接' }, terms)
   })
   if (order === 'smallest') result.sort((a, b) => longest(a) - longest(b))
   else if (word && !pasted) result.sort((a, b) => rank(b, word) - rank(a, word))

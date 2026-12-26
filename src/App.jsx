@@ -39,6 +39,7 @@ const pages = {
 function path() {
   const route = location.hash.slice(1)
   if (route.startsWith('shared?key=')) return 'shared'
+  if (route.startsWith('guide?hotend=')) return 'guide'
   if (route.startsWith('workshop?')) return 'workshop'
   return Object.hasOwn(pages, route) ? route : 'home'
 }

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { localModels } from '../src/workshop/catalog.mjs'
+import { makerModels, saveWorkshop, setWorkshopRetention } from '../src/workshop/makerworld.mjs'
 import {
   catalogFile,
   attachmentTag,
   catalogItem,
   uploadAttachment,
   pickLibrary,
+  pickWorkshop,
+  workshopItemTab,
+  workshopSources,
   splitWorkshopQuery,
   workshopTarget,
   workshopTab,
@@ -123,4 +127,92 @@ test('workshop tabs retain the original chat and omit page parameters, file name
   assert.equal(follow({ itemId: 'mw-cn-3210394', query: '私有草稿' }), '#workshop?id=mw-cn-3210394')
   assert.equal(follow({ query: '机密.stl' }), '#workshop')
   assert.equal(workshopRoute(follow({ query: '花瓶', makerOnly: true })).query, '花瓶')
+})
+
+function fakeStorage() {
+  const data = new Map()
+  return {
+    setItem: (key, value) => data.set(key, value),
+    getItem: (key) => data.get(key) ?? null,
+    removeItem: (key) => data.delete(key),
+  }
+}
+
+const who = 'a'.repeat(32)
+const link = {
+  url: 'https://makerworld.com.cn/zh/models/999999999-private?profileId=456',
+  title: '家用支架甲',
+}
+const pinned = makerModels.find((item) => item.profileId)
+const personal = {
+  links: [link, { url: pinned.url, title: '家用摆件乙' }],
+  favorites: [localModels[1].id, 'deleted', pinned.id],
+  recent: [readMakerPaste(link.url).id, localModels[0].id, 'missing'],
+}
+
+test('Workshop picker respects account, tab, device opt-in and expiry without writing history', () => {
+  const storage = { session: fakeStorage(), local: fakeStorage(), now: 1000 }
+  const otherTab = { ...storage, session: fakeStorage() }
+  assert.equal(saveWorkshop(who, personal, false, storage), true)
+  const src = workshopSources(who, storage)
+  assert.deepEqual(
+    src.我的链接.map((x) => x.title),
+    ['家用支架甲', '家用摆件乙'],
+  )
+  assert.deepEqual(
+    src.收藏.map((x) => x.id),
+    [localModels[1].id, pinned.id],
+  )
+  assert.deepEqual(
+    src.最近.map((x) => x.id),
+    [readMakerPaste(link.url).id, localModels[0].id],
+  )
+  assert.equal(src.全部.length, localModels.length + makerModels.length + 1)
+  assert.equal(src.全部[0], localModels[0])
+  assert.deepEqual(workshopSources(who, otherTab).我的链接, [])
+  assert.deepEqual(workshopSources(null, storage).收藏, [])
+  assert.equal(setWorkshopRetention(who, personal, true, storage), true)
+  assert.deepEqual(workshopSources('b'.repeat(32), storage).最近, [])
+  assert.deepEqual(workshopSources(who, otherTab).我的链接, src.我的链接)
+  assert.deepEqual(workshopSources(who, { ...storage, now: storage.now + 30 * 86400000 }).我的链接, [])
+  assert.deepEqual(workshopSources(who, otherTab).最近, [])
+})
+
+test('Saved titles are searchable in place, with only published IDs or numeric model/profile links in new tabs', () => {
+  const storage = { session: fakeStorage(), local: fakeStorage() }
+  assert.ok(saveWorkshop(who, personal, false, storage))
+  const src = workshopSources(who, storage)
+  const { results, tab } = pickWorkshop(src, '全部', '家用支架甲')
+  assert.equal(results.length, 1)
+  assert.equal(tab.href, '/#workshop')
+  const linked = workshopItemTab(results[0])
+  assert.equal(
+    workshopRoute(linked.href.slice(1)).query,
+    'https://makerworld.com.cn/zh/models/999999999#profileId-456',
+  )
+  assert.equal(linked.rel, 'noopener noreferrer')
+  assert.equal(pickWorkshop(src, '我的链接', 'MakerWord 999999999').results[0], results[0])
+  assert.deepEqual(pickWorkshop(src, '收藏', '家用支架甲').results, [])
+  assert.equal(pickWorkshop(src, '最近', '有配置').results[0], results[0])
+  const saved = pickWorkshop(src, '收藏', '家用摆件乙').results[0]
+  assert.equal(saved.id, pinned.id)
+  assert.equal(workshopItemTab(saved).href, '/#workshop?id=' + pinned.id)
+  assert.equal(pickWorkshop(src, '我的链接', pinned.title).results[0], saved)
+  assert.deepEqual(pickWorkshop(src, '最近', 'MakerWorld').results, [results[0]])
+  assert.equal(pickWorkshop(src, '全部', '尚未保存的私人词').tab.href, '/#workshop')
+  assert.equal(pickWorkshop(src, '收藏', '花瓶').tab.href, '/#workshop')
+  assert.equal(workshopRoute(pickWorkshop(src, '全部', '花瓶').tab.href.slice(1)).query, '花瓶')
+  assert.equal(workshopItemTab({ id: 'private', url: 'https://example.com' }).href, '/#workshop')
+  assert.equal(workshopItemTab({ ...results[0], id: 'wrong' }).href, '/#workshop')
+})
+
+test('A private title matching a public keyword still stays in the picker', () => {
+  const storage = { session: fakeStorage(), local: fakeStorage() }
+  assert.ok(saveWorkshop(who, { links: [{ ...link, title: '花瓶' }] }, false, storage))
+  const src = workshopSources(who, storage)
+  const { results, tab } = pickWorkshop(src, '全部', '花瓶')
+  assert.ok(results.some((item) => item.savedLink))
+  assert.ok(results.some((item) => !item.savedLink))
+  assert.equal(tab.href, '/#workshop')
+  assert.equal(pickWorkshop(src, '全部', 'MakerWord 花瓶').tab.href, '/#workshop?source=makerworld')
 })

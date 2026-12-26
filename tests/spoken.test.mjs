@@ -1500,3 +1500,203 @@ test('an attachment measurement cannot capture printing instructions, examples, 
   ])
     assert.equal(attachmentQuestion(message), false, message)
 })
+
+test('Read-only TPU nozzle questions distinguish the 8th inlet from the whole H3C', async (t) => {
+  const { ask, models, prompts } = await session(t, [
+    { id: 'soft', color: '黑', material: 'TPU 75A', diameter: 2.85, available: true, grams: 900 },
+  ])
+  for (const message of [
+    '还有一个 TPU75A 的版本，黑色，喷口是 2.85 毫米的，这是它自带的。',
+    '黑色的 TPU 75A 能用哪些喷嘴？',
+    '2.85 毫米的 TPU，喷嘴怎么选？',
+    'H 三 C 八号位支持哪些喷嘴',
+    'TPU 75A 用 0.6 的喷头合适吗？',
+    'T P U 七十五 A 能用什么喷嘴，不要生成模型。',
+    '当前用的是什么喷嘴？',
+  ]) {
+    const result = await ask(message, {
+      provider: 'codex',
+      modelId: 'draft',
+      settings: { materialIds: ['soft'], nozzle: 0.4 },
+    })
+    assert.equal(result.provider, 'local')
+    assert.match(result.reply, /2\.85 mm.*8 号.*专用热端.*0\.4 \/ 0\.6 \/ 0\.8 mm/s, message)
+    assert.doesNotMatch(result.reply, /0\.2|已配置喷嘴|已装好/, message)
+    assert.equal(result.settings, undefined)
+    assert.equal(result.model, undefined)
+  }
+  for (const message of [
+    'TPU 75A 能用 0.2 mm 的喷嘴吗？',
+    '75A 这种线能上 0.2 吗',
+    'TPU 75A 能用零点二的喷嘴吗',
+  ]) {
+    const result = await ask(message, { provider: 'codex' })
+    assert.match(result.reply, /不支持 0\.2 mm.*8 号/s, message)
+    assert.equal(result.settings, undefined)
+  }
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})
+
+test('Nozzle lookup never claims to have detected hardware and respects an explicit material change', async (t) => {
+  const { ask, models, prompts } = await session(t, [
+    { id: 'soft', color: '黑', material: 'TPU 75A', diameter: 2.85, available: true, grams: 900 },
+  ])
+  const options = { provider: 'codex', settings: { materialIds: ['soft'] } }
+  const pla = await ask('PLA Basic 怎么选喷嘴？', options)
+  assert.match(pla.reply, /PLA Basic.*0\.2 \/ 0\.4/)
+  assert.doesNotMatch(pla.reply, /8 号|专用热端/)
+  const hf = await ask('TPU 95A HF 能用 0.2 喷嘴吗', options)
+  assert.match(hf.reply, /不支持 0\.2 mm.*1\.75 mm/)
+  assert.doesNotMatch(hf.reply, /8 号|2\.85 mm/)
+  const machine = await ask('H3C 整机有哪些喷嘴？', options)
+  assert.match(machine.reply, /整机.*0\.2.*8 号.*0\.4 \/ 0\.6 \/ 0\.8/)
+  const real = await ask('H3C 现在装的是什么喷嘴？', { provider: 'codex' })
+  assert.match(real.reply, /无法确认实际/)
+  assert.doesNotMatch(real.reply, /0\.4|已配置喷嘴/)
+  for (const result of [pla, hf, machine, real]) assert.equal(result.settings, undefined)
+  assert.deepEqual(prompts, [])
+  assert.deepEqual(models, [])
+})
+
+test('An inquiry is not inherited as a nozzle command. An actual nozzle request still works', async (t) => {
+  const { ask, models } = await session(t)
+  const history = [{ role: 'user', content: '喷嘴 0.6 可以用吗' }]
+  const lookup = await ask(history[0].content)
+  assert.equal(lookup.settings, undefined)
+  const answer = await ask('只要一份参数建议，不要建模。', { history })
+  assert.equal(answer.settings.nozzle, 0.4)
+  const next = await ask('喷嘴改为 0.6，层高 0.24，只要参数建议。')
+  assert.equal(next.settings.nozzle, 0.6)
+  assert.equal(next.settings.layerHeight, 0.24)
+  assert.deepEqual(models, [])
+})
+
+test('Asking for one recommendation without geometry keeps the number of printed parts', async (t) => {
+  const { ask, models, prompts } = await session(t, [
+    { id: 'soft', color: '黑', material: 'TPU 75A', diameter: 2.85, available: true, grams: 900 },
+  ])
+  for (const message of [
+    '黑色 TPU 75A，做一份参数建议，不要生成模型。',
+    '给一份切片参数建议，不用创建模型。',
+    '不要生成模型，整理一份打印参数建议。',
+  ]) {
+    const r = await ask(message, { settings: { copies: 4, infill: 25 } })
+    assert.equal(r.settings?.copies, 4, message)
+    assert.equal(r.settings?.infill, 25)
+    assert.equal(r.settings.nozzle, 0.4)
+    assert.equal(r.model, undefined)
+  }
+  for (const message of [
+    '不要给我参数建议，也不要生成模型。',
+    '不需要参数建议，不要生成模型。',
+    '做一份参数建议，不要生成模型。算了。',
+  ]) {
+    const r = await ask(message, { provider: 'codex' })
+    assert.equal(r.settings, undefined, message)
+    assert.equal(r.model, undefined)
+  }
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})
+
+test('Read-only hotend advice respects the filament, hotend type and warning level', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const [question, yes, no] of [
+    ['PLA Basic 能用 2.85 mm 专用热端吗？', /8 号直通口仅用于.*2\.85 mm/, /0\.4/],
+    ['PLA Glow 能用 0.2 mm 喷嘴吗？', /不支持 0\.2 mm.*0\.4 \/ 0\.6 \/ 0\.8/, /不推荐/],
+    ['PLA Galaxy 能用 0.2 mm 喷嘴吗？', /不推荐.*0\.2 mm/, /不支持/],
+    ['PLA Silk+ 用什么喷嘴？', /可选 0\.2 \/ 0\.4 mm.*不推荐.*0\.6 \/ 0\.8 mm/, /不支持/],
+    ['PA6-CF 的 HF 热端可以用哪些喷嘴？', /高流量.*可选 0\.6 \/ 0\.8 mm.*不推荐.*0\.4 mm/, /0\.2/],
+    ['TPU 90A 用高流量热端可以吗？', /不推荐.*0\.4 \/ 0\.6 \/ 0\.8 mm/, /可选|8 号/],
+    ['TPU 75A 能用普通热端吗？', /标准热端和 HF 热端都不适用.*8 号/, /1\.75/],
+    ['TPU 98A 用哪种喷嘴？', /卷标/, /专用|0\.4/],
+    ['PLA Palette 应该装哪个喷嘴？', /卷标/, /0\.2|0\.4/],
+    ['我现在打印机上装的是 0.4 吗？', /无法确认实际/, /队列|工作量|0\.4/],
+    ['TPU 75A 喷嘴怎么选，排队多久？', /队列.*8 号/s, /0\.2/],
+  ]) {
+    const result = await ask(question, { provider: 'codex' })
+    assert.match(result.reply, yes, question)
+    assert.doesNotMatch(result.reply, no, question)
+    assert.equal(result.settings, undefined, question)
+  }
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})
+
+test('Spoken hardware questions are scoped to a specific material, machine and available selection', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const [q, yes, no] of [
+    ['PLA Basic 和 TPU 95A 能用 0.2 喷嘴吗', /逐个/, /可选 0\.2/],
+    ['PLA Basic 和 75A 共用 0.2 喷嘴吗', /逐个/, /可选 0\.2/],
+    ['玻纤 ABS 可以用 0.2 喷嘴吗', /完整牌号/, /可选 0\.2/],
+    ['ABS‑GF 可以用 0.2 喷嘴吗', /不支持 0\.2.*#guide\?hotend=abs-gf/s, /可选 0\.2/],
+    ['TPU 75A 能用 1.75 的喷嘴吗', /线径.*2\.85.*8 号/, /机型可选/],
+    ['TPU75A 用哪支喷嘴', /8 号.*0\.4/, /0\.2/],
+    ['TPU 75A 线径是 1.75 还是 2.85？', /线径是 2\.85 mm/, /有多个/],
+    ['TPU 75A，能走 AMS 吗？', /8 号.*自动进料口不支持.*直通口可用/s, /自动进料口可用/],
+  ]) {
+    const result = await ask(q, { provider: 'codex' })
+    assert.match(result.reply, yes, q)
+    assert.doesNotMatch(result.reply, no, q)
+    assert.equal(result.settings, undefined, q)
+  }
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})
+
+test('Read-only lookup separates installed hardware, other machines and actual modeling instructions', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const [q, yes, no] of [
+    ['TPU 95A HF 走 AMS 哪个进料口？', /自动进料不支持.*直通口可用.*2、4 号.*6 号/, /8 号/],
+    ['TPU for AMS 能走 AMS 自动进料吗', /自动进料可用/, /8 号|不支持/],
+    ['H3C 现在装哪支喷嘴', /无法确认实际/, /0\.4/],
+    ['TPU 75A 用喷嘴零点二可以不', /不支持 0\.2 mm.*8 号/, /已配置/],
+    ['TPU 75A 喷嘴用 0.4 还是 0.6？', /0\.4 \/ 0\.6 \/ 0\.8/, /多个数值/],
+    ['P1S 用什么喷嘴？', /机型与当前站点不同/, /8 号|0\.4/],
+    ['H2C 用什么喷嘴？', /机型与当前站点不同/, /8 号|0\.4/],
+  ]) {
+    const result = await ask(q, { provider: 'codex' })
+    assert.match(result.reply, yes, q)
+    assert.doesNotMatch(result.reply, no, q)
+    assert.equal(result.settings, undefined, q)
+  }
+  const stale = await ask('我选的耗材可以用什么喷嘴？', {
+    provider: 'codex',
+    settings: { materialIds: ['红色', 'expired'] },
+  })
+  assert.match(stale.reply, /失效/)
+  assert.equal(stale.settings, undefined)
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+  for (const text of [
+    '用白色 PLA Basic 选一个合适的喷嘴帮我出个模型可以吗？',
+    'TPU 75A 选哪个喷嘴？帮我做一个 80×60×32 的盒子。',
+    'TPU 75A，喷嘴 0.4，打印两份可以吗？',
+  ]) {
+    assert.equal(readSpoken(text).nozzleQuestion, false, text)
+  }
+})
+
+test('TPU hardness alone does not identify the filament diameter or the correct preset', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const [q, yes, no] of [
+    ['TPU90A 2.85能走AMS吗？', /Generic TPU.*8 号.*自动进料口不支持.*直通口可用/s, /1\.75/],
+    ['TPU 85A 线径2.85能用0.2喷嘴吗？', /不支持 0\.2.*8 号.*hotend=generic-tpu/s, /1\.75/],
+    ['TPU 85A用2.85的线能打印吗？', /Generic TPU.*专用热端/, /已设置/],
+    ['TPU 90A 线径 1.75 mm 能用 HF 热端吗？', /原厂不推荐HF/, /8 号|Generic TPU/],
+    ['TPU 90A 的喷口是 2.85 毫米吗', /线径.*喷嘴.*Generic TPU.*8 号/, /0\.2/],
+    ['TPU85A 的线径是 2.85mm 用啥喷嘴', /Generic TPU.*0\.4/, /1\.75/],
+    ['TPU 85A 的线径是1.75还是2.85？', /1\.75 mm、2\.85 mm 两种线径.*卷标/, /有多个/],
+    ['TPU 90A 线径多少？', /两种线径.*卷标/, /线径为 1\.75/],
+    ['TPU75A 软料能用0.2吗', /不支持 0\.2.*8 号/, /不同材料/],
+    ['Generic TPU 用什么喷嘴？', /专用热端.*0\.4.*generic-tpu/s, /0\.2/],
+  ]) {
+    const result = await ask(q, { provider: 'codex' })
+    assert.match(result.reply, yes, q)
+    assert.doesNotMatch(result.reply, no, q)
+    assert.equal(result.settings, undefined, q)
+  }
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})

@@ -1,0 +1,208 @@
+.hotend-guide {
+  container: hotend / inline-size;
+  margin-block: 20px 24px;
+  font-variant-numeric: tabular-nums;
+}
+.hotend-tools,
+.hotend-current,
+.hotend-quick,
+.hotend-verdict {
+  display: flex;
+  align-items: center;
+}
+.hotend-tools {
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.hotend-tools [data-slot='combobox-input-group'] {
+  flex: 1 1 252px;
+  min-width: 0;
+}
+.hotend-quick {
+  gap: 3px;
+}
+.hotend-quick button {
+  color: var(--muted);
+  min-height: 34px;
+  padding-inline: 10px;
+  white-space: nowrap;
+}
+.hotend-quick button[aria-pressed='true'] {
+  color: var(--text);
+  background: var(--soft);
+  font-weight: 600;
+}
+.hotend-guide h3 {
+  margin: 22px 0 10px;
+}
+.hotend-current {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+.hotend-current span {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.hotend-guide table {
+  width: 100%;
+  table-layout: fixed;
+  border-spacing: 0;
+  border-collapse: separate;
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.4;
+}
+.hotend-guide :is(th, td) {
+  text-align: center;
+  font-weight: 500;
+  padding: 11px 3px;
+}
+.hotend-guide thead th {
+  background: var(--soft);
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+.hotend-guide thead th:first-child {
+  width: 18%;
+}
+.hotend-guide tbody :is(th, td) {
+  border-top: 1px solid var(--line);
+}
+.hotend-guide tbody tr:hover {
+  background: color-mix(in srgb, var(--soft) 60%, transparent);
+}
+.hotend-short {
+  display: none;
+}
+.hotend-verdict {
+  justify-content: center;
+  gap: 5px;
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.hotend-verdict[data-level='ok'] {
+  color: light-dark(#117452, #6bdab0);
+  font-weight: 600;
+}
+.hotend-verdict[data-level='caution'] {
+  color: light-dark(#955600, #ffc264);
+}
+.hotend-verdict[data-level='blocked'] svg {
+  color: var(--danger);
+}
+.hotend-verdict[data-level='absent'] {
+  font-size: 12px;
+  font-weight: 400;
+}
+.hotend-feeds {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: var(--control-radius);
+  padding-block: 12px;
+}
+.hotend-feeds > div {
+  display: grid;
+  align-content: space-between;
+  text-align: center;
+  gap: 5px;
+  padding-inline: 6px;
+  font-size: 13px;
+}
+.hotend-feeds > div + div {
+  border-inline-start: 1px solid var(--line);
+}
+.hotend-notes {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: var(--control-radius);
+  background: var(--soft);
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.hotend-notes svg {
+  margin-top: 3px;
+  flex: none;
+}
+.hotend-notes li + li {
+  margin-top: 5px;
+}
+@container hotend (max-width: 560px) {
+  .hotend-tools {
+    gap: 6px;
+  }
+  .hotend-tools [data-slot='combobox-input-group'] {
+    flex-basis: 100%;
+  }
+  .hotend-quick {
+    flex-wrap: wrap;
+  }
+  .hotend-quick button {
+    font-size: 12px;
+    padding-inline: 8px;
+    min-height: 38px;
+  }
+  .hotend-guide h3 {
+    margin-top: 16px;
+  }
+  .hotend-guide thead th {
+    font-size: 12px;
+  }
+  .hotend-full {
+    display: none;
+  }
+  .hotend-short {
+    display: inline;
+  }
+  .hotend-feeds {
+    grid-template-columns: 1fr;
+    padding: 0 12px;
+  }
+  .hotend-feeds > div {
+    display: flex;
+    justify-content: space-between;
+    padding: 9px 0;
+  }
+  .hotend-feeds > div + div {
+    border-inline-start: none;
+    border-top: 1px solid var(--line);
+  }
+}
+@container hotend (max-width: 380px) {
+  .hotend-guide table .hotend-verdict {
+    font-size: 12px;
+    gap: 3px;
+  }
+  .hotend-guide thead th:first-child span {
+    display: block;
+  }
+}
+@container hotend (max-width: 285px) {
+  .hotend-guide table .hotend-verdict svg {
+    display: none;
+  }
+}
+
+.hotend-variant {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 10px;
+  margin-block: 0 10px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--muted);
+}
+.hotend-variant button {
+  font-weight: 500;
+  min-height: 34px;
+  color: var(--text);
+  background: var(--soft);
+}

@@ -126,6 +126,23 @@ export function guideTopics(device) {
           ]
         : [safe],
     },
+    ...(direct
+      ? [
+          {
+            id: 'hotends',
+            title: '喷嘴与进料',
+            heading: '喷嘴与进料',
+            intro:
+              '按卷标选择耗材系列，核对 H3C 的热端、喷嘴口径和进料方式。表中列出原厂规格，装机情况请向机主确认。',
+            links: [
+              ['原厂耗材兼容性表', 'https://wiki.bambulab.com/zh/h3c/manual/filament-compatibility-guide'],
+              ['TPU 装料图解', 'https://wiki.bambulab.com/zh/h3c/manual/tpu-printing-guide'],
+              ['2.85 mm TPU · 02:47 起', 'https://www.bilibili.com/video/BV19KxD6hE5Q/?t=167'],
+            ],
+            action: ['查看耗材与槽位', 'materials'],
+          },
+        ]
+      : []),
     {
       id: 'design',
       title: '参数与设计',
