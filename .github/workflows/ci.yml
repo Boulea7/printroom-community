@@ -33,6 +33,7 @@ jobs:
           tests/chat-draft.test.mjs
           tests/chat-history.test.mjs
           tests/chat-picker.test.mjs
+          tests/model-updates.test.mjs
           tests/chat-reply.test.mjs
           tests/chat-versions.test.mjs
           tests/version-diff.test.mjs

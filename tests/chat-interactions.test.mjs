@@ -89,17 +89,25 @@ function fixture(initial = {}, service = {}) {
     reply: async (body) => ({ reply: 'ok', provider: body.provider }),
   }
   const props = {
-    data: { models },
+    data: {
+      models:
+        initial.model && !models.some((m) => m.id === initial.model.id) ? [initial.model, ...models] : models,
+      modelLibraryReady: true,
+    },
     user: { historyId: 'a'.repeat(32), role: service.role || 'member' },
     initial,
     api: async (url, opt = {}) => {
       if (url === '/api/chat' && !opt.method)
         return service.capabilities || { providers: ['local', 'codex', 'claude'] }
       apiLog.push({ url, body: opt.body })
-      if (url === '/api/models') return f.upload(opt.body, opt.signal)
-      if (url === '/api/chat' && f.transport) return f.transport(url, opt)
-      if (url === '/api/chat') return f.reply(opt.body, opt.signal)
-      throw Error('unexpected mock request')
+      let result
+      if (url === '/api/models') result = await f.upload(opt.body, opt.signal)
+      else if (url === '/api/chat' && f.transport) result = await f.transport(url, opt)
+      else if (url === '/api/chat') result = await f.reply(opt.body, opt.signal)
+      else throw Error('unexpected mock request')
+      if (result?.model && !opt.signal?.aborted)
+        props.data.models = [result.model, ...props.data.models.filter((m) => m.id !== result.model.id)]
+      return result
     },
     setInitial: (v) => {
       f.dest = typeof v === 'function' ? v(initial) : v
@@ -193,6 +201,10 @@ function fixture(initial = {}, service = {}) {
     effects = []
     pending.forEach((fn) => fn())
     return ui
+  }
+  f.list = (models, ready = true) => {
+    props.data = { ...props.data, models, modelLibraryReady: ready }
+    f.render()
   }
   f.remount = (initial = {}) => {
     cleanups.forEach((dispose) => dispose?.())
@@ -418,8 +430,10 @@ test('retry that generates a new model leaves the active attachment and draft in
 })
 test('missing attachment on reload blocks send until a replacement is explicitly chosen', async () => {
   const f = await boot()
+  f.list([{ id: 'gone', name: 'gone.stl' }, A, B])
   f.render().attach({ id: 'gone', name: 'gone.stl' })
   await f.send('size?')
+  f.list([A, B])
   assert.ok(f.remount().unresolved)
   await new Promise((r) => setImmediate(r))
   await f.send('again?')
@@ -958,6 +972,7 @@ test('missing old file cannot be edited with the active unrelated attachment', a
   await f.send('old')
   f.render().attach(A)
   await f.send('new')
+  f.list([A, B])
   await reload(f)
   assert.equal(f.render().revise(0, 'rerun'), false)
   assert.equal(f.render().regenerate, null)
@@ -1058,6 +1073,7 @@ test('selecting a sibling with missing model does not re-use parameters from an 
   f.render().attach(B)
   f.reply = async () => ({ reply: 'second', model: B })
   await confirmRevision(f, 0, 'replacement')
+  f.list([A, B])
   await reload(f)
   f.render().versionAt(0).prev()
   assert.equal(f.render().messages[1].missingModel, true)
@@ -1834,4 +1850,68 @@ test('same-name local dimensions belong to a single queued file until explicitly
   f.render().batch.measured(a.id, a.file, [44, 22, 8])
   assert.equal(f.render().batch.items.length, 1)
   assert.equal(f.render().batch.items[0].id, b.id)
+})
+
+test('deleting the last library file keeps the text but blocks reuse in the composer and transcript', async () => {
+  const f = await boot({ model: A })
+  await f.send('measure')
+  f.render().setText('draft for A')
+  f.list([])
+  const chat = f.render()
+  assert.equal(chat.unresolved, 'A')
+  assert.equal(chat.model, null)
+  assert.equal(chat.models.length, 0)
+  assert.equal(chat.text, 'draft for A')
+  assert.equal(chat.committed[0].modelId, 'A')
+  assert.equal(chat.committed[0].missingModel, true)
+  await f.send('continue')
+  assert.equal(f.apiLog.length, 1)
+  f.list([B])
+  assert.equal(f.render().unresolved, 'A')
+  assert.equal(f.render().committed[0].missingModel, true)
+  f.render().attach(B)
+  await f.send('continue')
+  assert.equal(f.apiLog.at(-1).body.modelId, 'B')
+})
+test('library refresh distinguishes pending, empty and restored snapshots and retains a local File', async () => {
+  const f = await boot({ model: A })
+  f.list([], false)
+  assert.equal(f.render().model.id, A.id)
+  f.list([])
+  assert.equal(f.render().unresolved, A.id)
+  f.list([A])
+  assert.equal(f.render().model.id, A.id)
+  f.render().attach(null)
+  const local = file()
+  f.render().stage(local)
+  f.list([])
+  assert.equal(f.render().file, local)
+})
+test('parked drafts cannot silently select a same-name replacement after a separate tab removes a file', async () => {
+  const f = await boot()
+  f.render().attach(A)
+  f.render().setText('my draft')
+  f.render().newChat()
+  const first = f.render().parked[0]
+  assert.ok(first)
+  f.list([B])
+  f.render().recoverDraft(first.key)
+  assert.equal(f.render().model, null)
+  assert.equal(f.render().unresolved, A.id)
+  assert.equal(f.render().text, 'my draft')
+})
+test('an old batch confirmation cannot attach a removed item', async () => {
+  const f = await boot()
+  f.render().stageFiles([file(), file('def')])
+  await f.render().batch.run()
+  assert.equal(f.render().batch.items[0].model.id, A.id)
+  f.list([B])
+  const batch = f.render().batch
+  assert.equal(batch.items[0].status, 'removed')
+  assert.equal(batch.items[0].model, null)
+  batch.finish(A)
+  assert.ok(!f.render().model)
+  assert.equal(f.render().batch.items.length, 2)
+  f.render().batch.finish(B)
+  assert.equal(f.render().model.id, B.id)
 })

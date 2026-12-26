@@ -17,6 +17,7 @@ import { Spinner } from './upstream/affect/spinner'
 import { defaultCatalog } from './catalog.mjs'
 import { workspaceTransition } from './chat/draft.mjs'
 import { clearChatSession } from './chat-history.mjs'
+import { createModelCache, watchModelLibrary } from './model-updates.mjs'
 import { api as request } from './api.mjs'
 
 const LobeRoot = lazy(() => import('./ui/LobeRoot'))
@@ -195,7 +196,8 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
   const [ctrl] = useState(() => new AbortController())
   const current = useRef()
   const main = useRef()
-  const modelCache = useRef({ models: [], syncedAt: 0 })
+  const [modelCache] = useState(createModelCache)
+  const modelEvents = useRef(null)
   const scope =
     page === 'queue' ? 'queue' : ['chat', 'submit', 'models', 'workshop'].includes(page) ? 'models' : 'active'
   const navigate = useCallback((id) => {
@@ -225,16 +227,22 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
     async (url, opt = {}) => {
       const signal = ctrl.signal
       try {
-        return await request(url, {
+        const result = await request(url, {
           ...opt,
           signal: opt.signal ? AbortSignal.any([signal, opt.signal]) : signal,
         })
+        if (!signal.aborted && opt.method) {
+          const models = modelCache.record(url, opt.method, result)
+          if (models) setData((old) => (old ? { ...old, models } : old))
+          modelEvents.current?.saved(url, opt.method, result)
+        }
+        return result
       } catch (e) {
         if (!signal.aborted && e.status === 401 && opt.method !== 'PATCH') replaceSession(null)
         throw e
       }
     },
-    [replaceSession, ctrl],
+    [replaceSession, ctrl, modelCache],
   )
   const refresh = useCallback(
     async ({ poll = false } = {}) => {
@@ -242,6 +250,8 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
       current.current?.abort()
       const run = new AbortController()
       current.current = run
+      const snapshot = modelCache.begin(scope, poll)
+      let sameUser = false
       const read = (resource) => api('/api/' + resource, { signal: run.signal })
       try {
         const { user: fresh } = await read('me')
@@ -254,27 +264,27 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
           replaceSession(fresh)
           return
         }
+        sameUser = true
         // Only the queue renders history. Fetch the model library on demand and
         // refresh immediately after mutations, independently of telemetry polling.
-        const readModels = scope !== 'active' && (!poll || Date.now() - modelCache.current.syncedAt > 180000)
         const [jobs, printer, assets, notifications, library] = await Promise.all([
           read(scope === 'queue' ? 'jobs' : 'jobs?active=1'),
           read('printer'),
           read('assets'),
           read('notifications'),
-          readModels ? read('models') : null,
+          snapshot.read ? read('models') : null,
         ])
         if (run.signal.aborted) return
-        if (library)
-          modelCache.current = { models: library.models, usage: library.usage, syncedAt: Date.now() }
+        const cache = snapshot.accept(library)
         setUser((old) => (JSON.stringify(old) === JSON.stringify(fresh) ? old : fresh))
         const next = {
           ...jobs,
           printer,
           ...assets,
           ...notifications,
-          models: modelCache.current.models,
-          modelUsage: modelCache.current.usage,
+          models: cache.models,
+          modelLibraryReady: modelCache.ready,
+          modelUsage: cache.usage,
           catalog,
         }
         setData((old) => {
@@ -295,31 +305,53 @@ function Workspace({ catalog, session, onLogout, replaceSession, theme, toggleTh
         setError(e.message)
         throw e
       } finally {
-        if (current.current === run) current.current = null
+        if (current.current === run) {
+          current.current = null
+          if (sameUser && snapshot.retry() && !ctrl.signal.aborted && visible())
+            refresh({ poll: true }).catch(() => {})
+        }
       }
     },
-    [api, session, replaceSession, ctrl, scope, catalog],
+    [api, session, replaceSession, ctrl, scope, catalog, modelCache],
   )
   useEffect(() => {
     // Re-entering the model workspace may follow an upload on the dashboard.
     // The periodic poll below can still reuse a recent list.
     if (visible()) refresh({ poll: scope !== 'models' }).catch(() => {})
-    else if (scope === 'models') modelCache.current.syncedAt = 0
-  }, [refresh, scope])
+    else if (scope === 'models') modelCache.invalidate()
+  }, [refresh, scope, modelCache])
   const busyPrinter = data?.printer.connected || data?.jobs.some((j) => j.position != null)
   const pollDelay = !data || error ? 30000 : busyPrinter ? 12000 : 45000
   useEffect(() => {
     const update = () => {
       if (visible() && !current.current) refresh({ poll: true }).catch(() => {})
     }
-    const timer = setInterval(update, pollDelay)
-    document.addEventListener('visibilitychange', update)
-    window.addEventListener('online', update)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener('visibilitychange', update)
-      window.removeEventListener('online', update)
+    const invalidate = () => {
+      modelCache.invalidate()
+      if (scope !== 'active') update()
     }
+    const events = watchModelLibrary(invalidate)
+    modelEvents.current = events
+    const resume = () => {
+      if (visible() && (scope === 'models' || !events)) modelCache.invalidate()
+      update()
+    }
+
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
+    return () => {
+      modelEvents.current = null
+      events?.close()
+
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('online', resume)
+    }
+  }, [refresh, modelCache, scope])
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (visible() && !current.current) refresh({ poll: true }).catch(() => {})
+    }, pollDelay)
+    return () => clearInterval(timer)
   }, [refresh, pollDelay])
   useEffect(() => () => ctrl.abort(), [ctrl])
   useLayoutEffect(() => {
@@ -462,9 +494,14 @@ export default function App() {
     [replaceSession],
   )
   useEffect(() => {
-    if ('BroadcastChannel' in window) {
-      channel.current = new BroadcastChannel(channelName)
-      channel.current.onmessage = () => check(true)
+    try {
+      if ('BroadcastChannel' in window) {
+        channel.current = new BroadcastChannel(channelName)
+        channel.current.onmessage = () => check(true)
+      }
+    } catch {
+      // Some restricted contexts expose the constructor but block its use.
+      channel.current = null
     }
     const restore = (e) => {
       if (e.persisted) check()
@@ -473,6 +510,7 @@ export default function App() {
     check()
     return () => {
       channel.current?.close()
+      channel.current = null
       window.removeEventListener('pageshow', restore)
     }
   }, [check])

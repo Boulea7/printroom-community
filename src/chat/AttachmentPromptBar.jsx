@@ -5,7 +5,7 @@ import LocalFilePreview from '../ui/LocalFilePreview'
  * replace demo sources. assistant-ui handles navigation, coss handles focus.
  */
 import { lazy, Suspense, useState, useCallback, useMemo, useRef, useLayoutEffect } from 'react'
-import { ArrowUpRight, Check, ChevronRight, Eye, Plus, Store, X } from 'lucide-react'
+import { ArrowUpRight, Check, ChevronRight, Eye, Plus, RefreshCw, Store, X } from 'lucide-react'
 import { Menu } from '@base-ui/react/menu'
 import LobeButton from '@lobehub/ui/es/Button/Button'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
@@ -133,6 +133,19 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
   const workshop = mode === 'workshop'
   const [query, setQuery] = useState('')
   const [reading, setReading] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  async function reloadLibrary() {
+    if (refreshing) return
+    setRefreshing(true)
+    setError('')
+    try {
+      await chat.refresh()
+    } catch {
+      setError('模型库未更新，请稍后重试。')
+    } finally {
+      setRefreshing(false)
+    }
+  }
   const [error, setError] = useState('')
   const request = useRef(null)
   useLayoutEffect(() => () => request.current?.abort(), [])
@@ -267,8 +280,23 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
           {error && <p role="alert">{error}</p>}
           <CommandFooter>
             <span role="status">
-              {reading ? '正在读取模型…' : results.length + (workshop ? ' 件作品' : ' 个模型')}
+              {refreshing
+                ? '刷新中…'
+                : reading
+                  ? '正在读取模型…'
+                  : results.length + (workshop ? ' 件作品' : ' 个模型')}
             </span>
+            {!workshop && (
+              <ActionIcon
+                title="刷新模型库"
+                aria-label="刷新模型库"
+                icon={RefreshCw}
+                size="small"
+                loading={refreshing}
+                disabled={refreshing}
+                onClick={reloadLibrary}
+              />
+            )}
             <Button
               variant="ghost"
               size="sm"
@@ -300,12 +328,12 @@ export function ModelPicker({ chat, mode, close, chooseModel, open }) {
   )
 }
 
-export function AttachmentChip({ chat, disabled, preview }) {
+export function AttachmentChip({ chat, disabled, preview, reopen }) {
   const { unresolved, model, file, pending, inlineModel, attach, apply } = chat
   const selected = file || model
   if (pending || (!selected && !unresolved)) return null
   const uploading = chat.busy === 'upload'
-  const name = unresolved ? '找不到原模型，请重新选择' : selected.name
+  const name = unresolved ? '找不到原模型' : selected.name
   const { kind, before } = file ? { kind: '原件' } : attachmentHistory(chat.messages, model?.id)
   const catalog = catalogItem(file)
   const dimensions = dimensionsOf(catalog || selected)
@@ -333,7 +361,15 @@ export function AttachmentChip({ chat, disabled, preview }) {
       }
     >
       {unresolved ? (
-        <strong className="pc2-missing">{name}</strong>
+        <>
+          <span role="status" className="pc2-missing">
+            {name}
+            <small>#{String(unresolved).slice(0, 8)}</small>
+          </span>
+          <Button variant="ghost" className="pc2-setting pc2-go" onClick={reopen} disabled={disabled}>
+            重选模型
+          </Button>
+        </>
       ) : (
         <Button
           variant="ghost"
@@ -419,6 +455,7 @@ export function useAttachmentPreview(chat) {
     chat.setPreview(null)
     setTarget(item)
   }
+  const canReplace = replacement && chat.models.some((m) => m.id === replacement.id)
   const active = target && target.id === chat.model?.id && !chat.file
   return {
     preview,
@@ -429,9 +466,20 @@ export function useAttachmentPreview(chat) {
           <AlertDialogPopup>
             <AlertDialogHeader>
               <AlertDialogTitle>换用模型库中的文件？</AlertDialogTitle>
-              <AlertDialogDescription className="break-all">
-                每次只能使用一个模型。选择「{replacement.name}」后，「
-                {chat.file.name}」将从草稿移除，不会上传。
+              <AlertDialogDescription style={{ overflowWrap: 'anywhere' }}>
+                {canReplace ? (
+                  <>
+                    选择
+                    <bdi className="pc2-filename">
+                      「{replacement.name} · #{replacement.id.slice(0, 8)}」
+                    </bdi>
+                    后，<bdi className="pc2-filename">「{chat.file.name}」</bdi>将从草稿移除，不会上传。
+                  </>
+                ) : (
+                  <>
+                    目标模型已移除。草稿中仍保留<bdi className="pc2-filename">「{chat.file.name}」</bdi>。
+                  </>
+                )}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -439,7 +487,9 @@ export function useAttachmentPreview(chat) {
                 保留原文件
               </Button>
               <Button
+                disabled={!canReplace}
                 onClick={() => {
+                  if (!canReplace) return
                   chat.attach(replacement)
                   setReplacement(null)
                 }}

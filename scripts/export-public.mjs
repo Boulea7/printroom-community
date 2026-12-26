@@ -45,7 +45,7 @@ const allow = new Set(
     'src/ui/ModelLibrary.jsx src/ui/ModelLibrary.css src/model-size.mjs ' +
     'src/ui/LICENSE.beautiful-ui src/ui/LICENSE.affect src/ui/LICENSE.arc ' +
     'src/guides/SearchField.jsx src/guides/SearchField.css src/guides/FilterTable.jsx src/guides/FilterMenu.tsx src/guides/RecommendationCard.tsx src/guides/SelectionActions.jsx ' +
-    'src/ui/coss.jsx src/ui/LICENSE.coss src/catalog.mjs src/filaments.mjs src/estimate-cost.mjs src/usage-export.mjs src/api.mjs src/base.css src/main.jsx src/preview-canvas.mjs src/preview-model.css src/preview-scene.mjs src/preview-settings.mjs src/guides/QuickPick.jsx src/guides/topics.mjs'
+    'src/ui/coss.jsx src/ui/LICENSE.coss src/catalog.mjs src/filaments.mjs src/estimate-cost.mjs src/usage-export.mjs src/api.mjs src/model-updates.mjs src/base.css src/main.jsx src/preview-canvas.mjs src/preview-model.css src/preview-scene.mjs src/preview-settings.mjs src/guides/QuickPick.jsx src/guides/topics.mjs'
   ).split(' '),
 )
 for (const file of projectDocs) allow.add(file)
@@ -107,6 +107,7 @@ for (const suite of [
   'advice-stream',
   'chat-interactions',
   'chat-picker',
+  'model-updates',
   'chat-reply',
   'chat-dictation',
   'conversations',

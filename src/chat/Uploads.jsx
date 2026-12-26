@@ -1,6 +1,6 @@
 import LocalFilePreview from '../ui/LocalFilePreview'
 import { formatFileSize } from '../model-size.mjs'
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useMemo, useRef, useState } from 'react'
 import { Eye, LoaderCircle, Plus, RefreshCw, X, TriangleAlert } from 'lucide-react'
 import { Button } from '../upstream/coss/ui/button'
 import {
@@ -46,10 +46,27 @@ export function useUploads({
   setNotice,
   attach,
   storeModel,
-  addModel,
+  library,
   notify,
 }) {
-  const [items, setItems] = useState([])
+  const [staged, setItems] = useState([])
+  const items = useMemo(
+    () =>
+      !library
+        ? staged
+        : staged.map((item) =>
+            item.model && !library.has(item.model.id)
+              ? {
+                  ...item,
+                  model: null,
+                  selected: false,
+                  status: 'removed',
+                  error: '已从模型库移除，请重新添加源文件。',
+                }
+              : item,
+          ),
+    [staged, library],
+  )
   const [visible, show] = useState(false)
   const [running, setRunning] = useState(false)
   const counter = useRef(0)
@@ -129,7 +146,6 @@ export function useUploads({
         try {
           const value = await uploadModel(api, item.file, controller.signal, notify)
           controller.signal.throwIfAborted()
-          addModel(value)
           // Drop successful file handles. The server deduplicates matching geometry files per user.
           const selected = pickOne && id === item.id && !items.some((i) => i.selected)
           update(item, { status: 'ready', model: value, file: null, selected })
@@ -150,6 +166,7 @@ export function useUploads({
   }
   function finish(value) {
     if (request.current) return
+    if (value && library && !library.has(value.id)) return notify('模型已移除，请重新选择文件。', 'error')
     if (value) attach(value)
     restore()
     setNotice(
@@ -202,6 +219,7 @@ const labels = {
   queued: '待上传',
   uploading: '上传中',
   ready: '已入库',
+  removed: '已移除',
   invalid: '无法上传',
   failed: '上传失败',
   cancelled: '已暂停',

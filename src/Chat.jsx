@@ -517,7 +517,6 @@ function Conversation(props) {
     if (initial?.chatDraft || initial?.message)
       setInitial((prev) => ({ ...prev, message: '', chatDraft: undefined }))
   }, [])
-  const [localModels, setLocalModels] = useState([])
   // Only a blank thread inherits the server default. A restored draft owns its channel.
   const [defaultProvider, setDefaultProvider] = useState('local')
   const preferenceKey = user.historyId ? 'printroom:local-only:' + user.historyId : null
@@ -651,13 +650,12 @@ function Conversation(props) {
 
   const apiRef = useRef(api)
   apiRef.current = api
-  const models = useMemo(
-    () => [
-      ...new Map(
-        [model, ...localModels, ...(data.models || [])].filter(Boolean).map((x) => [x.id, x]),
-      ).values(),
-    ],
-    [model, localModels, data.models],
+  // Workspace merges confirmed writes before returning them to the caller.
+  // The last full list is authoritative, even when the last file was removed.
+  const models = data.models || []
+  const library = useMemo(
+    () => (data.modelLibraryReady === false ? null : new Map(models.map((m) => [m.id, m]))),
+    [models, data.modelLibraryReady],
   )
   const empty = !messages.length && !pending
   // use-stick-to-bottom treats the last 70 px as "near". A complete row
@@ -839,12 +837,8 @@ function Conversation(props) {
     setModel(value)
     setError('')
   }
-  function addModel(value) {
-    setLocalModels((prev) => [value, ...prev.filter((x) => x.id !== value.id)])
-  }
   function storeModel(value, select = true) {
     if (select) attach(value)
-    addModel(value)
     Promise.resolve(refresh()).catch(() => setError('模型已保存，库存刷新失败。'))
   }
 
@@ -862,7 +856,7 @@ function Conversation(props) {
     setNotice,
     attach,
     storeModel,
-    addModel,
+    library,
     notify: props.notify,
   })
   const hasFiles = !!file || batch.items.length > 0
@@ -887,30 +881,26 @@ function Conversation(props) {
     return () => window.removeEventListener('beforeunload', warn)
   }, [hasUnsaved])
 
-  // A hash navigation can mount this page before the model list arrives.
+  // The first navigation can precede /models. Reconcile only against a
+  // confirmed list and use the exact ID for every recovery, including history.
   useEffect(() => {
-    if (!data.models?.length) return
-    const byId = new Map(data.models.map((m) => [m.id, m]))
-    if (unresolved && byId.has(unresolved)) {
-      setModel(byId.get(unresolved))
+    if (!library || busy) return
+    if (model && !library.has(model.id)) {
+      setUnresolved(model.id)
+      setModel(null)
+    } else if (unresolved && library.has(unresolved)) {
+      setModel(library.get(unresolved))
       setUnresolved(null)
     }
-    setMessages((prev) =>
-      prev.some((m) => m.missingModel || m.missingSourceModel)
-        ? prev.map((m) => {
-            const src = m.sourceModel || byId.get(m.sourceModelId),
-              obj = m.model || byId.get(m.modelId)
-            return {
-              ...m,
-              sourceModel: src,
-              model: obj,
-              missingModel: m.missingModel && !obj,
-              missingSourceModel: m.missingSourceModel && !src,
-            }
-          })
-        : prev,
-    )
-  }, [data.models, unresolved])
+    setMessages((prev) => {
+      const changed = prev.some((m) => {
+        const id = m.model?.id ?? m.modelId
+        const source = m.sourceModel?.id ?? m.sourceModelId
+        return (id && !!m.model !== library.has(id)) || (source && !!m.sourceModel !== library.has(source))
+      })
+      return changed ? resolveVersionModels(prev, library) : prev
+    })
+  }, [library, model, unresolved, busy])
 
   // Temporary threads stay out of the browser history store, including unsent drafts.
   function protect(callback, leavingPage = false, cancel) {
@@ -920,7 +910,15 @@ function Conversation(props) {
       setLeaving({ proceed: callback, cancel })
     } else return callback()
   }
+  function reconcileDraft(draft) {
+    if (!library || !draft) return draft
+    const id = draft.model?.id || draft.unresolved
+    if (!id) return draft
+    const value = library.get(id)
+    return { ...draft, model: value || null, unresolved: value ? null : id }
+  }
   function threadDraft(row, saved) {
+    saved = reconcileDraft(saved)
     const provider =
       preference === 'local'
         ? 'local'
@@ -996,7 +994,7 @@ function Conversation(props) {
       )
     }
     // Only an explicit recovery can attach a file to a brand-new conversation.
-    const savedDraft = next ? threadDraft(next, drafts.take(id)) : recovered
+    const savedDraft = next ? threadDraft(next, drafts.take(id)) : reconcileDraft(recovered)
     setModel(savedDraft?.model || null)
     setUnresolved(savedDraft?.unresolved || null)
     setFailedEdit(null)
@@ -1497,7 +1495,7 @@ function Conversation(props) {
     const { provider: route, file, model, uploads, unresolved, text = '' } = draft
     const attachment = file || model
     const last = row.messages.at(-1)
-    const latest = last?.model || last?.sourceModel
+    const latest = last?.missingModel ? null : last?.model || last?.sourceModel
     const blocked = voice.listening
       ? '左侧正在听写，可先写草稿'
       : busy

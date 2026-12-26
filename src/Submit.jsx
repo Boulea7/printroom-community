@@ -1509,7 +1509,27 @@ export default function Submit({ data, user, api, refresh, navigate, notify, ini
   const materials = data.materials || []
   const selected = settings.materialIds.map((id) => materials.find((m) => m.id === id))
   const list = data.models || []
-  const models = model && !list.some((m) => m.id === model.id) ? [model, ...list] : list
+  const models =
+    data.modelLibraryReady === false && model && !list.some((m) => m.id === model.id)
+      ? [model, ...list]
+      : list
+  useEffect(() => {
+    if (data.modelLibraryReady === false || busy) return
+    const missing = (value) => value && !list.some((row) => row.id === value.id)
+    if (missing(original)) setOriginal(null)
+    if (missing(candidate)) {
+      setCandidate(null)
+      setFileError('待更换的文件已从模型库移除，请重新选择。')
+    }
+    if (missing(model)) {
+      setModel(null)
+      setReviewing(null)
+      setNeeds({})
+      setReplace(false)
+      setDraft((current) => ({ ...current, durationMin: '' }))
+      setFileError('模型已从模型库移除。打印参数和任务名称已保留，请重新选择文件。')
+    }
+  }, [data.modelLibraryReady, list, original, candidate, model, busy])
   const invalidNumbers = [
     [settings.layerHeight, 0.04, 0.48, '层高'],
     [settings.infill, 0, 100, '填充率'],

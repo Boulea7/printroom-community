@@ -592,7 +592,14 @@ export default function Composer({ chat }) {
   const { preview, dialog, chooseModel } = useAttachmentPreview(chat)
   // Lobe UI src/chat/ChatInputArea/ChatInputArea.tsx · MIT © 2023 LobeHub.
   // A separate topAddons row for the file keeps the left and right actions reachable.
-  const topAddons = <AttachmentChip chat={chat} disabled={!!busy || listening} preview={preview} />
+  const topAddons = (
+    <AttachmentChip
+      chat={chat}
+      reopen={() => setPicker('library')}
+      disabled={!!busy || listening}
+      preview={preview}
+    />
+  )
   const fileOnly = Boolean((file || (model && !chat.inlineModel)) && !text.trim())
   const disabled =
     !!busy ||
