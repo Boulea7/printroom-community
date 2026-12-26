@@ -108,7 +108,7 @@ const instructions = [
   '按给定 JSON Schema 输出一个对象，禁止使用 Markdown 包裹。第一个字段 reply 用中文分短句给简要建议。单位 mm。不要声称已读文件内容，几何只依据本次输入模型的包围盒与面数。不得承诺执行、开打、入队或发信。',
   '只填写与本次请求相关的建议，不确定就填 null 或空数组。materialIds 只选 available 的实际 id。kind 默认 none。',
   'settingsOnly 为真表示只要打印参数，即使提到建模或已有模型，也应填写 kind 为 none，不输出几何操作。',
-  '只按用户最新明确建模请求生成草稿。单位 mm。tag 矩形挂孔牌 width depth height hole；box 开口盒 width depth height wall；pad 圆垫 diameter height。',
+  '只按用户最新明确建模请求生成草稿。用户要求先不排队或先不打印时，仍可按要求创建或调整草稿。单位 mm。tag 矩形挂孔牌 width depth height hole；box 开口盒 width depth height wall；pad 圆垫 diameter height。',
   'edit 仅限已选模型，输出 STL，支持 width/depth/height 外尺寸（指定一个轴等比缩放，多个轴独立变形，与 scale 互斥），或 scale 倍数（80% 为 0.8）、rotateX/Y/Z 角度和 faces 目标三角面数。其他需求描述局限，请用户澄清。',
 ].join('\n')
 
@@ -335,6 +335,28 @@ const privateStats =
   /成本|报价|计费|比价|时薪|耗资|开销|花费|支出|账单|账本|时长统计|打印统计|累计.*(?:打印|时间|时长)|打印了多久|费用|费率|单价|电费|人工费|机时费|运费|多少钱|价格|预算|元[每/／]|[¥￥$]|\d\s*元|cost|price|pricing|billing|rates?\b/i
 const timing =
   /多久开机|到货了吗|设备离线|能打吗|能打印吗|能开始吗|能开工吗|什么时候打|排队|排期|还要|多久|时间|等待|队列|进度|状态|空闲|在打|开打|马上打|立刻打印|现在.*打|何时|什么时候|等几|wait|queue/i
+
+// A request to postpone the physical print is compatible with making a draft.
+// Keep queue questions and ambiguous or cancelled actions on the original path.
+const queueStatus =
+  /排队|排到|队列|排期|等待|开打|工作量|清台了吗|正在打印|正在工作|是否在线|在线吗|还剩几分钟|设备状态|打印机状态|\bqueue\b/i
+const deferPrint =
+  /(?:暂时?|现在|这次)?(?:先\s*)?(?:不要|不用|不需要|无需|不必|不|(?<!分)别|勿)\s*(?:自动|直接|马上|立即|帮我|给我)?\s*(?:排队(?:打印)?|入队|(?:加入|加到|放入|放进|进入)(?:打印)?队列|提交(?:打印(?:任务)?|任务)?|开打|开始打印|打印)(?:了|吧)?(?=\s*(?:$|[，,。;；!！、.]|只|仅|请|帮我))/g
+function readDraftRequest(message, draft, printer, selected, model) {
+  if (draft !== message && !timing.test(draft) && !queueStatus.test(draft) && !advisoryOnly(draft)) {
+    const spoken = readSpoken(draft, printer, selected)
+    if (
+      spoken.settingsOnly ||
+      requestedShape(spoken.text) ||
+      (model &&
+        (/修改|调整|缩放|旋转|放大|缩小|减面|简化/.test(spoken.text) ||
+          (!spoken.clarify && Object.keys(targetAxes(spoken.text)).length)))
+    )
+      return { instruction: draft, spoken }
+  }
+  return { instruction: message, spoken: readSpoken(message, printer, selected) }
+}
+
 const offline = (q) =>
   '设备离线，无法确认实际进度。' +
   (q.waitMin == null
@@ -1025,7 +1047,7 @@ function modelSummary(spec, axes) {
   return '已' + (edits.join('、') || '调整模型') + '并另存为 STL 草稿，原稿保留，未加入队列。'
 }
 
-function providerDraft(raw, message, settingsOnly) {
+function providerDraft(raw, message, { settingsOnly, text }) {
   const { reply, materialIds, kind, layerHeight, nozzle, infill, walls, supports, copies, ...params } =
     output.parse(raw)
   const settings = {}
@@ -1051,10 +1073,11 @@ function providerDraft(raw, message, settingsOnly) {
   // Never let a historical turn or a model acting on its own create files.
   if (
     kind === 'none' ||
-    !/(?:创建|设计|生成|修改|建模|调整|制作|做|旋转|缩放|减面|放大|缩小|简化|create|make|rotate|scale|decimate)/i.test(
-      message,
-    ) ||
     advisoryOnly(message) ||
+    (!/(?:创建|设计|生成|修改|建模|调整|制作|做|旋转|缩放|减面|放大|缩小|简化|create|make|rotate|scale|decimate)/i.test(
+      text,
+    ) &&
+      !(kind === 'edit' && Object.keys(targetAxes(text)).length)) ||
     /不要.*(?:调整|缩放|旋转|减面)/.test(message)
   )
     return { reply, settings }
@@ -1403,7 +1426,15 @@ export default async function register(app, ctx) {
       // Admin access for physical handoff is not permission to submit someone else's model to an AI provider.
       const owner = { id: user.id, role: 'member' }
       const model = modelId ? ctx.model(owner, modelId) : null
-      if (attachmentQuestion(message))
+      const draft = message.replace(deferPrint, ' ')
+      if (draft !== message && /^[\s，,。;；!！、.]*$/.test(draft))
+        return output.complete({
+          provider: 'local',
+          localReason: '没有调用在线助手或更改打印任务。',
+          reply:
+            '这条消息没有提交打印，也不会暂停或取消已有任务。要查看已提交的任务，请打开「打印队列」(#queue)。',
+        })
+      if (attachmentQuestion(draft))
         return output.complete({
           provider: 'local',
           localReason: '仅在本站核对附件，没有修改模型或打印参数。',
@@ -1411,7 +1442,7 @@ export default async function register(app, ctx) {
         })
       const c = context(ctx, user, model)
       const selected = parsed.data.settings?.materialIds?.map((id) => c.materials.find((m) => m.id === id))
-      const spoken = readSpoken(message, c.printer, selected)
+      const { instruction, spoken } = readDraftRequest(message, draft, c.printer, selected, model)
       const clarify = (reply) =>
         output.complete({ provider: 'local', localReason: '参数需要核对，未生成草稿。', reply })
       if (spoken.clarify) return clarify(spoken.clarify)
@@ -1438,10 +1469,8 @@ export default async function register(app, ctx) {
         })
       let plan
       const queueOnly =
-        /排队|排到|队列|排期|等待|开打|工作量|清台了吗|正在打印|正在工作|是否在线|在线吗|还剩几分钟|设备状态|打印机状态|\bqueue\b/i.test(
-          message,
-        ) ||
-        (timing.test(message) && !/(?:生成|新建|修改|做个|做一个|缩放|旋转|减面)/.test(message))
+        queueStatus.test(instruction) ||
+        (timing.test(instruction) && !/(?:生成|新建|修改|做个|做一个|缩放|旋转|减面)/.test(instruction))
       const roll = rollQuestion(spoken.text)
       if (roll?.clarify) return clarify(roll.clarify)
       if (roll) {
@@ -1505,7 +1534,7 @@ export default async function register(app, ctx) {
               : output.preview(c.printer.connected),
           )
           output.stage('validating')
-          plan = providerDraft(value, message, spoken.settingsOnly)
+          plan = providerDraft(value, instruction, spoken)
         } catch (error) {
           const reasons = new Map([
             ['NETWORK', '网络连接失败，请检查服务网络'],

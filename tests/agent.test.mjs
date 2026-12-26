@@ -806,6 +806,151 @@ function mockCli(overrides = {}) {
   }
 }
 
+test('Deferring the queue preserves a corrected draft, local or Codex, and the original prompt', async (t) => {
+  const cli = mockCli()
+  const execute = cli.agentCli.codexExec
+  const box = { kind: 'box', width: 96, depth: 64, height: 32, wall: 2 }
+  cli.agentCli.codexExec = async (...args) => ({
+    ...(await execute(...args)),
+    ...box,
+    nozzle: '0.4',
+    copies: 2,
+    infill: 20,
+    walls: 3,
+    supports: false,
+  })
+  const { post, rendered } = await setup(t, cli)
+  const request =
+    '做一个开口收纳盒，80×60×30 毫米，说错了，是九十六乘六十四乘三十二毫米，壁厚 2 毫米。白色 PLA Basic 打两件，喷嘴零点四，层高零点一六，填充百分之二十，三圈墙，不要支撑。只出模型和参数，先别排队。'
+  for (const provider of ['local', 'codex']) {
+    const result = (await post(request, { provider })).json()
+    assert.equal(result.provider, provider)
+    assert.equal(result.modelOperation, 'box', result.reply)
+    assert.deepEqual(rendered.at(-1).spec, box)
+    assert.deepEqual(result.settings, {
+      materialIds: ['w'],
+      layerHeight: 0.16,
+      nozzle: 0.4,
+      walls: 3,
+      infill: 20,
+      copies: 2,
+      supports: false,
+      scale: 100,
+    })
+    assert.match(result.reply, /未加入队列/)
+    assert.doesNotMatch(result.reply, /前方工作量|你的队列位置/)
+  }
+  assert.equal(rendered.length, 2)
+  assert.equal(cli.calls.length, 1)
+  assert.equal(JSON.parse(cli.calls[0].prompt).message, request)
+  const mismatch = (await post(request.replace('九十六', '九十五'), { provider: 'codex' })).json()
+  assert.match(mismatch.reply, /尺寸与本次要求不符/)
+  assert.equal(rendered.length, 2)
+})
+
+test('Drafting without dispatch covers creation, editing and parameter-only requests', async (t) => {
+  const cli = mockCli()
+  const execute = cli.agentCli.codexExec
+  cli.agentCli.codexExec = async (...args) => ({
+    ...(await execute(...args)),
+    kind: 'edit',
+    width: 120,
+  })
+  const { post, rendered } = await setup(t, cli)
+  for (const text of [
+    '先不要加入打印队列，帮我等比放大到宽 120 毫米。',
+    '把宽改到 120 毫米，先别排队。',
+    '改成宽 120 毫米，先不加入打印队列。',
+    '等比放大到宽 120 mm，暂不入队。',
+    '等比放大到宽 120 mm，先别开打。',
+    '帮我等比放大到宽 120 mm，别提交打印。',
+  ]) {
+    const result = (await post(text, { provider: 'codex', modelId: 'm1' })).json()
+    assert.equal(result.provider, 'codex', text)
+    assert.equal(result.modelOperation, 'edit', result.reply)
+    assert.deepEqual(rendered.at(-1).spec, { kind: 'edit', width: 120 })
+  }
+  const advice = (
+    await post('先别排队，只给打印参数，层高零点一六。', { provider: 'codex', modelId: 'm1' })
+  ).json()
+  assert.equal(advice.provider, 'codex')
+  assert.equal(advice.settings.layerHeight, 0.16)
+  assert.equal(advice.model, undefined)
+  assert.equal(rendered.length, 6)
+})
+
+test('Deferral is not authorization to model, disclose private data or send queue questions', async (t) => {
+  const cli = mockCli()
+  const { post, rendered } = await setup(t, cli)
+  for (const message of [
+    '先别排队。',
+    '先别排队，队列现在有几件？',
+    '做个收纳盒先别排队，前面要等多久？',
+    '先别排队，做一个盒子，设备状态怎么样？',
+    '先别排队，做一个盒子，成本多少？',
+    '先别排队，做一个盒子，排期给我看看',
+    '暂不排队，做一个盒子，我排到第几了？',
+    '做个盒子，先别排队和生成模型。',
+  ]) {
+    const result = (await post(message, { provider: 'codex' })).json()
+    assert.equal(result.provider, 'local', message)
+    assert.equal(result.model, undefined, message)
+  }
+  assert.equal(rendered.length, 0)
+  const offline = (await post('别联网，帮我做个 60×35×20 的盒子，先别排队。', { provider: 'codex' })).json()
+  assert.equal(offline.provider, 'local')
+  assert.equal(offline.modelOperation, 'box', offline.reply)
+  assert.equal(cli.calls.length, 0)
+})
+
+test('A print deferral cannot undo a separate ban on modeling', async (t) => {
+  const cli = mockCli()
+  const execute = cli.agentCli.codexExec
+  cli.agentCli.codexExec = async (...args) => ({
+    ...(await execute(...args)),
+    kind: 'box',
+    width: 64,
+    depth: 48,
+    height: 32,
+  })
+  const { post, rendered } = await setup(t, cli)
+  for (const message of [
+    '先别做盒子，先别排队。',
+    '先别排队，也不要做盒子。',
+    '先不要排队，别设计 64×48×32 的盒子。',
+    '生成 64×48×32 的盒子，先别排队，先别建模。',
+    '暂时不排队，只给我打印参数，不要生成模型。',
+    '先别排队，先不要做 64×48×32 的盒子。',
+    '请读一遍「做一个 64×48×32 的盒子」。',
+    '「做一个 64×48×32 的盒子」，先别排队。',
+    '如果先别排队，做个 64×48×32 的盒子要等多久？',
+    '先别排队，先别打印。',
+    '不要建模和排队，先别提交打印。',
+  ]) {
+    const result = (await post(message, { provider: 'codex' })).json()
+    assert.equal(result.model, undefined, message)
+  }
+  assert.equal(rendered.length, 0)
+})
+
+test('A standalone deferral neither acts on an existing job nor leaks a file inspection', async (t) => {
+  const cli = mockCli()
+  const { post, rendered } = await setup(t, cli)
+  for (const message of ['先别排队。', '先不要提交打印任务！', '暂时不用打印，先别入队。']) {
+    const result = (await post(message, { provider: 'codex' })).json()
+    assert.equal(result.provider, 'local', message)
+    assert.match(result.reply, /没有提交打印，也不会暂停或取消已有任务/)
+    assert.doesNotMatch(result.reply, /前方工作量|你的队列位置/)
+  }
+  const inspection = (
+    await post('先不要排队，只看看这个附件的尺寸。', { provider: 'codex', modelId: 'm1' })
+  ).json()
+  assert.match(inspection.reply, /23 × 10 × 7 mm/)
+  assert.equal(inspection.provider, 'local')
+  assert.equal(rendered.length, 0)
+  assert.equal(cli.calls.length, 0)
+})
+
 test('Only the explicitly bound admin sees owner Codex CLI; default selection is opt-in and backwards compatible', async (t) => {
   const cli = mockCli()
   const { app, post } = await setup(t, cli)
