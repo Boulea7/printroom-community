@@ -26,18 +26,23 @@ jobs:
           package-manager-cache: false
       - name: Check the public snapshot without writing any files
         run: node scripts/export-public.mjs "$RUNNER_TEMP/printroom-preview" > /dev/null
+      - name: Install locked test dependencies
+        run: npm ci --include=dev --ignore-scripts --no-audit --no-fund
       - name: Test chat, submission drafts, queue review and search
         run: >
           node --test --test-concurrency=2
           tests/chat-dictation.test.mjs
           tests/chat-draft.test.mjs
           tests/chat-history.test.mjs
+          tests/chat-interactions.test.mjs
           tests/chat-picker.test.mjs
           tests/model-updates.test.mjs
           tests/chat-reply.test.mjs
           tests/chat-versions.test.mjs
           tests/version-diff.test.mjs
           tests/question-editor.test.mjs
+          tests/spoken.test.mjs
+          tests/guide-stock.test.mjs
           tests/queue-review.test.mjs
           tests/room-search.test.mjs
           tests/submit-draft.test.mjs
