@@ -131,6 +131,50 @@ const tagName = /标签|挂牌|标牌|吊牌|\btag\b/i
 const boxName = /收纳盒|盒子|开口盒|\bbox\b/i
 const padName = /脚垫|圆垫|防滑垫|\bpad\b/i
 
+const namedMeasurement =
+  /(?:×|[宽深高厚]度?|直径|孔径|线径|喷嘴|口径)(?:改成|改到|改为|调到|设为|为|是|用|:)?$/
+
+// Normalize "90 毫米宽 50 毫米深" before applying spoken corrections. In
+// "宽90毫米深50毫米", the same 深 belongs to the following measurement.
+function boxAxes(text) {
+  let lastEnd = 0
+  return text
+    .replace(
+      /(\d+(?:\.\d+)?)\s*(?:毫米|mm)\s*([宽深高])(?=$|[\s,。;!、.\d]|的|收纳盒|盒子|开口盒|壁厚|层高)/gi,
+      (match, n, axis, offset) => {
+        const before = text.slice(lastEnd, offset).replace(/\s+/g, '')
+        if (namedMeasurement.test(before)) return match
+        lastEnd = offset + match.length
+        return axis + n + '毫米'
+      },
+    )
+    .replace(
+      /((?<!层)[宽深高]\s*\d+(?:\.\d+)?\s*(?:mm|毫米))\s*的?\s*(开口收纳盒|收纳盒|盒子|开口盒)(?=[\s,。;!、.]*(?:不对|说错了|口误))/gi,
+      '$2$1',
+    )
+}
+
+// A measurement next to the object can describe any of its three axes.
+// Do not interpret the last member of a tuple or a print setting as a size.
+export function boxSizeQuestion(text) {
+  if (!boxName.test(text)) return
+  const compact = text.replace(/\s+/g, '')
+  for (const m of compact.matchAll(/(\d+(?:\.\d+)?)(?:mm|毫米)/gi)) {
+    const before = compact.slice(0, m.index)
+    const after = compact.slice(m.index + m[0].length)
+    if (namedMeasurement.test(before) || /^的?(?:喷嘴|线径|层高|壁厚|孔径|口径)/.test(after)) continue
+    const leading = /^[\p{L}+-]{0,14}(?:收纳盒|盒子|开口盒|box\b)/iu.test(after)
+    const trailing =
+      /(?:收纳盒|盒子|开口盒|\bbox)[,、]?(?:的?外?尺寸)?(?:改成|改为|改到|设为|是|为|用|:)?$/i.test(before) &&
+      /^(?:$|[,。;!、?]|壁厚|层高|喷嘴|填充)/.test(after)
+    if (leading || trailing)
+      return {
+        mm: Number(m[1]),
+        question: m[1] + ' mm 指收纳盒的宽、深还是高？请注明方向，或按宽 × 深 × 高给出外尺寸（毫米）。',
+      }
+  }
+}
+
 // The open-box template uses one gauge for its walls and floor. A separate
 // bottom measurement must never be mistaken for the outside height.
 function boxGauge(input) {
@@ -145,6 +189,12 @@ function boxGauge(input) {
       '壁厚',
     )
     .replace(/壁厚度?\s*(?:改成|改为|改到|设为|调到)?\s*(?=\d)/g, '壁厚')
+  // Tuple repairs need the verb to disambiguate an edit from a conflict.
+  if (!text.includes('×'))
+    text = text.replace(
+      /(?<!层|壁|内|底|孔|槽)([宽深高])度?\s*(?:改成|改为|改到|设为|调到|:)\s*(?=\d)/g,
+      '$1',
+    )
   if (!floor.test(text)) return { text }
   const wall = text.match(/壁厚(\d+(?:\.\d+)?)/)
   if (wall)
@@ -256,6 +306,7 @@ function repairSize(text) {
 }
 
 function corrections(text) {
+  if (requestedShape(text) === 'box') text = boxAxes(text)
   // “做一个盒子” describes a design. Only count 个 in a print request.
   text = text
     .replace(/做\s*(?:一|1)\s*个/g, '做个')
@@ -663,7 +714,7 @@ export function readSpoken(message, printer, selected = []) {
   const filament = filamentRequest(text)
   const nozzleQuestion = !intent.settingsOnly && nozzleInquiry(intent.directives.replace(declineModel, ' '))
   const nozzleReply = nozzleQuestion ? nozzleAnswer(text, filament, printer, selected) : undefined
-  const clarify =
+  const conflictMessage =
     parsed.clarify ||
     size.clarify ||
     nozzleIssue(text, printer) ||
@@ -688,6 +739,11 @@ export function readSpoken(message, printer, selected = []) {
     (question && '请确认这次要用的颜色。') ||
     (supports === null && '支撑设置有冲突。请确认要开启还是关闭支撑。') ||
     (opposite ? '同一个颜色既被选中又被排除。请只说这次想用的颜色。' : undefined)
+  const box =
+    !conflictMessage && !intent.settingsOnly && requestedShape(fixed) === 'box'
+      ? boxSizeQuestion(fixed)
+      : undefined
+  const clarify = conflictMessage || box?.question
   const browse = /找|搜|查一下|查下|挑|选个|推荐|浏览|看看|有没有|哪些|下载|导入/.test(text)
   return {
     text,
@@ -697,6 +753,7 @@ export function readSpoken(message, printer, selected = []) {
     settingsOnly: intent.settingsOnly,
     nozzleQuestion,
     nozzleReply,
+    boxAxisMm: box?.mm,
     clarify,
     workshop: browse && !clarify ? workshopGuide(text) : undefined,
   }

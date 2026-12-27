@@ -1,5 +1,11 @@
 import { materialWarning } from './preview-settings.mjs'
 
+export function formatQueueTime(minutes) {
+  if (!Number.isFinite(minutes) || minutes < 0) return '待估算'
+  const n = Math.ceil(minutes)
+  return n < 60 ? n + ' 分钟' : Math.floor(n / 60) + ' 小时' + (n % 60 ? ' ' + (n % 60) + ' 分钟' : '')
+}
+
 // Re-evaluate after the previous row has collapsed. An accordion may have moved
 // its trigger behind the sticky header or put every step below the fold.
 export function revealJobReview(card) {

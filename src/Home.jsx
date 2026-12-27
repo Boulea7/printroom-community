@@ -7,6 +7,7 @@ import Grid from '@lobehub/ui/es/Grid/Grid'
 import Reel from './Reel'
 import { stockOf } from './material-stock.mjs'
 import { stockSummary } from './room-search.mjs'
+import { formatQueueTime as formatTime } from './queue-review.mjs'
 import { replaceModel } from './submit-draft.mjs'
 import { validateFile } from './workshop/import.mjs'
 import { Flexbox } from '@lobehub/ui/es/Flex/index'
@@ -61,11 +62,6 @@ const jobLabels = {
   printing: '打印中',
   paused: '已暂停',
   awaiting_clear: '待清台',
-}
-const formatTime = (minutes) => {
-  if (!Number.isFinite(minutes) || minutes < 0) return '待估算'
-  const n = Math.ceil(minutes)
-  return n < 60 ? n + ' 分钟' : Math.floor(n / 60) + ' 小时' + (n % 60 ? ' ' + (n % 60) + ' 分钟' : '')
 }
 const fullName = (m) => m.material + ' · ' + m.color + (m.color.length === 1 ? '色' : '')
 function deviceProfile(catalog, printer) {

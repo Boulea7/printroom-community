@@ -61,7 +61,7 @@ import {
   X,
 } from 'lucide-react'
 import StudioReceipt, { MaterialCheck } from './StudioReceipt'
-import { durationChange, revealJobReview, taskContext } from './queue-review.mjs'
+import { durationChange, formatQueueTime as duration, revealJobReview, taskContext } from './queue-review.mjs'
 import { localModels } from './workshop/catalog.mjs'
 import './Queue.css'
 
@@ -136,11 +136,6 @@ const fmt = new Intl.DateTimeFormat('zh-CN', {
   minute: '2-digit',
   hour12: false,
 })
-function duration(min) {
-  if (!Number.isFinite(min) || min < 0) return '待估算'
-  const n = Math.ceil(min)
-  return n < 60 ? n + ' 分钟' : Math.floor(n / 60) + ' 小时' + (n % 60 ? ' ' + (n % 60) + ' 分钟' : '')
-}
 function when(j, online) {
   if (j.status === 'held') return '不计等待时间'
   if (deliveryPending(j)) return '已清台'

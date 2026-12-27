@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · **日本語** · [Русский](README.ru.md)
 
-**v0.8.5** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
+**v0.8.6** · [セルフホスティング](docs/operations.md) · [対応機種](docs/catalog.md) · [CLI と Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開発](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C と AMS 3H の立体イメージ" width="32%">
 
@@ -23,7 +23,7 @@ H3C のフィラメント径、ホットエンド、供給経路は[対応表](h
 Node.js 22.18 以上と npm を用意します。macOS または Linux の Bash でソースコードのルートディレクトリに移動し、次のコマンドを実行します。初回は、ほかで使っていない 12～128 文字の管理者パスワードを入力してください。入力内容は表示されません。パスワードマネージャーに保存しておきましょう。
 
 ```bash
-npm ci
+npm ci --include=dev
 npm run build
 export PRINTROOM_DATA="$HOME/.printroom-data"
 mkdir -p -m 700 "$PRINTROOM_DATA"

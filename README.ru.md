@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · **Русский**
 
-**v0.8.5** · [Развёртывание](docs/operations.md) · [Каталог принтеров](docs/catalog.md) · [CLI и Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Разработка](docs/architecture.md)
+**v0.8.6** · [Развёртывание](docs/operations.md) · [Каталог принтеров](docs/catalog.md) · [CLI и Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Разработка](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Трёхмерная схема H3C с AMS 3H" width="32%">
 
@@ -23,7 +23,7 @@
 Понадобятся Node.js версии 22.18 или новее и npm. В macOS или Linux откройте Bash в корневом каталоге проекта и выполните команды ниже. При первом запуске задайте уникальный пароль администратора длиной от 12 до 128 символов. Ввод скрыт. Сохраните пароль в менеджере паролей.
 
 ```bash
-npm ci
+npm ci --include=dev
 npm run build
 export PRINTROOM_DATA="$HOME/.printroom-data"
 mkdir -p -m 700 "$PRINTROOM_DATA"

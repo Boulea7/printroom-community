@@ -245,7 +245,7 @@ function AttachMenu({ chat, disabled, open }) {
             sideOffset={10}
             collisionPadding={12}
           >
-            <Menu.Popup className="pc2-menu" finalFocus={false}>
+            <Menu.Popup className="pc2-menu">
               {chat.commands.map(([Icon, label, prompt]) => (
                 <Menu.Item className="pc2-item" key={label} onClick={() => chat.append(prompt)}>
                   <Icon />
@@ -267,7 +267,7 @@ function AttachMenu({ chat, disabled, open }) {
               sideOffset={10}
               collisionPadding={12}
             >
-              <Menu.Popup className="pc2-menu" finalFocus={false}>
+              <Menu.Popup className="pc2-menu">
                 <Menu.Item className="pc2-item" onClick={() => upload.current?.click()}>
                   <Paperclip />
                   上传文件<small>STL · OBJ · 3MF</small>
@@ -314,7 +314,7 @@ function AttachMenu({ chat, disabled, open }) {
         disabled={disabled}
         onClick={() => upload.current?.click()}
       >
-        <span className="pc2-upload-label">上传模型</span>
+        上传模型
       </LobeButton>
       <LobeButton
         variant="ghost"

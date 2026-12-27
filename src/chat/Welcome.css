@@ -1,12 +1,11 @@
 /* Dashboard geometry around Lobe UI's Flexbox, List and chat input. */
 .prc-main .pw-home {
-  --pw-edge: clamp(20px, 2.5vw, 40px);
-  width: min(1050px, 100% - 2 * var(--pw-edge));
+  width: min(var(--chat-width), 100% - 2 * var(--chat-pad));
   flex: none;
   flex-direction: column;
   align-self: center;
   container-type: inline-size;
-  padding-block: 12px max(32px, env(safe-area-inset-bottom));
+  padding-block: clamp(12px, 6vh - 32px, 48px) max(32px, env(safe-area-inset-bottom));
 }
 .prc-chat[data-empty='true'] .pw-home .prc-dock {
   margin: 0;
@@ -29,12 +28,12 @@
   isolation: isolate;
 }
 .pw-home .pw-name {
-  gap: 26px;
+  gap: 14px;
   padding-bottom: 26px;
   flex-direction: column;
 }
 .pw-home h1 {
-  font-size: 23px;
+  font-size: 28px;
   line-height: 1.4;
   letter-spacing: -0.025em;
 }
@@ -146,7 +145,6 @@
 }
 @media (max-width: 768px) {
   .prc-main .pw-home {
-    --pw-edge: 16px;
     padding-top: 8px;
   }
   .pw-home .pw-portrait {
@@ -156,7 +154,6 @@
     min-height: 102px;
   }
   .pw-home .pw-name {
-    gap: 14px;
     padding-bottom: 18px;
   }
   .pw-home h1 {

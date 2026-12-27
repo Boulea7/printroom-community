@@ -1,4 +1,22 @@
 import { transferPreferences } from '../task-preferences.mjs'
+import { decimal } from '../search-terms.mjs'
+
+// Reuse the user's own text, including the material and any "do not submit"
+// instruction. Never guess between two places with the same measurement.
+export function boxAxisChoices(question, mm) {
+  if (question?.role !== 'user' || question.provider !== 'local' || !Number.isFinite(mm) || mm <= 0) return []
+  const raw = question.content
+  if (!raw || raw.length >= 2000) return []
+  const measurement =
+    /([\d０-９零〇一二两三四五六七八九十百千]+(?:[点.．][\d０-９零〇一二三四五六七八九]+)?)\s*(?:毫米|mm|ｍｍ)/gi
+  const matches = [...raw.matchAll(measurement)].filter((m) => Number(decimal(m[1].normalize('NFKC'))) === mm)
+  if (matches.length !== 1) return []
+  const at = matches[0].index
+  return ['宽', '深', '高'].map((axis) => ({
+    label: axis + ' ' + mm + ' mm',
+    message: raw.slice(0, at) + axis + raw.slice(at),
+  }))
+}
 
 // Page memory only. Never write unsent text, File objects or draft context to browser storage.
 export function createDraftBuffer() {

@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · **繁體中文** · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.8.5** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
+**v0.8.6** · [自行架設](docs/operations.md) · [機型目錄](docs/catalog.md) · [CLI 與 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [開發](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C 搭配 AMS 3H 的 3D 示意圖" width="32%">
 
@@ -23,7 +23,7 @@ H3C 可用[噴嘴與進料速查](http://127.0.0.1:38164/#guide?hotend=tpu-75a)�
 準備 Node.js 22.18 以上版本和 npm。在 macOS 或 Linux 的 Bash 中進入原始碼根目錄，執行以下指令。首次啟動時，請設定一組專用的管理員密碼，長度為 12–128 個字元。輸入時畫面不會顯示密碼，請用密碼管理器妥善保存。
 
 ```bash
-npm ci
+npm ci --include=dev
 npm run build
 export PRINTROOM_DATA="$HOME/.printroom-data"
 mkdir -p -m 700 "$PRINTROOM_DATA"

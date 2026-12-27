@@ -8,6 +8,7 @@ import Tabs from '@lobehub/ui/es/Tabs/Tabs'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import { ArrowUpRight, ChevronLeft, ChevronRight, CornerDownLeft, LayoutGrid } from 'lucide-react'
 import { stockOf } from '../material-stock.mjs'
+import { formatQueueTime } from '../queue-review.mjs'
 import { localModels } from '../workshop/catalog.mjs'
 import { workshopTab } from './picker.mjs'
 import AssistantAvatar from './AssistantAvatar'
@@ -43,8 +44,7 @@ function Brief({ data, go }) {
   else if (printer?.state === 'error') detail = '设备需要检查，开打时间待机主确认。'
   else if (external && !Number.isFinite(printer.remainingMin)) detail = '机器正在打印，剩余时间待确认。'
   else {
-    const duration =
-      Number.isFinite(waitMin) && waitMin > 0 ? '，预计工作量 ' + Math.ceil(waitMin) + ' 分钟' : ''
+    const duration = Number.isFinite(waitMin) && waitMin > 0 ? '，工作量约 ' + formatQueueTime(waitMin) : ''
     detail = (external ? '机器正在打印' : queue) + duration + (waiting ? '，开打时间待机主确认。' : '。')
   }
   const loaded = materials.filter((m) => m.loaded?.length)

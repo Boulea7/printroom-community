@@ -42,6 +42,21 @@ const conversation = (content) => ({
   ],
 })
 
+test('only a local clarification retains a numeric dimension for the editable follow-up', () => {
+  for (const [provider, mm, expected] of [
+    ['local', 90, 90],
+    ['local', -1, undefined],
+    ['local', '90', undefined],
+    ['codex', 90, undefined],
+  ]) {
+    const f = fixture()
+    const draft = conversation('做个九十毫米收纳盒')
+    Object.assign(draft.messages[1], { provider, localReason: '待核对', boxAxisMm: mm })
+    f.open().save(draft)
+    assert.equal(f.open().current().messages[1].boxAxisMm, expected)
+  }
+})
+
 test('default history is tab-local, account specific, private and searchable', () => {
   const f = fixture()
   const store = f.open()

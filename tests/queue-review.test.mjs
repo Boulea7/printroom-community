@@ -1,7 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { checkMaterials, durationChange, revealJobReview, taskContext } from '../src/queue-review.mjs'
+import {
+  checkMaterials,
+  durationChange,
+  formatQueueTime,
+  revealJobReview,
+  taskContext,
+} from '../src/queue-review.mjs'
 import { conversationInput, workspaceTransition, submissionDraft } from '../src/chat/draft.mjs'
+
+test('dashboard, queue and chat show the same workload without guessing unknown minutes', () => {
+  for (const value of [null, undefined, NaN, -1]) assert.equal(formatQueueTime(value), '待估算')
+  assert.equal(formatQueueTime(0), '0 分钟')
+  assert.equal(formatQueueTime(59.1), '1 小时')
+  assert.equal(formatQueueTime(386), '6 小时 26 分钟')
+})
 
 test('review and start leave the source of the job time untouched until the owner enters minutes', () => {
   for (const action of ['approve', 'start']) {

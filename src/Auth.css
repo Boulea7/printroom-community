@@ -661,7 +661,7 @@
     opacity: 0;
   }
 }
-@media (max-width: 820px) {
+@media (max-width: 820px), (max-height: 500px) {
   .pr-auth {
     --auth-paper: var(--surface);
     margin-inline: auto;
@@ -1061,6 +1061,87 @@
   }
   .pr-auth-join .pr-auth-box fieldset {
     gap: 12px;
+  }
+}
+/* On short screens the credentials and action come before the product photo. */
+@media (max-height: 620px) and (max-width: 820px), (max-height: 500px) {
+  .pr-auth-showcase {
+    order: 3;
+    height: clamp(88px, 100svh - 482px, 132px);
+  }
+  .pr-auth .pr-auth-main {
+    padding-block: 8px 12px;
+  }
+  .pr-auth-header {
+    padding-block: max(4px, env(safe-area-inset-top)) 4px;
+  }
+  .pr-auth .pr-auth-heading {
+    padding-block: 0 12px;
+  }
+  .pr-auth-heading h1 {
+    font-size: 23px;
+  }
+  .pr-auth-box fieldset {
+    gap: 12px;
+  }
+  .pr-auth-footer {
+    padding-top: 4px;
+  }
+}
+@media (max-width: 699px) and (max-height: 620px) {
+  .pr-auth {
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+  }
+  .pr-auth-showcase:not(:has(.pr-auth-pager)) .pr-model-screen .pr-model-open {
+    left: 2%;
+  }
+}
+@media (max-height: 500px) and (min-width: 700px) {
+  .pr-auth {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    column-gap: 24px;
+    padding: 0 max(24px, (100vw - 980px)/2, env(safe-area-inset-left), env(safe-area-inset-right));
+  }
+  .pr-auth .pr-auth-main {
+    grid-area: 2 / 1;
+    align-items: start;
+  }
+  .pr-auth .pr-auth-showcase {
+    grid-area: 1 / 2 / 3 / 3;
+    align-self: start;
+    height: calc(100svh - 24px);
+    margin-block: 12px;
+  }
+  .pr-auth-caption {
+    top: 6%;
+    transform: none;
+  }
+  .pr-auth-device {
+    inset: 19% 4% 2%;
+  }
+}
+@media (max-height: 420px) {
+  .pr-auth:not(.pr-auth-join) .pr-auth-main {
+    padding-block: 5px 0;
+  }
+  .pr-auth:not(.pr-auth-join) .pr-auth-heading {
+    row-gap: 0;
+    padding-bottom: 8px;
+  }
+  .pr-auth:not(.pr-auth-join) fieldset {
+    gap: 10px;
+  }
+  .pr-auth-footer {
+    padding-top: 0;
+  }
+  .pr-auth:not(.pr-auth-join) .pr-auth-heading p {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
   }
 }
 @media (pointer: coarse) {

@@ -8,6 +8,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { buildApp } from '../server/app.mjs'
 import { clearChatSession, createChatHistory } from '../src/chat-history.mjs'
 import { createConversationSync } from '../src/chat/sync.mjs'
+import { boxAxisChoices } from '../src/chat/draft.mjs'
 
 const path = '/api/conversations'
 const origin = 'https://print.example.org'
@@ -180,6 +181,33 @@ test('same account on two browsers syncs a selected conversation, never other hi
   assert.equal((await a.sync.list()).length, 1)
 })
 
+test('an opted-in size clarification offers the same editable question on a second device', async (t) => {
+  const { member, other } = await setup(t)
+  const a = member.device()
+  const b = other.device()
+  const id = a.store.save({
+    messages: [
+      { role: 'user', provider: 'local', content: '做一个九十毫米的收纳盒，先别排队。' },
+      {
+        role: 'assistant',
+        provider: 'local',
+        content: '90 mm 指收纳盒的宽、深还是高？',
+        localReason: '参数需要核对，未生成草稿。',
+        boxAxisMm: 90,
+      },
+    ],
+  })
+  await a.sync.publish(id)
+  const [copy] = await b.sync.list()
+  assert.ok(copy, 'the server should accept a numeric measurement')
+  const restored = await b.sync.pull(copy)
+  const [question, answer] = b.store.get(restored).messages
+  assert.equal(answer.boxAxisMm, 90)
+  const choices = boxAxisChoices(question, answer.boxAxisMm)
+  assert.equal(choices.length, 3)
+  assert.equal(choices[1].message, '做一个深九十毫米的收纳盒，先别排队。')
+})
+
 test('history access follows the web account and its original namespace; expired copies stay gone', async (t) => {
   const { member, owner, call, dataDir } = await setup(t)
   const a = member.device()
@@ -195,6 +223,8 @@ test('history access follows the web account and its original namespace; expired
     { file: 'raw' },
     { messages: [] },
     { messages: [{ ...snapshot.messages[0], model: { id: 'raw' } }] },
+    { messages: [{ ...snapshot.messages[1], boxAxisMm: -1 }] },
+    { messages: [{ ...snapshot.messages[1], boxAxisMm: '90' }] },
     { alternatives: [{ order: 1, messages: snapshot.messages, draft: 'raw' }] },
     { messages: Array(81).fill(snapshot.messages[0]) },
   ]) {

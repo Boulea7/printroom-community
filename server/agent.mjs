@@ -15,6 +15,7 @@ import { z } from 'zod'
 import {
   colorNames,
   attachmentQuestion,
+  boxSizeQuestion,
   readSpoken,
   requestedShape,
   workshopGuide,
@@ -725,6 +726,18 @@ function colorIntent(text, color) {
   if (!advisoryOnly(command) && colorNames(target).length) return 'selection'
 }
 
+function slotSummary(diameters) {
+  const runs = []
+  for (let start = 0; start < diameters.length;) {
+    let end = start + 1
+    while (end < diameters.length && diameters[end] === diameters[start]) end++
+    const slots = end === start + 1 ? start + 1 : start + 1 + '–' + end
+    runs.push(slots + ' 号 ' + diameters[start] + ' mm')
+    start = end
+  }
+  return runs.join('、')
+}
+
 function local(
   text,
   c,
@@ -953,7 +966,7 @@ function local(
     /机型|打印机|成型|料槽|槽位|料位|线径|喷嘴规格|有哪些喷嘴/.test(text) ||
     (!spec &&
       !settingsOnly &&
-      /尺寸|喷嘴/.test(text) &&
+      /(?:最大|打印|机器|整机|设备)尺寸|能打多大|^\s*尺寸(?:是多少|多大|多少)?[?？。]?\s*$|喷嘴/.test(text) &&
       !/喷嘴(?:直径)?\s*(?:改为|改成|改到|设为|换成)?\s*\d/.test(text))
   ) {
     parts.push(
@@ -965,7 +978,7 @@ function local(
         ' mm，整机可选喷嘴 ' +
         p.nozzles.join(' / ') +
         ' mm。各料位线径为 ' +
-        p.slotDiameters.map((d, i) => i + 1 + ' 号 ' + d + ' mm').join('、') +
+        slotSummary(p.slotDiameters) +
         '。' +
         p.guidance,
     )
@@ -1118,7 +1131,7 @@ function local(
   return { reply: parts.join('\n\n').slice(0, 3600), settings, spec, previewHex }
 }
 
-function modelSummary(spec, axes) {
+function modelSummary(spec, axes, dimensions) {
   if (spec.kind !== 'edit') {
     const shape = { tag: '带孔标签（无字）', pad: '圆垫', box: '开口盒' }[spec.kind]
     const feature =
@@ -1127,7 +1140,19 @@ function modelSummary(spec, axes) {
         : spec.kind === 'tag' && spec.hole != null
           ? '孔径 ' + spec.hole + ' mm，'
           : ''
-    return '已生成' + shape + '的 STL 草稿，' + feature + '未加入队列。'
+    let defaults = ''
+    if (
+      spec.kind === 'box' &&
+      axes.length < 3 &&
+      dimensions?.length === 3 &&
+      dimensions.every(Number.isFinite)
+    ) {
+      const inferred = ['width', 'depth', 'height'].flatMap((key, i) =>
+        axes.includes(key) ? [] : ['宽深高'[i] + ' ' + Number(dimensions[i].toFixed(2)) + ' mm'],
+      )
+      defaults = inferred.join('、') + ' 采用模板默认值，'
+    }
+    return '已生成' + shape + '的 STL 草稿，' + feature + defaults + '未加入队列。'
   }
   const edits = []
   if (spec.rotate?.some(Boolean)) edits.push('旋转')
@@ -1537,13 +1562,14 @@ export default async function register(app, ctx) {
       const selected = parsed.data.settings?.materialIds?.map((id) => c.materials.find((m) => m.id === id))
       const { instruction, spoken } = readDraftRequest(message, draft, c.printer, selected, model)
       const withQueue = (answer, requested) => (requested ? local('排队', c).reply + '\n\n' : '') + answer
-      const clarify = (reply) =>
+      const clarify = (reply, boxAxisMm) =>
         output.complete({
           provider: 'local',
           localReason: '参数需要核对，未生成草稿。',
+          ...(Number.isFinite(boxAxisMm) && boxAxisMm > 0 && { boxAxisMm }),
           reply: withQueue(reply, queueStatus.test(draft)),
         })
-      if (spoken.clarify) return clarify(spoken.clarify)
+      if (spoken.clarify) return clarify(spoken.clarify, spoken.boxAxisMm)
       const scope = queryScope(spoken.text, spoken.filament)
       const { grade, diameter } = scope.filament
       if (grade && diameter != null) {
@@ -1594,6 +1620,10 @@ export default async function register(app, ctx) {
             showQueue && /排队|队列|排期|开打|排到|等待|进度|在线|工作量|状态|多久|时间|queue/i.test(draft),
           ),
         })
+      if (!model && !spoken.settingsOnly && /方案/.test(spoken.text)) {
+        const box = boxSizeQuestion(spoken.text)
+        if (box) return clarify(box.question + '如果要保持原尺寸，也可以直接附上模型。', box.mm)
+      }
       const reset = /重新开始|重置参数|恢复默认|从头来/.test(message)
       if (provider === 'local' || queueOnly) {
         const base = reset ? {} : (parsed.data.settings ?? carry(history))
@@ -1736,7 +1766,7 @@ export default async function register(app, ctx) {
         const axes = ['width', 'depth', 'height'].filter((key) => spec[key] != null)
         result.settings = { ...settings }
         if (spec.kind !== 'edit' || spec.scale != null || axes.length) result.settings.scale = 100
-        title = modelSummary(spec, axes)
+        title = modelSummary(spec, axes, result.model.dimensions)
       } else if (Object.keys(settings).length) result.settings = settings
       if (result.settings) {
         const warning = fitWarning(

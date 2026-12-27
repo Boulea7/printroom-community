@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import Fastify from 'fastify'
 import register from '../server/agent.mjs'
-import { conversationInput } from '../src/chat/draft.mjs'
+import { boxAxisChoices, conversationInput } from '../src/chat/draft.mjs'
 import { attachmentQuestion, readSpoken, rollQuestion } from '../server/spoken.mjs'
 import { workshopRoute } from '../src/workshop/search.mjs'
 import { makerModels } from '../src/workshop/makerworld.mjs'
@@ -138,6 +138,92 @@ test('Spoken model dimensions reach the geometry service in millimetres, without
     await ask('层高零点二', { history: [{ role: 'user', content: message }] })
   }
   assert.equal(models.length, 5)
+})
+
+test('收纳盒的单个无方向毫米数先追问，不让任何助手猜测或用默认尺寸出图', async (t) => {
+  const { ask, models, prompts } = await session(t)
+  for (const provider of ['local', 'codex']) {
+    for (const [message, value] of [
+      ['请给我一个白色 PLA 的 80 毫米收纳盒方案，保持原尺寸，先别排队。', '80'],
+      ['做个九十毫米收纳盒，保持原尺寸', '90'],
+      ['生成 90.5 mm 的开口收纳盒', '90.5'],
+      ['做个盒子，尺寸九十毫米，壁厚两毫米', '90'],
+      ['做一个90毫米的白色收纳盒，先别排队', '90'],
+      ['做个盒子，尺寸改成九十毫米，先别排队', '90'],
+    ]) {
+      const result = await ask(message, { provider })
+      assert.equal(result.provider, 'local')
+      assert.ok(result.reply.includes(value + ' mm'), message + result.reply)
+      assert.equal(result.boxAxisMm, Number(value))
+      assert.match(result.reply, /宽、深还是高/)
+      assert.doesNotMatch(result.reply, /各料位|整机|当前队列/)
+      assert.equal(result.model, undefined)
+      assert.equal(result.settings, undefined)
+    }
+  }
+  assert.deepEqual(models, [])
+  assert.deepEqual(prompts, [])
+})
+
+test('点选方向只改一个位置，保留语音原文、材料与暂缓要求', async (t) => {
+  const { ask, models } = await session(t)
+  const content = '做个九十毫米的白色收纳盒，壁厚两毫米，先别排队'
+  const result = await ask(content)
+  const original = { role: 'user', provider: 'local', content }
+  const choices = boxAxisChoices(original, result.boxAxisMm)
+  assert.equal(choices.length, 3)
+  for (const [i, axis] of ['width', 'depth', 'height'].entries()) {
+    const message = choices[i].message
+    assert.equal(message, content.replace('九十', '宽深高'[i] + '九十'))
+    const next = await ask(message)
+    assert.deepEqual(models.at(-1), { kind: 'box', [axis]: 90, wall: 2 })
+    assert.deepEqual(next.settings.materialIds, ['白色'])
+  }
+  assert.equal(original.content, content)
+  assert.deepEqual(boxAxisChoices({ ...original, provider: 'codex' }, 90), [])
+  assert.deepEqual(boxAxisChoices({ ...original, content: content + '，另一个也是90mm' }, 90), [])
+  assert.deepEqual(boxAxisChoices(original, 80), [])
+  assert.equal(
+    boxAxisChoices({ ...original, content: '做个９０．５ mm 盒子' }, 90.5)[1].message,
+    '做个深９０．５ mm 盒子',
+  )
+})
+
+test('连续后置方向和紧邻的改口按轴处理，保留前置写法和工艺参数', async (t) => {
+  const { ask, models } = await session(t)
+  for (const message of [
+    '做个九十毫米宽、五十毫米深、三十毫米高的收纳盒，先别排队',
+    '做个九十毫米宽五十毫米深三十毫米高的盒子',
+    '做个收纳盒，宽90毫米深50毫米高30毫米',
+    '做个盒子，90mm 宽，50mm 深，30mm 高',
+  ]) {
+    const result = await ask(message)
+    assert.equal(result.modelOperation, 'box', message + result.reply)
+    assert.deepEqual(models.at(-1), { kind: 'box', width: 90, depth: 50, height: 30 }, message)
+  }
+  await ask('做一个90毫米宽的收纳盒，不对，改成95毫米宽，先别排队')
+  assert.deepEqual(models.at(-1), { kind: 'box', width: 95 })
+  await ask('做个盒子，九十毫米宽，先别排队')
+  assert.deepEqual(models.at(-1), { kind: 'box', width: 90 })
+  assert.equal(models.length, 6)
+})
+
+test('口述尺寸区分方向、工艺参数、原尺寸和实际设备提问', async (t) => {
+  const { ask, models } = await session(t)
+  for (const message of ['做个宽九十毫米的收纳盒', '做一个九十毫米宽的盒子', '做个盒子，宽改成九十毫米']) {
+    await ask(message)
+    assert.deepEqual(models.at(-1), { kind: 'box', width: 90 })
+  }
+  await ask('做个壁厚两毫米的收纳盒，喷嘴 0.4 毫米，层高 0.2 毫米')
+  assert.deepEqual(models.at(-1), { kind: 'box', wall: 2 })
+  await ask('做个90×56×32mm的盒子')
+  assert.deepEqual(models.at(-1), { kind: 'box', width: 90, depth: 56, height: 32 })
+  assert.equal(models.length, 5)
+  const draft = await ask('白色 PLA，保持原尺寸，只给切片参数，先别排队。', { modelId: 'draft' })
+  assert.doesNotMatch(draft.reply, /各料位|整机/)
+  assert.deepEqual(draft.settings.materialIds, ['白色'])
+  const machine = await ask('打印机的最大尺寸和料位？')
+  assert.match(machine.reply, /1–7 号 1\.75 mm、8 号 2\.85 mm、9 号 1\.75 mm/)
 })
 
 test('One design and its print run remain distinct across sentences', async (t) => {

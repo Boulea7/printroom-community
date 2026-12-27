@@ -57,14 +57,21 @@ Skill 提供流程指引。MCP 和 CLI 共用站点与用户身份，分别向�
 
 ## 开发检查
 
+构建机需要安装开发依赖。若提示找不到 `@lobehub/ui/es/ConfigProvider/index`，先在新的构建目录用下面的命令从锁文件安装依赖，再用 `npm ls @lobehub/ui --depth=0` 核对版本。生产环境若只安装运行依赖，应从独立构建目录部署完整的 `dist/` 和 `.data/bundles/`。不要在提供访问的目录里清空依赖或直接重建静态资源。
+
 在干净的测试环境从仓库根目录运行。不要注入正式库存、SMTP、设备或在线服务的凭据。
 
 ```sh
-npm ci
+npm ci --include=dev
 npm --prefix mcp ci
 npm test
 npm --prefix mcp test
 npm run build
 ```
 
-核对是否有因缺少 Blender 或平台特性而跳过的测试。分别验收网页、CLI、MCP 和管理员本机脚本。构建完成后用普通成员账号试下载三个包，并独立检查私密任务、暂缓恢复和清台。测试环境的模拟状态不能证明实机已接入。[设备验收](printer.md) · [CLI](cli.md) · [MCP](mcp.md)
+检查测试尾部的 `skipped` 与具体用例。缺少 Blender 或平台特性也可能跳过部分检查。以下两项需要额外环境。
+
+- 本机安装了支持 H3C 的 Bambu Studio 时，把 `PRINTROOM_TEST_H3C_APP` 设为实际应用路径，再运行 `node --test --test-concurrency=1 tests/printer.test.mjs tests/studio-settings.test.mjs`。核对材料、喷嘴组合、工坊板和本机准备命令。这些检查不会发送打印任务。出现 Classic 裁剪报错、Arachne 回退或 T65535 提示时，须在 Studio 核对墙生成器、悬垂与预览。
+- [机主 Codex 实测](operations.md)使用已登录的机主环境，显式打开 `PRINTROOM_OWNER_SMOKE` 才会联网。只发送合成问题，按服务规则消耗额度。它不能确认 Google 登录和邮件投递。
+
+分别验收网页、CLI、MCP 和管理员本机脚本。构建完成后用普通成员账号试下载三个包，并独立检查私密任务、暂缓恢复和清台。测试环境的模拟状态不能证明实机已接入。[设备验收](printer.md) · [CLI](cli.md) · [MCP](mcp.md)

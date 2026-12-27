@@ -2,7 +2,7 @@
 
 **简体中文** · [繁體中文](README.zh-TW.md) · [English](README.en.md) · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.8.5** · [自托管](docs/operations.md) · [机型目录](docs/catalog.md) · [CLI 与 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [开发](docs/architecture.md)
+**v0.8.6** · [自托管](docs/operations.md) · [机型目录](docs/catalog.md) · [CLI 与 Skill](docs/cli.md) · [MCP](docs/mcp.md) · [开发](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="H3C 与 AMS 3H 的三维示意图" width="32%">
 
@@ -23,7 +23,7 @@
 准备 Node.js 22.18+ 和 npm。在 macOS 或 Linux 的 Bash 中进入源码根目录，运行下列命令。首次启动时输入独立的 12–128 字符管理员密码，输入时不回显。请用密码管理器保存。
 
 ```bash
-npm ci
+npm ci --include=dev
 npm run build
 export PRINTROOM_DATA="$HOME/.printroom-data"
 mkdir -p -m 700 "$PRINTROOM_DATA"

@@ -282,6 +282,7 @@ function thread(raw, newPaths) {
       provider,
       ...(provider === 'codex' && ['cli', 'api'].includes(m.codexMode) && { codexMode: m.codexMode }),
       ...(localReason && { localReason }),
+      ...(localReason && Number.isFinite(m.boxAxisMm) && m.boxAxisMm > 0 && { boxAxisMm: m.boxAxisMm }),
       ...(m.role === 'assistant' && modelPreview(m)),
       ...(m.role === 'assistant' &&
         ['edit', 'box', 'tag', 'pad'].includes(m.modelOperation) && {

@@ -28,6 +28,7 @@ const messages = z
       revisionId: order.optional(),
       codexMode: z.enum(['cli', 'api']).optional(),
       localReason: z.string().max(240).optional(),
+      boxAxisMm: z.number().positive().optional(),
       modelOperation: z.enum(['edit', 'box', 'tag', 'pad']).optional(),
       previewHex: z
         .string()

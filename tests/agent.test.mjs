@@ -637,6 +637,9 @@ test('Local model replies give only the resulting dimensions and leave detailed 
     first.reply,
     /^已生成开口盒的 STL 草稿，壁厚和底厚均为 2 mm，未加入队列。\n单件 80 × 60 × 32 mm，1 份/,
   )
+  const partial = (await post('帮我做个宽八十毫米的收纳盒')).json()
+  assert.match(partial.reply, /深 60 mm、高 32 mm 采用模板默认值，未加入队列。/)
+  assert.doesNotMatch(partial.reply, /宽 80 mm/)
   ctx.saveModel = async () => ({ ...source, id: 'edit', dimensions: [100, 75, 40] })
   const edit = (
     await post('宽改到 100 mm，打印两份', {

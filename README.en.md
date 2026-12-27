@@ -2,7 +2,7 @@
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · **English** · [日本語](README.ja.md) · [Русский](README.ru.md)
 
-**v0.8.5** · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
+**v0.8.6** · [Self-hosting](docs/operations.md) · [Printers](docs/catalog.md) · [CLI and Skill](docs/cli.md) · [MCP](docs/mcp.md) · [Development](docs/architecture.md)
 
 <img align="right" src="public/h3c-studio.webp" alt="Illustration of the H3C with AMS 3H" width="32%">
 
@@ -23,7 +23,7 @@ On H3C, check filament diameter, hotend and feed path in the [compatibility guid
 Use Node.js 22.18 or later with npm. Run these commands from the source directory in Bash on macOS or Linux. Choose a unique 12–128 character administrator password and store it in a password manager. The prompt hides your input.
 
 ```bash
-npm ci
+npm ci --include=dev
 npm run build
 export PRINTROOM_DATA="$HOME/.printroom-data"
 mkdir -p -m 700 "$PRINTROOM_DATA"

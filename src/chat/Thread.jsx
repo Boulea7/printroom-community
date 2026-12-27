@@ -75,6 +75,7 @@ import {
 import ChatItem from '@lobehub/ui/es/chat/ChatItem/ChatItem'
 import LoadingDots from '@lobehub/ui/es/chat/LoadingDots/LoadingDots'
 import FollowUp from '@lobehub/ui/es/FollowUp/FollowUp'
+import { boxAxisChoices } from './draft.mjs'
 import ActionIcon from '@lobehub/ui/es/ActionIcon/ActionIcon'
 import TooltipGroup from '@lobehub/ui/es/Tooltip/TooltipGroup'
 import TextArea from '@lobehub/ui/es/Input/TextArea'
@@ -1366,6 +1367,20 @@ function Suggestions({ entry, index }) {
   )
     return null
   const model = entry.model || entry.sourceModel
+  if (entry.provider === 'local' && entry.boxAxisMm && !model && !chat.selectedId) {
+    const question = chat.messages[index - 1]
+    const choices = boxAxisChoices(question, entry.boxAxisMm)
+    if (!choices.length) return null
+    return (
+      <div role="group" aria-label="补充收纳盒尺寸，选择后可以编辑再发送">
+        <FollowUp
+          classNames={{ items: 'pt-follow' }}
+          items={choices}
+          onFollowUp={(content) => chat.edit({ ...question, content })}
+        />
+      </div>
+    )
+  }
   if (!model || chat.selectedId !== model.id) return null
   const suggestions = [
     { label: '缩小试打', message: '打印比例再小一点，先打 1 份。' },

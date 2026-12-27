@@ -1429,6 +1429,7 @@ function Conversation(props) {
           content: result.reply,
           ...route,
           localReason: route.provider === 'local' ? result.localReason : undefined,
+          boxAxisMm: route.provider === 'local' ? result.boxAxisMm : undefined,
           warning: result.warning,
           model: result.model,
           modelOperation: result.modelOperation,

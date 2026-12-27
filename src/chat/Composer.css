@@ -204,14 +204,14 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   width: 100%;
   field-sizing: content;
   font: inherit;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 24px;
   padding: 3px 5px;
   min-height: 38px;
   max-height: min(32dvh, 200px);
 }
 .pc2[data-welcome] .pc2-textarea textarea[name='input'] {
-  min-height: min(94px, 15dvh);
+  min-height: min(78px, 14dvh);
 }
 .pc2 .pc2-form [data-slot='composer-toolbar'] {
   container-type: inline-size;
@@ -303,11 +303,7 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
 }
 @media (max-width: 768px) {
   .pc2 .pc2-textarea textarea[name='input'] {
-    font-size: 16px;
     max-height: 24dvh;
-  }
-  .pc2[data-welcome] .pc2-textarea textarea[name='input'] {
-    min-height: min(78px, 14dvh);
   }
   .pc2 .pc2-form [data-slot='composer-send'] {
     width: 38px;
@@ -326,14 +322,16 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   }
 }
 @container (max-width:540px) {
-  .pc2 .pc2-upload .pc2-upload-label {
+  /* The plus menu still offers upload, library, workshop and pending files. */
+  .pc2 .pc2-upload {
     display: none;
   }
-  .pc2 .pc2-upload {
-    flex: none;
+  .pc2 .pc2-action-bar .pc2-plus {
+    color: var(--pc2-ink);
     width: 40px;
-    min-height: 40px;
-    padding: 0;
+    height: 40px;
+    border-radius: 50%;
+    background: var(--pc2-soft);
   }
 }
 @container (max-width:390px) {
@@ -342,9 +340,6 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   }
 }
 @container (max-width:275px) {
-  .pc2 .pc2-upload {
-    display: none;
-  }
   .pc2 .pc2-form [data-slot='composer-toolbar'] .pc2-action-bar .pc2-btn {
     min-width: 34px;
     width: 34px;
@@ -378,7 +373,7 @@ html[data-theme='dark'] .pc2 [data-slot='composer'] {
   overflow: hidden;
   position: relative;
 }
-.pc2 .pc2-plus svg {
+.pc2 .pc2-action-bar .pc2-plus svg {
   width: 23px;
   height: 23px;
   stroke-width: 1.8;

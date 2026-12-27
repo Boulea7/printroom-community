@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 // MIT sources in src/upstream and src/ui/LICENSE.*
 // Split layout and fields: shadcn/login-02 and Primer FormControl (see upstream/login).
 // coss p-input-9; Beautiful UI CredentialSetup; Arc PasswordStrength; affectUI IconButton.
@@ -364,7 +364,7 @@ function FormControl({ name, label, action, validation, caption, hint, children,
 // Lobe UI src/internal/MobileSheet/useKeyboardArea.ts
 // The login form scrolls in the document. Only collapse the preview when the
 // visual viewport loses keyboard-sized space, never on pinch zoom or focus alone.
-function useKeyboardArea(formNode, invalid) {
+function useKeyboardArea(formNode, invalid, registering) {
   const [open, setOpen] = useState(false)
   useEffect(() => {
     const viewport = window.visualViewport
@@ -406,7 +406,7 @@ function useKeyboardArea(formNode, invalid) {
       form?.removeEventListener('focusin', reveal)
       window.visualViewport.removeEventListener('resize', reveal)
     }
-  }, [formNode, open, invalid])
+  }, [formNode, open, invalid, registering])
   return open
 }
 
@@ -491,7 +491,8 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination =
   const [invalid, setInvalid] = useState('')
 
   const formNode = useRef(null)
-  const keyboardOpen = useKeyboardArea(formNode, invalid)
+  const keyboardOpen = useKeyboardArea(formNode, invalid, registering)
+  const retryField = useRef(null)
   const titleNode = useRef(null)
   const lock = useRef(false)
   useEffect(() => {
@@ -565,6 +566,15 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination =
   useEffect(() => {
     if (error && !invalid) errorNode.current?.focus()
   }, [error, invalid])
+  // A response can arrive before the next frame. Wait for React to re-enable
+  // the fieldset and mount the error description before returning focus.
+  useLayoutEffect(() => {
+    if (busy || !invalid || retryField.current !== invalid) return
+    retryField.current = null
+    const field = formNode.current?.elements.namedItem(invalid)
+    field?.focus()
+    field?.select()
+  }, [busy, invalid])
 
   function switchMode() {
     const fields = formNode.current.elements
@@ -574,6 +584,8 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination =
     })
     changingMode.current = true
     clearError()
+    setEmail('')
+    setNotify(false)
     setForgot(false)
     setGoogleJoin(false)
     setCaps(false)
@@ -590,6 +602,7 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination =
   }
 
   function clearError() {
+    retryField.current = null
     setError('')
     setInvalid('')
   }
@@ -676,12 +689,8 @@ export default function Auth({ api, onLogin, toggleTheme, catalog, destination =
       else if (registering && !withGoogle && message.includes('邮箱')) fieldName = 'email'
       else if ((!withGoogle || registering) && message.includes('用户名')) fieldName = 'username'
       if (fieldName) {
+        retryField.current = fieldName
         setInvalid(fieldName)
-        requestAnimationFrame(() => {
-          const field = formNode.current?.elements.namedItem(fieldName)
-          field?.focus()
-          field?.select()
-        })
       }
       setError(message)
     } finally {
